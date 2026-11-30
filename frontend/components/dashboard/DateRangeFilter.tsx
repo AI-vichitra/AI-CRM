@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Calendar, ChevronDown } from "lucide-react";
+import { formatDate } from "../../lib/formatDate";
 
 export type DatePreset = "today" | "this_week" | "this_month" | "last_month" | "this_year" | "all" | "custom";
 
@@ -25,13 +26,6 @@ const PRESETS: { value: DatePreset; label: string }[] = [
   { value: "all", label: "All Time" },
 ];
 
-const formatDisplayDate = (iso: string) => {
-  if (!iso) return "";
-  const d = new Date(`${iso}T00:00:00`);
-  if (isNaN(d.getTime())) return "";
-  return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
-};
-
 export default function DateRangeFilter({ value, onChange }: DateRangeFilterProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [showCustom, setShowCustom] = useState(value.preset === "custom");
@@ -52,7 +46,7 @@ export default function DateRangeFilter({ value, onChange }: DateRangeFilterProp
 
   const displayLabel =
     value.preset === "custom" && value.startDate && value.endDate
-      ? `${formatDisplayDate(value.startDate)} - ${formatDisplayDate(value.endDate)}`
+      ? `${formatDate(value.startDate)} - ${formatDate(value.endDate)}`
       : PRESETS.find(p => p.value === value.preset)?.label || "All Time";
 
   return (

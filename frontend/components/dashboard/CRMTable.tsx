@@ -19,6 +19,7 @@ import {
 import ColumnManager from "./ColumnManager";
 import { api } from "../../lib/api";
 import { Conversation } from "../../lib/types";
+import { formatDate } from "../../lib/formatDate";
 
 interface CRMTableProps {
   headers: string[];
@@ -125,21 +126,6 @@ const parseDate = (dateVal: any): Date | null => {
   }
   const parsed = Date.parse(dateStr);
   return isNaN(parsed) ? null : new Date(parsed);
-};
-
-// Helper to format date cleanly as DD-MM-YY
-const formatDisplayDate = (dateVal: any): string => {
-  if (!dateVal) return "—";
-  const dateStr = String(dateVal).trim();
-  if (!dateStr || dateStr === "—" || dateStr.toLowerCase() === "placeholder") return "—";
-  
-  const parsed = parseDate(dateStr);
-  if (!parsed) return dateStr;
-  
-  const yy = String(parsed.getFullYear()).slice(-2);
-  const mm = String(parsed.getMonth() + 1).padStart(2, '0');
-  const dd = String(parsed.getDate()).padStart(2, '0');
-  return `${dd}-${mm}-${yy}`;
 };
 
 // Helper to retrieve or generate a unique Lead ID
@@ -744,7 +730,7 @@ export default function CRMTable({
                       if (isDate && cellVal.trim() !== "") {
                         return (
                           <span className="font-mono text-gray-700 dark:text-[#dedee5]">
-                            {formatDisplayDate(cellVal)}
+                            {formatDate(cellVal)}
                           </span>
                         );
                       }
@@ -1037,7 +1023,7 @@ function LeadDetailsModal({
   const rowSource = lead["Lead Source"] || lead["Lead Type"] || getRowSource(lead) || "—";
   const rowStatus = getRowStatus(lead);
   const rawDate = getRowVal(lead, "Date") || "";
-  const dateVal = formatDisplayDate(rawDate);
+  const dateVal = formatDate(rawDate);
   const pocName = lead["POC Name"] || lead["Name"] || "—";
   const contactNo = lead["Contact No."] || lead["Phone"] || "—";
   const emailVal = lead["Email Id"] || lead["Email"] || "—";
@@ -1240,7 +1226,7 @@ function LeadDetailsModal({
                     Follow-up Date
                   </span>
                   <p className="text-xs font-bold text-gray-900 dark:text-white font-mono mt-0.5">
-                    {followUpDateVal ? formatDisplayDate(followUpDateVal) : "—"}
+                    {followUpDateVal ? formatDate(followUpDateVal) : "—"}
                   </p>
                 </div>
               </div>
@@ -1253,7 +1239,7 @@ function LeadDetailsModal({
                     Deadline Date
                   </span>
                   <p className="text-xs font-bold text-gray-900 dark:text-white font-mono mt-0.5">
-                    {deadlineDateVal ? formatDisplayDate(deadlineDateVal) : "—"}
+                    {deadlineDateVal ? formatDate(deadlineDateVal) : "—"}
                   </p>
                 </div>
               </div>
