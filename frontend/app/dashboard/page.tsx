@@ -439,7 +439,7 @@ function DashboardContent() {
       setSheetData((prev) => {
         if (!prev) return prev;
         const newRows = prev.rows.map((r) =>
-          r._row_num === rowNum ? { ...r, Stage: newStage, "Lead Status": newStage } : r
+          r._row_num === rowNum && r._sheet_tab === row._sheet_tab ? { ...r, Stage: newStage, "Lead Status": newStage } : r
         );
         return { ...prev, rows: newRows };
       });
@@ -478,7 +478,7 @@ function DashboardContent() {
       setSheetData((prev) => {
         if (!prev) return prev;
         const newRows = prev.rows.map((r) =>
-          r._row_num === rowNum ? { ...r, ...updatedRow } : r
+          r._row_num === rowNum && r._sheet_tab === row._sheet_tab ? { ...r, ...updatedRow } : r
         );
         return { ...prev, rows: newRows };
       });

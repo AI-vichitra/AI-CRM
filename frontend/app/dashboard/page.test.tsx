@@ -205,3 +205,33 @@ describe("leads hidden in the sheet", () => {
     expect(rowFor("Old Co")).toBeTruthy();
   });
 });
+
+describe("changing one lead's stage", () => {
+  const sameRow = (fields: Record<string, any>) => ({
+    "Active Leads": [lead({ Company: "Acme", Source: "Website", _row_num: 7, ...fields })],
+    "Internal Leads": [lead({ Company: "Innova", Source: "Website", _row_num: 7, _sheet_tab: "Internal Leads", ...fields })],
+  });
+  const stageOf = (company: string) =>
+    within(rowFor(company)).getAllByRole<HTMLSelectElement>("combobox")[0].value;
+
+  it("doesn't change the same row number on another tab in a lead list", async () => {
+    const user = await openDashboard("internal_leads", sameRow({ Stage: "Contacted" }));
+    vi.mocked(api.updateLead).mockReturnValue(new Promise(() => {}));
+
+    await user.selectOptions(within(rowFor("Innova")).getAllByRole("combobox")[0], "Won");
+
+    expect(stageOf("Innova")).toBe("Won");
+    expect(stageOf("Acme")).toBe("Contacted");
+  });
+
+  it("doesn't change the same row number on another tab on Proposals", async () => {
+    const user = await openDashboard("proposals", sameRow({ Stage: "Proposal sent" }));
+    vi.mocked(api.updateLead).mockReturnValue(new Promise(() => {}));
+    await user.click(screen.getByRole("button", { name: "List Table" }));
+
+    await user.selectOptions(within(rowFor("Innova")).getByRole("combobox"), "Won");
+
+    expect(api.updateLead).toHaveBeenCalledTimes(1);
+    expect(stageOf("Acme")).toBe("Proposal sent");
+  });
+});

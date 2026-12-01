@@ -248,16 +248,21 @@ export default function CRMTable({
   const [isManagerOpen, setIsManagerOpen] = useState(false);
   const [optimisticValues, setOptimisticValues] = useState<Record<string, string>>({});
 
+  // Every sheet tab numbers its own rows, so a row number alone can match leads on several tabs.
+  const getOptimisticKey = (row: Record<string, any>, col: string) => `${row._sheet_tab}_${row._row_num}_${col}`;
+
   const handleDropdownChange = async (row: Record<string, any>, col: string, newValue: string) => {
-    const rowNum = row._row_num;
-    const optKey = `${rowNum}_${col}`;
+    const optKey = getOptimisticKey(row, col);
     setOptimisticValues(prev => ({ ...prev, [optKey]: newValue }));
     if (onQuickUpdate) {
       try {
         await onQuickUpdate(row, col, newValue);
       } catch (err) {
-        // Rollback optimistic update on failure
+        // onQuickUpdate has already shown the error
+      } finally {
+        // Once the save ends, the sheet's value is the right one. A newer choice still has its own save running.
         setOptimisticValues(prev => {
+          if (prev[optKey] !== newValue) return prev;
           const next = { ...prev };
           delete next[optKey];
           return next;
@@ -267,8 +272,7 @@ export default function CRMTable({
   };
 
   const getEffectiveVal = (row: Record<string, any>, col: string) => {
-    const rowNum = row._row_num;
-    const optKey = `${rowNum}_${col}`;
+    const optKey = getOptimisticKey(row, col);
     if (optimisticValues[optKey] !== undefined) {
       return optimisticValues[optKey];
     }
