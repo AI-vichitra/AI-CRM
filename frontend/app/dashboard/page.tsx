@@ -277,7 +277,7 @@ function DashboardContent() {
       const keep = !!data.error && shown.current?.tab === currentTab.current;
       if (!keep) shown.current = data.rows.length ? { tab: leadsTab, local: !!data.error } : null;
       // A fixed id keeps one warning on screen however many loads fail.
-      // It stays until closed, so it sits at the bottom to keep the toolbar buttons clickable.
+      // It stays until closed, so it sits at the bottom centre, clear of the toolbar, page and Save buttons.
       const loadError = data.error || internalData?.error || prData?.error;
       if (loadError) {
         const what = !data.error
@@ -287,7 +287,7 @@ function DashboardContent() {
             : shown.current.local
               ? "Showing saved local leads"
               : "Leads couldn't be refreshed";
-        toast.warning(`${what}: ${loadError}`, { id: "load-error", duration: Infinity, position: "bottom-right" });
+        toast.warning(`${what}: ${loadError}`, { id: "load-error", duration: Infinity, position: "bottom-center" });
       } else {
         toast.dismiss("load-error");
       }
