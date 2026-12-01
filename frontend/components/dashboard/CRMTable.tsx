@@ -619,8 +619,8 @@ export default function CRMTable({
             />
           </div>
 
-          {/* Configure Columns Trigger */}
-          {!isActiveLeadsTab && !isInternalLeadsTab && (
+          {/* Configure Columns Trigger (hidden where the columns are fixed, because saved choices can't change them) */}
+          {!isActiveLeadsTab && !isInternalLeadsTab && !isPrLeadsTab && (
             <button
               onClick={() => setIsManagerOpen(true)}
               className="p-1.5 bg-white hover:bg-gray-50 dark:bg-[#161622] dark:hover:bg-[#1C1C2D] border border-gray-200 dark:border-[rgba(255,255,255,0.08)] text-gray-500 dark:text-[#888899] hover:text-gray-900 dark:hover:text-white rounded-lg transition-colors cursor-pointer"
