@@ -375,6 +375,19 @@ describe("only sends what the user changed", () => {
       expect(saves).toEqual([{ Stage: "Under Review" }, { Stage: "Tender Identified" }]);
     });
 
+    it("when the tender form is saved without changes after its stage was changed", async () => {
+      const { saves, user } = await open("tenders", { "Active Leads": [tender()] });
+      await user.click(await screen.findByTitle("Open Tender Detail Page"));
+      await user.click(screen.getByRole("button", { name: "Under Review" }));
+      expect(await screen.findByText(/^Tender stage updated/)).toBeTruthy();
+
+      await user.click(screen.getByRole("button", { name: "Edit" }));
+      await user.click(screen.getByRole("button", { name: "Save Tender" }));
+
+      expect(await screen.findByText("Tender saved successfully")).toBeTruthy();
+      expect(saves).toEqual([{ Stage: "Under Review" }, {}]);
+    });
+
     it("when the status is changed in the table", async () => {
       const { saves, user } = await open("tenders", { "Active Leads": [tender()] });
       const row = (await screen.findByTitle("Open Tender Detail Page")).closest("tr")!;
