@@ -33,7 +33,7 @@ def send_daily_metrics_report(bypass_duplicate_check: bool = False) -> int:
     discovery_count = 0
     status_col_found = False
     try:
-        data = sheets_service.fetch_sheet_data(sheet_url or "mock", range_name, bypass_cache=True)
+        data = sheets_service.fetch_sheet_data(sheet_url or "", range_name, bypass_cache=True)
         headers = data.get("headers", [])
         rows = data.get("rows", [])
         status_col = next((h for h in headers if h.lower() == "status"), "")

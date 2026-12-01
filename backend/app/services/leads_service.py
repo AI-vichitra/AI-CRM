@@ -84,8 +84,8 @@ def get_all_leads() -> dict:
         except Exception as sqlite_err:
             print(f"SQLite fallback query failed: {sqlite_err}")
 
-    # Seed mock data if completely empty
-    if not rows and (not cfg.get("sheet_url") or cfg.get("sheet_url") == "mock"):
+    # Only a chosen "mock" source gets sample leads: a new install must show the setup screen instead.
+    if not rows and cfg.get("sheet_url") == "mock":
         mock_headers = ["No.", "Campaign", "Visitors", "Contacts", "Companies", "Leads", "Value"]
         mock_rows = [
             {"No.": "1", "Campaign": "ROQ\nSearch/brand", "Visitors": "1,181", "Contacts": "217", "Companies": "150", "Leads": "28.9", "Value": "$78.29"},
