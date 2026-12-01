@@ -38,6 +38,17 @@ export default function DashboardShell({ children }: DashboardShellProps) {
   const [user, setUser] = useState<{ name: string; email: string; picture: string } | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // Google sign-in returns to this page, even when it fails, so the reason has to be passed on from here.
+  const getLoginUrl = () => {
+    const params = new URLSearchParams();
+    for (const name of ["auth", "error"]) {
+      const value = searchParams.get(name);
+      if (value) params.set(name, value);
+    }
+    const query = params.toString();
+    return query ? `/login?${query}` : "/login";
+  };
+
   useEffect(() => {
     let isRedirecting = false;
     async function checkAuth() {
@@ -45,7 +56,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
         const status = await api.getAuthStatus();
         if (!status.authenticated) {
           isRedirecting = true;
-          router.replace("/login");
+          router.replace(getLoginUrl());
         } else if (status.email && !isWorkEmail(status.email)) {
           isRedirecting = true;
           await api.signOut();
@@ -59,7 +70,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
         }
       } catch (err) {
         isRedirecting = true;
-        router.replace("/login");
+        router.replace(getLoginUrl());
       } finally {
         // Only stop loading if we are NOT redirecting away
         if (!isRedirecting) {

@@ -38,7 +38,7 @@ function LoginContent() {
     const authParam = searchParams.get("auth");
 
     if (errorParam) {
-      setErrorMsg(decodeURIComponent(errorParam));
+      setErrorMsg(errorParam);
     } else if (authParam === "failure") {
       setErrorMsg("Google Sign-In failed. Please try again.");
     }
