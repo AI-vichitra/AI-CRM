@@ -1070,9 +1070,10 @@ function DashboardContent() {
         </div>
       ) : tab === "dashboard" && sheetData ? (
         <div className="space-y-6 relative">
-          {/* Due Today Alert Box floating in the top right */}
+          {/* Due Today Alert Box floating in the top right. It starts below the toolbar, whose buttons share
+              this corner. The toolbar fits on one row at xl, but can wrap to three on narrower screens. */}
           {dueTodayLeads.length > 0 && showAlertPanel && (
-            <div className="fixed top-6 right-6 z-50 w-80 bg-red-50/95 dark:bg-[#1E0D10]/95 border border-red-200 dark:border-red-900/50 rounded-2xl border-l-4 border-l-red-500 p-4 shadow-2xl animate-fade-in transition-all flex flex-col gap-2.5">
+            <div className="fixed top-36 xl:top-20 right-6 z-50 w-80 bg-red-50/95 dark:bg-[#1E0D10]/95 border border-red-200 dark:border-red-900/50 rounded-2xl border-l-4 border-l-red-500 p-4 shadow-2xl animate-fade-in transition-all flex flex-col gap-2.5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <div className="relative flex h-2 w-2">
@@ -1287,7 +1288,7 @@ function DashboardContent() {
         <div className="space-y-6 relative">
           {/* Due Today Alert Box floating in the top right */}
           {dueTodayLeads.length > 0 && showAlertPanel && (
-            <div className="fixed top-6 right-6 z-50 w-80 bg-red-50/95 dark:bg-[#1E0D10]/95 border border-red-200 dark:border-red-900/50 rounded-2xl border-l-4 border-l-red-500 p-4 shadow-2xl animate-fade-in transition-all flex flex-col gap-2.5">
+            <div className="fixed top-36 xl:top-20 right-6 z-50 w-80 bg-red-50/95 dark:bg-[#1E0D10]/95 border border-red-200 dark:border-red-900/50 rounded-2xl border-l-4 border-l-red-500 p-4 shadow-2xl animate-fade-in transition-all flex flex-col gap-2.5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <div className="relative flex h-2 w-2">
