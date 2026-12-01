@@ -691,6 +691,9 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
                 except Exception as sept_err:
                     print(f"Warning: Failed to merge '{sept_tab_title}': {sept_err}")
 
+            shown_tabs = [final_range]
+            if final_range.strip().lower() == "active leads" and sept_tab_title:
+                shown_tabs.append(sept_tab_title)
             data = _apply_local_overrides({
                 "headers": headers, 
                 "rows": normalized, 
@@ -698,8 +701,8 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
                 "hidden_count": sum(1 for r in normalized if r.get("_is_hidden")),
                 "unhidden_count": sum(1 for r in normalized if not r.get("_is_hidden")),
                 "is_mock": False
-            })
-            
+            }, shown_tabs)
+
         _cache[cache_key] = data
         return data
         
@@ -736,23 +739,95 @@ def _get_overrides_path() -> str:
                 pass
     return target
 
-def _load_overrides() -> dict:
+def _is_sept_tab(tab: str) -> bool:
+    return "active leads from sept" in tab.lower()
+
+def _tab_key(tab: str) -> str:
+    return "active leads from sept" if _is_sept_tab(tab) else tab.strip().lower()
+
+def _override_key(tab: str, row_num: int) -> str:
+    """Where a row's local changes are saved. Every tab has its own row 2, so the row number isn't enough."""
+    if _is_sept_tab(tab) and row_num >= 10000:
+        row_num -= 10000
+    return f"{_tab_key(tab)}!{row_num}"
+
+def _upgrade_overrides(overrides: dict) -> dict:
+    """
+    Read files from before tabs were saved. Their entries only have a row number, which means Active Leads,
+    or September's tab for 10000 and up. The old version ignores the new keys.
+    """
+    def is_old(key):
+        return str(key).isdigit()
+
+    def tab_for(row_num):
+        return "Active Leads from Sept " if row_num >= 10000 else "Active Leads"
+
+    def new_key(key):
+        return _override_key(tab_for(int(key)), int(key)) if is_old(key) else key
+
+    updated = dict(overrides.get("updated") or {})
+    deleted = list(overrides.get("deleted") or [])
+    added = [dict(lead) for lead in overrides.get("added") or []]
+
+    # Leads added by older versions had row numbers after the last sheet row, where a real lead can be now.
+    # Their edits and deletes used those numbers, so move them too.
+    old_numbers = {int(lead["_row_num"]) for lead in added if is_old(lead.get("_row_num"))}
+    deleted_numbers = {int(key) for key in deleted if is_old(key)}
+    last_added = min([overrides.get("last_added") or 0] + [
+        lead["_row_num"] for lead in added if isinstance(lead.get("_row_num"), int) and lead["_row_num"] < 0
+    ])
+    kept = []
+    for lead in added:
+        number = lead.get("_row_num")
+        if is_old(number) and int(number) in deleted_numbers:
+            continue
+        lead.setdefault("_sheet_tab", tab_for(int(number)) if is_old(number) else "Active Leads")
+        if not isinstance(number, int) or number >= 0:
+            lead.update({k: v for k, v in updated.get(str(number), {}).items() if not k.startswith("_")})
+            last_added -= 1
+            lead["_row_num"] = last_added
+        kept.append(lead)
+
+    result = {**overrides, "updated": {}, "added": kept, "last_added": last_added}
+    # Old entries first, so if a row has both kinds, the newer one wins.
+    for key, changes in sorted(updated.items(), key=lambda entry: not is_old(entry[0])):
+        if not (is_old(key) and int(key) in old_numbers):
+            result["updated"][new_key(key)] = {**result["updated"].get(new_key(key), {}), **changes}
+    result["deleted"] = list(dict.fromkeys(
+        new_key(key) for key in deleted if not (is_old(key) and int(key) in old_numbers)
+    ))
+    return result
+
+def _load_overrides(for_saving: bool = False) -> dict:
     p = _get_overrides_path()
     if os.path.exists(p):
         try:
             with open(p, "r", encoding="utf-8") as f:
-                return _json_mod.load(f)
-        except Exception:
-            pass
+                return _upgrade_overrides(_json_mod.load(f))
+        except Exception as err:
+            # Saving over a file that can't be read would lose every change in it.
+            if for_saving:
+                raise RuntimeError(f"The saved local changes couldn't be read, so nothing was saved: {err}") from err
+            print(f"Failed to read local overrides: {err}")
     return {"updated": {}, "added": [], "deleted": []}
 
 def _save_overrides(overrides: dict):
+    """Save to a new file first, so a failed save can't leave half a file."""
     p = _get_overrides_path()
+    with open(f"{p}.tmp", "w", encoding="utf-8") as f:
+        _json_mod.dump(overrides, f, indent=2)
+    os.replace(f"{p}.tmp", p)
+
+def _update_overrides_after_save(update):
+    """Update local changes after the sheet was saved. The sheet is already right, so a failure here isn't an error."""
     try:
-        with open(p, "w", encoding="utf-8") as f:
-            _json_mod.dump(overrides, f, indent=2)
-    except Exception as e:
-        print(f"Failed to save local overrides: {e}")
+        overrides = _load_overrides(for_saving=True)
+        before = _json_mod.dumps(overrides)
+        update(overrides)
+        if _json_mod.dumps(overrides) != before:
+            _save_overrides(overrides)
+    except Exception as err:
+        print(f"Warning: Failed to update local overrides after a save: {err}")
 
 def _clean_lead_payload(lead_data: dict) -> dict:
     return {k: str(v).strip() if v is not None else "" for k, v in lead_data.items() if not k.startswith("_")}
@@ -769,52 +844,44 @@ def _find_added_lead(overrides: dict, row_num: int) -> dict:
         raise LeadChangedError()
     return added
 
-def _apply_local_overrides(data: dict) -> dict:
+def _apply_changes(lead: dict, changes: dict):
+    """Show local changes on a lead. A changed value must show under every name screens use, like a sheet value."""
+    if changes:
+        lead.update({k: v for k, v in changes.items() if not k.startswith("_")})
+        _show_form_names(lead)
+
+def _apply_local_overrides(data: dict, tabs: tuple = ()) -> dict:
+    """Show local changes to these tabs' leads. Rows without a tab can't be matched, so they're left alone."""
     overrides = _load_overrides()
-    updated_map = overrides.get("updated", {})
-    added_list = overrides.get("added", [])
-    deleted_set = set(int(x) for x in overrides.get("deleted", []) if str(x).isdigit())
+    deleted = set(overrides["deleted"])
+    titles = {_tab_key(tab): tab for tab in tabs}
 
     headers = list(data.get("headers", []))
-    rows = data.get("rows", [])
-
-    for _, u_row in updated_map.items():
-        for k in u_row.keys():
-            if not k.startswith("_") and k not in headers:
-                headers.append(k)
-    for a_row in added_list:
-        for k in a_row.keys():
-            if not k.startswith("_") and k not in headers:
-                headers.append(k)
-
     final_rows = []
-    for r in rows:
-        r_num = r.get("_row_num")
-        if r_num in deleted_set:
-            continue
+    changed_names = []
+    for r in data.get("rows", []):
         row_copy = dict(r)
-        if str(r_num) in updated_map:
-            for k, v in updated_map[str(r_num)].items():
-                if not k.startswith("_"):
-                    row_copy[k] = v
-        for h in headers:
-            if h not in row_copy:
-                row_copy[h] = ""
+        if r.get("_sheet_tab"):
+            key = _override_key(r["_sheet_tab"], r["_row_num"])
+            if key in deleted:
+                continue
+            changes = overrides["updated"].get(key, {})
+            _apply_changes(row_copy, changes)
+            changed_names.extend(changes)
         final_rows.append(row_copy)
 
-    for a_row in added_list:
-        r_num = a_row.get("_row_num")
-        if r_num in deleted_set:
-            continue
-        row_copy = _shown_added_lead(a_row)
-        if str(r_num) in updated_map:
-            for k, v in updated_map[str(r_num)].items():
-                if not k.startswith("_"):
-                    row_copy[k] = v
+    for added in overrides["added"]:
+        title = titles.get(_tab_key(added["_sheet_tab"]))
+        if title:
+            final_rows.append({**_shown_added_lead(added), "_sheet_tab": title})
+            changed_names.extend(added)
+
+    for name in changed_names:
+        if not name.startswith("_") and not any(n in headers for n in _names_for(name)):
+            headers.append(name)
+    for row_copy in final_rows:
         for h in headers:
-            if h not in row_copy:
-                row_copy[h] = ""
-        final_rows.append(row_copy)
+            row_copy.setdefault(h, "")
 
     hidden_count = sum(1 for r in final_rows if r.get("_is_hidden"))
     unhidden_count = sum(1 for r in final_rows if not r.get("_is_hidden"))
@@ -914,7 +981,7 @@ def _find_row(service, sheet_url: str, range_name: str, row_num: int, row_versio
         raise TabNotFoundError(range_name)
     is_sept = row_num >= 10000
     if is_sept:
-        tab = next((t for t in tabs if "active leads from sept" in t.get("title", "").lower()), None)
+        tab = next((t for t in tabs if _is_sept_tab(t.get("title", ""))), None)
         row_num -= 10000
     elif not tab:
         gid = _extract_gid(sheet_url)
@@ -935,7 +1002,7 @@ def _find_row(service, sheet_url: str, range_name: str, row_num: int, row_versio
     lead = _sept_lead_from_row(columns, cells, row_num) if is_sept else _lead_from_row(columns, cells, tab["title"])
     if not lead:
         raise LeadChangedError()
-    lead.update(_load_overrides().get("updated", {}).get(str(row_num + 10000 if is_sept else row_num), {}))
+    _apply_changes(lead, _load_overrides()["updated"].get(_override_key(tab["title"], row_num), {}))
     return {
         "sheet_id": sheet_id,
         "tab": tab["title"],
@@ -1167,7 +1234,7 @@ def append_lead_row(sheet_url: str, range_name: str, lead_data: dict) -> dict:
         return {"ok": True, "row_num": next_row_num}
     except HttpError as e:
         if e.resp.status == 403:
-            overrides = _load_overrides()
+            overrides = _load_overrides(for_saving=True)
             # Sheet rows are positive. A number is never reused, so old copies and notes can't end up on a new lead.
             overrides["last_added"] = overrides.get("last_added", 0) - 1
             new_row = {**clean_data, "_row_num": overrides["last_added"], "_sheet_tab": final_range}
@@ -1186,7 +1253,7 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
 
     submitted = _clean_lead_payload(lead_data)
     if row_num < 0:
-        overrides = _load_overrides()
+        overrides = _load_overrides(for_saving=True)
         added = _find_added_lead(overrides, row_num)
         lead = _shown_added_lead(added)
         added.update(_shown_changes(lead, _changed_fields(lead, submitted)))
@@ -1203,7 +1270,6 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
     found = _find_row(service, sheet_url, range_name, row_num, row_version, tab_required)
     lead = found["lead"]
     fields = _changed_fields(lead, submitted)
-    full_data = {**lead, **_shown_changes(lead, fields)}
 
     same_lead = None
     if _can_sync(found, fields):
@@ -1227,14 +1293,22 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
             if same_lead:
                 _sync_pr_lead(service, same_lead, fields)
 
+        def forget_old_values(overrides):
+            """The sheet now has the newer value, which an old local one would hide."""
+            local = overrides["updated"].get(_override_key(final_range, found["row"]), {})
+            for field, value in fields.items():
+                if _columns_for(field, columns) or not value:
+                    for name in _names_for(field):
+                        local.pop(name, None)
+
+        _update_overrides_after_save(forget_old_values)
         _cache.clear()
         return {"ok": True, "row_version": new_version}
     except HttpError as e:
         if e.resp.status == 403:
-            overrides = _load_overrides()
-            existing = overrides.setdefault("updated", {}).get(str(row_num), {})
-            existing.update(full_data)
-            overrides["updated"][str(row_num)] = existing
+            overrides = _load_overrides(for_saving=True)
+            local = overrides["updated"].setdefault(_override_key(final_range, found["row"]), {})
+            local.update(_shown_changes(lead, fields))
             _save_overrides(overrides)
             _cache.clear()
             return {"ok": True, "local_fallback": True, "row_version": row_version}
@@ -1249,7 +1323,7 @@ def delete_lead_row(
         from app.services import leads_service
         return leads_service.delete_lead(row_num)
     if row_num < 0:
-        overrides = _load_overrides()
+        overrides = _load_overrides(for_saving=True)
         overrides["added"].remove(_find_added_lead(overrides, row_num))
         _save_overrides(overrides)
         _cache.clear()
@@ -1281,14 +1355,26 @@ def delete_lead_row(
             body=body
         ).execute()
 
+        def move_up(overrides):
+            """The rows below the deleted one moved up, so their local changes must too."""
+            def moved(key):
+                tab, _, number = key.rpartition("!")
+                if tab != _tab_key(found["tab"]) or int(number) < found["row"]:
+                    return key
+                return f"{tab}!{int(number) - 1}" if int(number) > found["row"] else None
+
+            overrides["updated"] = {moved(key): v for key, v in overrides["updated"].items() if moved(key)}
+            overrides["deleted"] = [moved(key) for key in overrides["deleted"] if moved(key)]
+
+        _update_overrides_after_save(move_up)
         _cache.clear()
         return {"ok": True}
     except HttpError as e:
         if e.resp.status == 403:
-            overrides = _load_overrides()
-            deleted = overrides.setdefault("deleted", [])
-            if row_num not in deleted:
-                deleted.append(row_num)
+            overrides = _load_overrides(for_saving=True)
+            key = _override_key(found["tab"], found["row"])
+            if key not in overrides["deleted"]:
+                overrides["deleted"].append(key)
             _save_overrides(overrides)
             _cache.clear()
             return {"ok": True, "local_fallback": True}
