@@ -134,6 +134,17 @@ def _get_column_letter(col_num: int) -> str:
         letter = chr(65 + remainder) + letter
     return letter
 
+def _public_csv_tab_error(sheet_url: str, range_name: str) -> Optional[str]:
+    """A public link names one tab (by gid) and the other tabs can't be found, so only the main tab can be shown."""
+    from app.services import config_service
+    cfg = config_service.load_config()
+    if sheet_url != cfg.get("sheet_url"):
+        return None  # Test Connection with a link that isn't saved yet
+    main_tab = (cfg.get("sheet_range") or "Active Leads").strip().lower()
+    if (range_name or "").strip().lower() in (main_tab, "active leads"):
+        return None
+    return f"The public link only has the main tab, so '{range_name}' can't be shown. Connect Google to see every tab."
+
 def _fetch_public_csv(sheet_url: str) -> dict:
     """Fetch public sheet as CSV directly and parse."""
     import httpx
@@ -775,8 +786,14 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
         
     except Exception as api_err:
         print(f"Sheets API fetch failed: {api_err}. Trying public CSV export fallback...")
+        tab_error = _public_csv_tab_error(sheet_url, range_name)
+        if tab_error:
+            raise RuntimeError(tab_error)
         try:
             data = _apply_local_overrides(_fetch_public_csv(sheet_url))
+            # Set after local changes are applied: the row numbers are the link's own, which local changes can't be matched to.
+            for row in data["rows"]:
+                row["_sheet_tab"] = range_name
             _cache[cache_key] = data
             return _copy_rows(data)
         except Exception as csv_err:
