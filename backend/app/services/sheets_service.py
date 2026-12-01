@@ -207,7 +207,8 @@ def _derive_sept_stage(remarks: str, requirement: str, status: str, fallback: st
     st = status.strip().lower()
     if st in ["won", "closed won"]:
         return "Won"
-    if st in ["cold", "lost", "dead"]:
+    # Cold is left out because it's how interested the lead is, not an outcome. A Cold lead is still active.
+    if st in ["lost", "dead"]:
         return "Lost"
     if st in ["hot", "warm"]:
         return "In Conversation"
@@ -466,7 +467,7 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
                                 else:
                                     stage = raw_lead_status
                             else:
-                                stage = _derive_sept_stage(remarks, req, st, fallback=(st if st in ["Won", "Cold"] else "Discovery"))
+                                stage = _derive_sept_stage(remarks, req, st, fallback=(st if st == "Won" else "Discovery"))
 
                             # If either Lead or Lead Status is Won, unify both Status and Stage to Won
                             if st.lower() in ["won", "closed won"] or raw_lead_status.lower() in ["won", "closed won"]:

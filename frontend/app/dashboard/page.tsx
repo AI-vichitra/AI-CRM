@@ -746,12 +746,15 @@ function DashboardContent() {
 
   // Helper to categorize lead rows
   const getLeadCategory = (row: Record<string, any>): "won" | "lost" | "active" => {
-    const stgVals: string[] = [];
+    // "Lead Status" holds a stage and "Lead" holds a status, despite their names. Cold means Lost only as
+    // a stage. As a status, it's just how interested the lead is.
+    const stgVals: { stg: string; isStage: boolean }[] = [];
     for (const [k, v] of Object.entries(row)) {
       const kl = k.toLowerCase().trim();
-      if (kl === "stage" || kl.includes("stage") || kl === "status" || kl.includes("status")) {
+      const isStage = kl.includes("stage") || kl.includes("lead status");
+      if (isStage || kl.includes("status") || kl === "lead") {
         const val = String(v || "").toLowerCase().trim();
-        if (val) stgVals.push(val);
+        if (val) stgVals.push({ stg: val, isStage });
       }
     }
 
@@ -759,11 +762,11 @@ function DashboardContent() {
     let isLost = false;
     let isActive = false;
 
-    stgVals.forEach(stg => {
+    stgVals.forEach(({ stg, isStage }) => {
       if (["won", "closed won", "converted", "completed", "hired", "success"].some(x => stg.includes(x))) {
         isWon = true;
       }
-      if (["lost", "closed lost", "dead", "cold", "dropped", "not qualified", "spam"].some(x => stg.includes(x))) {
+      if (["lost", "closed lost", "dead", "dropped", "not qualified", "spam"].some(x => stg.includes(x)) || (isStage && stg.includes("cold"))) {
         isLost = true;
       }
       if (["proposal", "negotiation", "active", "discovery", "follow-up", "warm", "hot", "contacted", "lead", "meeting", "portfolio"].some(x => stg.includes(x))) {

@@ -235,3 +235,29 @@ describe("changing one lead's stage", () => {
     expect(stageOf("Acme")).toBe("Proposal sent");
   });
 });
+
+describe("counting leads as Active, Won or Lost", () => {
+  it.each([
+    ["Active Leads", "Contacted", "Contacted", "Cold", "Cold"],
+    ["Active Leads", "", "", "Cold", "Cold"],
+    ["Active Leads", "", "", "", "Cold"],
+    ["Won", "Won", "Won", "Cold", "Cold"],
+    ["Lost", "Lost", "Lost", "Cold", "Cold"],
+    ["Lost", "Gone cold", "", "Warm", "Warm"],
+    ["Lost", "", "Cold", "Warm", "Warm"],
+    ["Lost", "Contacted", "Contacted", "Dead", ""],
+    ["Won", "Contacted", "Contacted", "Converted", ""],
+    ["Lost", "Contacted", "Contacted", "", "Dead"],
+    ["Won", "Contacted", "Contacted", "", "Won"],
+  ])("%s: Stage=%j, Lead Status=%j, Status=%j, Lead=%j", async (card, stage, leadStatus, status, leadColumn) => {
+    const user = await openDashboard("active_leads", {
+      "Active Leads": [
+        lead({ Company: "Acme", Stage: stage, "Lead Status": leadStatus, Status: status, Lead: leadColumn }),
+      ],
+    });
+
+    await user.click(screen.getByTitle(`Click to filter table by ${card}`));
+
+    expect(rowFor("Acme")).toBeTruthy();
+  });
+});
