@@ -210,7 +210,7 @@ function DashboardContent() {
   const leadsTabFor = (screen: string) => (screen === "pr_leads" ? "PR Leads" : "Active Leads");
 
   async function loadData(showToast = false, bypassCache = false) {
-    const leadsTab = leadsTabFor(tab);
+    const leadsTab = currentTab.current;
     try {
       const [sum, data, authStatus, internalData, prData] = await Promise.all([
         api.getDashboardSummary(bypassCache),
@@ -219,6 +219,8 @@ function DashboardContent() {
         api.getSheetData(bypassCache, "Internal Leads").catch(() => null),
         api.getSheetData(bypassCache, "PR Leads").catch(() => null),
       ]);
+      // Opening another screen starts its own load, so this reply must not replace that screen's leads.
+      if (leadsTab !== currentTab.current) return;
       hasLoaded.current = true;
       // The server answers with saved local leads and an error when the sheet can't be read. Those must not
       // replace this tab's leads that are already on screen.

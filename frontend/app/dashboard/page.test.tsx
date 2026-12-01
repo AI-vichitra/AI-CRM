@@ -482,3 +482,21 @@ it("saves only the fields Inbound's form shows, even if it was opened before its
     "Active Leads"
   );
 });
+
+it("keeps Outbound's leads when a PR lead's save finishes after Outbound opened", async () => {
+  const herald = lead({ Company: "Herald", Source: "PR", _sheet_tab: "PR Leads" });
+  const acme = lead({ Company: "Acme" });
+  const user = await openDashboard("pr_leads", { "PR Leads": [herald], "Active Leads": [acme] });
+  let finishSave = () => {};
+  vi.mocked(api.updateLead).mockImplementation(() => new Promise((resolve) => { finishSave = () => resolve({ ok: true }); }));
+  await user.selectOptions(within(rowFor("Herald")).getAllByRole("combobox")[0], "Won");
+  await waitFor(() => expect(api.updateLead).toHaveBeenCalled());
+
+  await goToScreen("active_leads");
+  await screen.findByRole("button", { name: "Acme" });
+  await act(async () => finishSave());
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+
+  expect(screen.getByRole("button", { name: "Acme" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Herald" })).toBeNull();
+});
