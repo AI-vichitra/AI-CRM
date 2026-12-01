@@ -138,3 +138,16 @@ def delete_conversation(conversation_id: int) -> bool:
     affected = cursor.rowcount
     conn.close()
     return affected > 0
+
+def move_notes(old_company: str, new_company: str) -> None:
+    """Notes are found by company name, so a renamed company takes its notes with it."""
+    conn = get_connection()
+    try:
+        conn.execute(
+            "UPDATE conversations SET lead_id = CASE WHEN lead_id = ? THEN ? ELSE lead_id END, lead_key = ? "
+            "WHERE lead_key = ? OR lead_id = ?",
+            (old_company, new_company, new_company, old_company, old_company),
+        )
+        conn.commit()
+    finally:
+        conn.close()

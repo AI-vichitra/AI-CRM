@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { api } from "../../lib/api";
 import { changeShown, withChanges } from "../../lib/shown-lead";
+import { notesKey } from "../../lib/notes-key";
 import { useTouchedFields } from "../../lib/use-touched-fields";
 import { STAGE_OPTIONS } from "../../lib/stages";
 import { Conversation } from "../../lib/types";
@@ -323,8 +324,7 @@ export default function ActionConversationModal({
   // Resolve lead identifier
   const leadId = useMemo(() => {
     if (!lead) return "";
-    if (lead._row_num) return `lead_row_${lead._row_num}`;
-    return String(lead["Company"] || lead["Company Name"] || "lead").trim();
+    return notesKey(lead);
   }, [lead]);
 
   const companyName = useMemo(() => {
@@ -384,7 +384,7 @@ export default function ActionConversationModal({
     if (!leadId) return;
     try {
       setLoading(true);
-      const data = await api.getConversations(leadId, undefined, String(companyName).trim());
+      const data = await api.getConversations(leadId, undefined, leadId);
       setConversations(data || []);
     } catch (err: any) {
       console.error("Failed to load conversations:", err);
@@ -499,7 +499,7 @@ export default function ActionConversationModal({
         date: selectedDate,
         conversation_type: selectedType,
         message: message.trim(),
-        lead_key: String(companyName).trim(),
+        lead_key: leadId,
         author: authorName,
       });
 

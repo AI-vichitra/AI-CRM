@@ -4,6 +4,7 @@ import datetime
 import functools
 import hashlib
 import threading
+import logging
 from itertools import zip_longest
 from typing import Optional
 from googleapiclient.discovery import build
@@ -1344,12 +1345,36 @@ def append_lead_row(sheet_url: str, range_name: str, lead_data: dict) -> dict:
             return {"ok": True, "local_fallback": True}
         raise e
 
+def _company(lead: dict) -> str:
+    return _group_value(_for_screens(lead), "Company").strip()
+
+def _move_notes_with_company(sheet_url: str, tab: str, row_num: int, old_lead: Optional[dict], new_lead: Optional[dict]):
+    """
+    Conversation notes are found by company name, so a renamed company takes its notes along, unless another
+    lead in the tab still has that name. The lead is already saved, so a failure here must not look like a
+    failed save: a retry would be refused as a changed row.
+    """
+    old, new = _company(old_lead or {}), _company(new_lead or {})
+    if not old or not new or old == new:
+        return
+    try:
+        from app.services import conversation_service
+        rows = fetch_sheet_data(sheet_url, tab, bypass_cache=True)["rows"]
+        if not any(_company(row) == old for row in rows if row.get("_row_num") != row_num):
+            conversation_service.move_notes(old, new)
+    except Exception:
+        logging.getLogger(__name__).error("Conversation notes could not be moved after a save")
+
 @_one_save_at_a_time
 def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: dict, tab_required: bool = False) -> dict:
     """Updates a specific row index in the Google Sheet (with local fallback if sheet is Viewer-only). Clears cache."""
     if not sheet_url or sheet_url.strip() in ["", "mock", "local_db"]:
         from app.services import leads_service
-        return leads_service.update_lead(row_num, lead_data)
+        before = next((r for r in leads_service.get_all_leads()["rows"] if r.get("_row_num") == row_num), None)
+        res = leads_service.update_lead(row_num, lead_data)
+        after = next((r for r in leads_service.get_all_leads()["rows"] if r.get("_row_num") == row_num), None)
+        _move_notes_with_company(sheet_url, range_name, row_num, before, after)
+        return res
 
     submitted = _clean_lead_payload(lead_data)
     if row_num < 0:
@@ -1360,6 +1385,7 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
         _save_overrides(overrides)
         _cache.clear()
         shown = {name: value for name, value in _for_screens(_added_lead(added)).items() if not name.startswith("_")}
+        _move_notes_with_company(sheet_url, range_name, row_num, lead, _added_lead(added))
         return {"ok": True, "local_fallback": True, "lead": shown}
 
     row_version = lead_data.get("_row_version")
@@ -1416,6 +1442,7 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
         _cache.clear()
         headings = found["values"][0] + [name or "" for name in columns[len(found["values"][0]):]]
         saved_lead = _lead_in_row(_tab_columns(headings), new_cells, final_range, found["row"], found["is_sept"])
+        _move_notes_with_company(sheet_url, final_range, row_num, lead, saved_lead)
         return {"ok": True, "row_version": new_version, "lead": saved_lead and _for_screens(saved_lead)}
     except HttpError as e:
         if e.resp.status == 403:
@@ -1428,6 +1455,7 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
             _save_overrides(overrides)
             _cache.clear()
             saved_lead = _lead_in_row(own_columns, found["cells"], final_range, found["row"], found["is_sept"])
+            _move_notes_with_company(sheet_url, final_range, row_num, lead, saved_lead)
             return {"ok": True, "local_fallback": True, "row_version": row_version, "lead": _for_screens(saved_lead)}
         raise e
 

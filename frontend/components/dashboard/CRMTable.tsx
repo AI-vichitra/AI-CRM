@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import ColumnManager from "./ColumnManager";
 import { api } from "../../lib/api";
+import { notesKey } from "../../lib/notes-key";
 import { STAGE_OPTIONS } from "../../lib/stages";
 import { Conversation } from "../../lib/types";
 
@@ -1049,11 +1050,11 @@ function LeadDetailsModal({
   // Fetch touchpoints / conversations for this lead
   useEffect(() => {
     let active = true;
-    const leadId = lead._row_num ? `lead_row_${lead._row_num}` : String(companyName).trim();
+    const leadId = notesKey(lead);
     if (leadId) {
       setLoadingConversations(true);
       api
-        .getConversations(leadId, undefined, String(companyName).trim())
+        .getConversations(leadId, undefined, leadId)
         .then((res) => {
           if (active) setConversations(res || []);
         })
