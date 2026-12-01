@@ -227,7 +227,8 @@ function DashboardContent() {
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [sheetData, setSheetData] = useState<SheetData | null>(null);
   const hasLoaded = useRef(false);
-  const showingLeads = useRef(false);
+  // What the main table shows: its tab, and whether those are saved local leads instead of the sheet's.
+  const shown = useRef<{ tab: string; local: boolean } | null>(null);
   const [cantLoad, setCantLoad] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -257,35 +258,43 @@ function DashboardContent() {
   const [selectedActionLead, setSelectedActionLead] = useState<Record<string, any> | null>(null);
 
   async function loadData(showToast = false, bypassCache = false) {
+    const leadsTab = tab === "pr_leads" ? "PR Leads" : "Active Leads";
     try {
       const [sum, data, authStatus, internalData, prData] = await Promise.all([
         api.getDashboardSummary(bypassCache),
-        api.getSheetData(bypassCache, tab === "pr_leads" ? "PR Leads" : "Active Leads"),
+        api.getSheetData(bypassCache, leadsTab),
         api.getAuthStatus().catch(() => null),
         api.getSheetData(bypassCache, "Internal Leads").catch(() => null),
         api.getSheetData(bypassCache, "PR Leads").catch(() => null),
       ]);
       hasLoaded.current = true;
-      // The server answers with saved local leads and an error when the sheet can't be read. A fixed id
-      // keeps one warning on screen however many loads fail.
+      // The server answers with saved local leads and an error when the sheet can't be read. Those must not
+      // replace this tab's leads that are already on screen.
+      const keep = !!data.error && shown.current?.tab === leadsTab;
+      if (!keep) shown.current = data.rows.length ? { tab: leadsTab, local: !!data.error } : null;
+      // A fixed id keeps one warning on screen however many loads fail.
       const loadError = data.error || internalData?.error || prData?.error;
-      const noLeads = data.rows.length === 0 && !!loadError;
       if (loadError) {
-        toast.warning(
-          data.rows.length > 0 ? `Showing saved local leads: ${loadError}` : `No leads could be loaded: ${loadError}`,
-          { id: "load-error", duration: Infinity }
-        );
+        const what = !data.error
+          ? "Some leads couldn't be loaded"
+          : !shown.current
+            ? "No leads could be loaded"
+            : shown.current.local
+              ? "Showing saved local leads"
+              : "Leads couldn't be refreshed";
+        toast.warning(`${what}: ${loadError}`, { id: "load-error", duration: Infinity });
       } else {
         toast.dismiss("load-error");
       }
-      // A failed refresh must not replace leads that are already on screen with nothing.
-      if (noLeads && showingLeads.current) return;
-      showingLeads.current = data.rows.length > 0;
-      setCantLoad(noLeads);
+      if (keep) return;
+      setCantLoad(!!data.error && !shown.current);
       setSummary(sum);
       setSheetData(data);
-      setInternalLeadsData(internalData);
-      setPrLeadsData(prData);
+      // If only these failed, their saved local leads would be added to the real ones, so keep the last good ones.
+      const lastGood = (reply: SheetData | null) => (old: SheetData | null) =>
+        data.error ? reply : [reply, old].find(d => d && !d.error) ?? null;
+      setInternalLeadsData(lastGood(internalData));
+      setPrLeadsData(lastGood(prData));
       if (authStatus?.authenticated) {
         let cleanName = authStatus.name || "";
         if (!cleanName && authStatus.email) {
@@ -294,7 +303,7 @@ function DashboardContent() {
         }
         setCurrentUser({ name: cleanName, email: authStatus.email });
       }
-      if (showToast) {
+      if (showToast && !loadError) {
         toast.success("CRM dashboard synchronized");
       }
       
@@ -318,7 +327,7 @@ function DashboardContent() {
         toast.error(err.message || "Failed to load CRM data");
       }
       // With no leads on screen, a failed load must not look like an empty CRM, which shows setup.
-      if (err.status !== 401 && !showingLeads.current) setCantLoad(true);
+      if (err.status !== 401) setCantLoad(shown.current?.tab !== leadsTab);
     } finally {
       setLoading(false);
       setRefreshing(false);

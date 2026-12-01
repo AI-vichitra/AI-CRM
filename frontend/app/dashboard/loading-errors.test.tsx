@@ -2,7 +2,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { Toaster } from "sonner";
 import { expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
-import { lead, openDashboard, sheet } from "./test-utils";
+import { goToScreen, lead, openDashboard, sheet } from "./test-utils";
 
 vi.mock("@/lib/api");
 
@@ -82,14 +82,36 @@ it("keeps the leads on screen when a later refresh fails", async () => {
   expect(screen.queryByText(CANT_LOAD)).toBeNull();
 });
 
-it("keeps the leads on screen when a later refresh finds the sheet down with no local leads", async () => {
+it("keeps the real leads when a later refresh finds the sheet down, with or without saved local leads", async () => {
   const user = await openWithReplies(() => {});
+  const localco = lead({ Company: "Localco", _row_num: 9, _sheet_tab: undefined });
 
   vi.mocked(api.getSheetData).mockResolvedValue(sheet([], { error: "Sheets is down", configured: true }));
   await user.click(screen.getByRole("button", { name: "Sync Now" }));
+  expect(await screen.findByText(/couldn't be refreshed.*Sheets is down/)).toBeTruthy();
 
-  expect(await screen.findByText(/No leads could be loaded/)).toBeTruthy();
+  vi.mocked(api.getSheetData).mockResolvedValue(sheet([localco], { error: "Sheets is down", configured: true }));
+  await user.click(screen.getByRole("button", { name: "Sync Now" }));
+
+  await act(() => new Promise((resolve) => setTimeout(resolve, 200))); // Let the refresh finish
   expect(screen.getByRole("button", { name: "Acme" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Localco" })).toBeNull();
+  expect(screen.queryByText("CRM dashboard synchronized")).toBeNull();
+  expect(screen.queryByText(/No leads could be loaded/)).toBeNull();
+});
+
+it("does not show another tab's leads when the sheet is down and there are none for this tab", async () => {
+  const herald = lead({ Company: "Herald", _sheet_tab: "PR Leads" });
+  render(<Toaster />);
+  await openDashboard("pr_leads", { "PR Leads": [herald] });
+  expect(screen.getByRole("button", { name: "Herald" })).toBeTruthy();
+
+  vi.mocked(api.getSheetData).mockResolvedValue(sheet([], { error: "Sheets is down", configured: true }));
+  await goToScreen("dashboard");
+
+  expect(await screen.findByText(CANT_LOAD)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Herald" })).toBeNull();
 });
 
 it("still shows setup on a new install", async () => {

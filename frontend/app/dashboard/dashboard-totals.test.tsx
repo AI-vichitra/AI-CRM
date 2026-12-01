@@ -1,6 +1,8 @@
-import { screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { lead, openDashboard } from "./test-utils";
+import { Toaster } from "sonner";
+import { api } from "@/lib/api";
+import { goToScreen, lead, openDashboard, sheet } from "./test-utils";
 
 vi.mock("@/lib/api");
 
@@ -46,4 +48,23 @@ it("still counts repeat deals and non-PR leads of the same company", async () =>
 
   // Herald in Active, one more Herald deal, Globex in Active, and Globex in PR Leads.
   await expectTotalLeads(4);
+});
+
+it("keeps the total, and warns about the right thing, when only the PR Leads request fails on a refresh", async () => {
+  render(<Toaster />);
+  await openDashboard("dashboard", {
+    "Active Leads": [lead({ Company: "Acme", _row_num: 2 })],
+    "PR Leads": [pr({ Company: "Herald", _row_num: 2 })],
+  });
+  await expectTotalLeads(2);
+
+  vi.mocked(api.getSheetData).mockImplementation(async (_bypass, tab = "Active Leads") =>
+    tab === "PR Leads" ? sheet([], { error: "PR tab failed" }) : sheet(tab === "Active Leads" ? [lead({ Company: "Acme", _row_num: 2 })] : [])
+  );
+  await goToScreen("tenders");
+  await goToScreen("dashboard");
+
+  expect(await screen.findByText(/Some leads couldn't be loaded.*PR tab failed/)).toBeTruthy();
+  expect(screen.queryByText(/saved local leads/)).toBeNull();
+  await expectTotalLeads(2);
 });
