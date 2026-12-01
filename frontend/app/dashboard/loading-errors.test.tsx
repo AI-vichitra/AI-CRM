@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { Toaster } from "sonner";
 import { expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
@@ -124,4 +124,20 @@ it("still shows setup on a new install", async () => {
 
   expect(await screen.findByText("Explore with Mock Data")).toBeTruthy();
   expect(screen.queryByText(CANT_LOAD)).toBeNull();
+});
+
+it("puts a quick edit back when it didn't save and the reload finds the sheet down, and still sends it when chosen again", async () => {
+  const user = await openWithReplies(() => {});
+  const stage = () =>
+    within(screen.getByRole("button", { name: "Acme" }).closest("tr")!).getAllByRole("combobox")[0] as HTMLSelectElement;
+  vi.mocked(api.updateLead).mockRejectedValue(new Error("Save failed"));
+  vi.mocked(api.getSheetData).mockResolvedValue(sheet([], { error: "Sheets is down", configured: true }));
+
+  await user.selectOptions(stage(), "Won");
+
+  expect(await screen.findByText(/Save failed/)).toBeTruthy();
+  await waitFor(() => expect(stage().value).toBe("Contacted"));
+  await user.selectOptions(stage(), "Won");
+  await waitFor(() => expect(api.updateLead).toHaveBeenCalledTimes(2));
+  expect(vi.mocked(api.updateLead).mock.calls[1][1]).toMatchObject({ Stage: "Won" });
 });

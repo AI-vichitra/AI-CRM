@@ -286,7 +286,7 @@ function DashboardContent() {
       } else {
         toast.dismiss("load-error");
       }
-      if (keep) return;
+      if (keep) return true; // Tells the caller the leads on screen weren't replaced
       setCantLoad(!!data.error && !shown.current);
       setSummary(sum);
       setSheetData(data);
@@ -510,13 +510,14 @@ function DashboardContent() {
   };
 
   const handleQuickUpdateField = async (row: Record<string, any>, col: string, newValue: string) => {
+    let changes: Record<string, any> = {};
     try {
       const rowNum = row._row_num;
       if (!rowNum) {
         toast.error("Invalid lead row index");
         return;
       }
-      const changes = changeShown(row, col, newValue, OTHER_NAME[col]);
+      changes = changeShown(row, col, newValue, OTHER_NAME[col]);
       const targetTabRange = row._sheet_tab || (tab === "pr_leads" ? "PR Leads" : "Active Leads");
 
       // Optimistic update in local state
@@ -533,7 +534,18 @@ function DashboardContent() {
       await loadData(false, true);
     } catch (err: any) {
       toast.error(err.message || `Failed to update ${col}`);
-      await loadData(false, true);
+      // When the reload keeps the rows on screen, the edit that didn't save would stay shown as if it had.
+      // A field that a newer edit has changed since is left alone.
+      if (await loadData(false, true)) {
+        setSheetData((prev) => prev && {
+          ...prev,
+          rows: prev.rows.map((r) =>
+            r._row_num === row._row_num && r._sheet_tab === row._sheet_tab
+              ? { ...r, ...Object.fromEntries(Object.keys(changes).filter((name) => r[name] === changes[name]).map((name) => [name, row[name]])) }
+              : r
+          ),
+        });
+      }
       throw err;
     }
   };
