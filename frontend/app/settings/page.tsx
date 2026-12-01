@@ -48,7 +48,7 @@ export default function SettingsPage() {
       <div className="space-y-8 max-w-3xl mx-auto animate-row-reveal">
         {/* Title */}
         <div>
-          <h1 className="font-sans text-3xl text-white font-bold tracking-tight">System Settings</h1>
+          <h1 className="font-sans text-3xl text-gray-900 dark:text-white font-bold tracking-tight">System Settings</h1>
           <p className="text-xs text-[#888899] font-mono mt-1">Configure your personal preferences and dashboard interface options</p>
         </div>
 
@@ -60,7 +60,7 @@ export default function SettingsPage() {
                 <User className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-sm font-semibold text-white tracking-wide">User Profile</h3>
+                <h3 className="text-sm font-semibold text-gray-900 dark:text-white tracking-wide">User Profile</h3>
                 <p className="text-xs text-[#888899]">Your personal account details</p>
               </div>
             </div>
@@ -71,8 +71,8 @@ export default function SettingsPage() {
                 <input
                   type="text"
                   value={profile.name}
-                  readOnly
-                  className="w-full px-3.5 py-2 text-xs bg-[rgba(255,255,255,0.02)] border border-[rgba(255,255,255,0.06)] focus:border-indigo-500 rounded-lg text-white font-mono outline-none"
+                  disabled
+                  className="w-full px-3.5 py-2 text-xs bg-[rgba(255,255,255,0.01)] border border-[rgba(255,255,255,0.04)] rounded-lg text-[#555566] font-mono outline-none cursor-not-allowed"
                 />
               </div>
 
@@ -105,15 +105,15 @@ export default function SettingsPage() {
                 <Palette className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-sm font-semibold text-white tracking-wide">Display Options</h3>
-                <p className="text-xs text-[#888899]">Customize theme, color accents and layouts</p>
+                <h3 className="text-sm font-semibold text-gray-900 dark:text-white tracking-wide">Display Options</h3>
+                <p className="text-xs text-[#888899]">Choose the dark or light theme</p>
               </div>
             </div>
 
             <div className="space-y-4 pt-2 font-sans text-xs">
               <div className="flex items-center justify-between py-2">
                 <div>
-                  <p id="dark-mode-label" className="text-white font-medium">Dark Mode</p>
+                  <p id="dark-mode-label" className="text-gray-900 dark:text-white font-medium">Dark Mode</p>
                   <p className="text-[10px] text-[#555566]">Switch between the dark and light theme</p>
                 </div>
                 <button
@@ -123,7 +123,7 @@ export default function SettingsPage() {
                   aria-labelledby="dark-mode-label"
                   onClick={() => setTheme(isDark ? "light" : "dark")}
                   className={`w-8 h-4 rounded-full border relative flex items-center px-0.5 cursor-pointer ${
-                    isDark ? "bg-emerald-500/20 border-emerald-500/40 justify-end" : "bg-white/5 border-white/10 justify-start"
+                    isDark ? "bg-emerald-500/20 border-emerald-500/40 justify-end" : "bg-gray-200 border-gray-300 justify-start"
                   }`}
                 >
                   <div className={`w-3.5 h-3.5 rounded-full shadow-md ${isDark ? "bg-[#3CD395]" : "bg-gray-500"}`} />
