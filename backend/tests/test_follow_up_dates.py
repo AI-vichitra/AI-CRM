@@ -1,4 +1,7 @@
 """Clear and Postpone on Follow-Ups. Each test checks the whole sheet, so extra writes are caught."""
+import json
+import os
+
 import pytest
 
 from tests.test_alias_groups import edit_window
@@ -101,3 +104,82 @@ def test_the_edit_window_shows_and_changes_the_follow_up_date(use_sheet, load, a
 
     assert response.status_code == 200
     assert sheets.tabs == {**tabs, tab: [headings, ["Acme", "SEO", new_date]]}
+
+
+FIRST, SECOND = "05-12-2026", "20-11-2026"
+BOTH = ["Follow up date", LATEST]
+
+
+class TestDifferentDates:
+    """One lead has a different date in each of two follow-up columns."""
+
+    HEADINGS = ["Company", "Requirement", *BOTH]
+
+    @pytest.fixture(params=["Active Leads", SEPTEMBER, "PR Leads", "view-only"])
+    def saved_dates(self, request, use_sheet, load, api):
+        """Save these dates and return what the row's two columns hold, after checking everything else."""
+
+        def run(changes):
+            read_only = request.param == "view-only"
+            tab = "Active Leads" if read_only else request.param
+            row = ["Acme", "PR", FIRST, SECOND]
+            tabs = {name: [["Company"]] for name in ("Active Leads", SEPTEMBER, "PR Leads")}
+            tabs[tab] = [self.HEADINGS, row]
+            sheets = use_sheet(tabs, read_only=read_only)
+            [lead] = load("PR Leads" if tab == "PR Leads" else "Active Leads")
+            assert [lead[name] for name in BOTH] == [FIRST, SECOND]
+
+            response = api.put(
+                f"/api/sheets/lead/{lead['_row_num']}",
+                params={"sheet_range": lead["_sheet_tab"]},
+                json={**changes, "_row_version": lead["_row_version"]},
+            )
+
+            assert response.status_code == 200
+            if read_only:
+                assert sheets.tabs == tabs
+                with open(os.path.join(os.environ["DATA_DIR"], "local_overrides.json")) as file:
+                    local = json.load(file)["updated"]["active leads!2"]
+                assert set(local) <= set(BOTH)
+                return [local.get(name, old) for name, old in zip(BOTH, row[2:])]
+            [headings, cells] = sheets.tabs[tab]
+            assert (headings, cells[:2]) == (self.HEADINGS, row[:2])
+            assert {**sheets.tabs, tab: None} == {**tabs, tab: None}
+            return cells[2:]
+
+        return run
+
+    @pytest.mark.parametrize("names", [BOTH, BOTH[::-1], [*BOTH, "Follow Up Date", "Follow-up Date"]])
+    def test_clear_removes_both(self, saved_dates, names):
+        assert saved_dates(dict.fromkeys(names, "")) == ["", ""]
+
+    def test_postpone_changes_both(self, saved_dates):
+        assert saved_dates(dict.fromkeys([*BOTH, "Follow Up Date"], "16/12/2026")) == ["16/12/2026", "16/12/2026"]
+
+    @pytest.mark.parametrize("name, expected", [(BOTH[0], ["", SECOND]), (BOTH[1], [FIRST, ""])])
+    def test_clearing_one_only_clears_that_one(self, saved_dates, name, expected):
+        assert saved_dates({name: ""}) == expected
+
+    def test_one_can_be_cleared_while_the_other_changes(self, saved_dates):
+        assert saved_dates({BOTH[0]: "", BOTH[1]: "2026-12-25"}) == ["", "2026-12-25"]
+
+
+def test_matching_dates_can_be_changed_differently(use_sheet, load, api):
+    headings = ["Company", "Requirement", *BOTH]
+    sheets = use_sheet({"Active Leads": [headings, ["Acme", "SEO", FIRST, FIRST]]})
+
+    body = {BOTH[0]: "", BOTH[1]: "2026-12-25", "_row_version": load()[0]["_row_version"]}
+    api.put("/api/sheets/lead/2", params={"sheet_range": "Active Leads"}, json=body)
+
+    assert sheets.tabs == {"Active Leads": [headings, ["Acme", "SEO", "", "2026-12-25"]]}
+
+
+def test_clearing_different_dates_also_clears_them_on_the_other_pr_tab(use_sheet, load, api):
+    headings = ["Company", "Requirement", *BOTH]
+    tabs = {name: [headings, ["Acme", "PR", FIRST, SECOND]] for name in ("Active Leads", "PR Leads")}
+    sheets = use_sheet(tabs)
+
+    body = {**dict.fromkeys(BOTH, ""), "_row_version": load()[0]["_row_version"]}
+    api.put("/api/sheets/lead/2", params={"sheet_range": "Active Leads"}, json=body)
+
+    assert sheets.tabs == {name: [headings, ["Acme", "PR", "", ""]] for name in tabs}

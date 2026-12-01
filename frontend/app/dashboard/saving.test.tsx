@@ -1039,3 +1039,56 @@ describe("dropdowns show the lead's own value, even if it isn't one of the choic
     expect(within(form).getByDisplayValue(value)).toBeTruthy();
   });
 });
+
+describe("a lead with several follow-up dates on Follow-Ups", () => {
+  const LATEST = "Follow Up Date (Latest )";
+  const dates = {
+    Company: "Acme",
+    "Follow up date": "05-12-2026",
+    [LATEST]: "20-11-2026",
+    "Follow Up Date": "05-12-2026",
+    "Next follow date": "25-12-2026",
+    "Follow up reminder date": "TBD",
+    "Follow-up updates": "Called on 5 December",
+    "Follow update notes": "1/12/2026",
+  };
+
+  async function click(title: string, fields: Row = {}) {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const opened = await open(
+      "followups",
+      { "Active Leads": [lead({ ...dates, ...fields })] },
+      ["Follow-up updates", ...HEADERS, LATEST, "Next follow date"]
+    );
+    await opened.user.click((await screen.findAllByTitle(title))[0]);
+    return opened;
+  }
+  const everyDate = (value: string) => ({
+    "Follow up date": value, [LATEST]: value, "Follow Up Date": value, "Next follow date": value,
+  });
+
+  it("is removed from the list by Clear, and its notes are kept", async () => {
+    const { server, saves } = await click("Clear follow-up schedule (keep lead in CRM)");
+
+    await waitFor(() => expect(saves).toEqual([everyDate("")]));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Acme" })).toBeNull());
+    expect(server["Active Leads"]).toMatchObject([
+      { ...everyDate(""), "Follow-up updates": "Called on 5 December", "Follow update notes": "1/12/2026" },
+    ]);
+  });
+
+  it("doesn't show an older date after Postpone", async () => {
+    const { server, saves } = await click("Reschedule to Tomorrow");
+
+    await waitFor(() => expect(saves).toEqual([everyDate("16/11/2026")]));
+    expect(server["Active Leads"]).toMatchObject([everyDate("16/11/2026")]);
+  });
+
+  it("leaves out dates that are already the new one", async () => {
+    // Otherwise, the server would see the other dates as copies of one that didn't change.
+    const { saves } = await click("Reschedule to Tomorrow", { [LATEST]: "2026-11-16" });
+
+    const { [LATEST]: _, ...others } = everyDate("16/11/2026");
+    await waitFor(() => expect(saves).toEqual([others]));
+  });
+});

@@ -347,15 +347,16 @@ def _changed_fields(lead: dict, submitted: dict) -> dict:
     """
     What the user changed, as {name they changed: new value}, including names they cleared.
 
-    Forms also copy a value to its other names. A copy of an unchanged value isn't an edit, and if several
-    names change to the same value, only the first one is. Otherwise, a copy could replace a different value.
+    A page that sends a whole lead can also send copies of a value that hasn't changed. Those aren't edits,
+    and one could replace a different value. Blanks always count, or clearing a lead's dates could miss one.
     """
     changed = {name: value for name, value in submitted.items() if _is_changed(name, value, lead)}
 
     def is_copy(name):
-        names = _names_for(name)
-        same = [n for n in names if n != name and n in submitted and _is_same(n, submitted[name], submitted[n])]
-        return any(n not in changed or names.index(n) < names.index(name) for n in same)
+        return submitted[name] and any(
+            n in submitted and n not in changed and _is_same(n, submitted[name], submitted[n])
+            for n in _names_for(name)
+        )
 
     return {name: value for name, value in changed.items() if not is_copy(name)}
 
@@ -1103,17 +1104,19 @@ def _column_changes(edits: dict, old_values: dict, columns: list, values: dict, 
     """
     {column: new value} for a row that holds these values.
 
-    The user only sees one value in a group. If the group holds different values, only columns with the old
-    value change. `one_value` is from the row the user edited. Syncing uses it too, because another tab can
+    If a group's columns hold different values, only those with the old value change. If several names in a
+    group were edited, each edited column gets its own change. `one_value` is from the row the user edited. Syncing uses it too, because another tab can
     hold a value from a column they didn't edit.
     """
-    changes = {}
+    changes, own = {}, {}
     for name, value in _by_priority(edits):
         group = _columns_for(name, columns)
         if not (one_value[name] and _has_one_value(name, columns, values)):
             group = [c for c in group if values.get(c) and _is_same(name, values[c], old_values[name], from_form=False)]
         changes.update(dict.fromkeys(group, value))
-    return changes
+        if name in group:
+            own[name] = value
+    return {**changes, **own}
 
 def _local_changes(values: dict, edits: dict, is_sept: bool = False) -> dict:
     """What to save locally, using the same rules as the sheet. A field without a column uses its group's first name."""

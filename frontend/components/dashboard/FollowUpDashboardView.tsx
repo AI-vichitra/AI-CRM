@@ -151,9 +151,11 @@ export default function FollowUpDashboardView({
 
   // Column headers matching (dynamically inferred from spreadsheet headers)
   const headers = sheetData?.headers || [];
+  // "Follow-up updates" contains "date", but these are for text
+  const isNotes = (name: string) => /update|note|remark|comment/i.test(name);
   const followUpCol = headers.find(h => {
     const hl = h.toLowerCase().trim();
-    return hl === "follow up date" || hl.includes("follow up") || hl.includes("followup");
+    return !isNotes(h) && (hl === "follow up date" || hl.includes("follow up") || hl.includes("followup"));
   }) || "Follow up date";
 
   const deadlineCol = headers.find(h => h.toLowerCase().includes("deadline") || h.toLowerCase().includes("due")) || "Deadline";
@@ -217,20 +219,24 @@ export default function FollowUpDashboardView({
   }, []);
 
   // Helper to extract actual follow-up / scheduled date across follow-up column aliases (excluding proposal deadlines)
-  const getFollowUpName = (row: Record<string, any>): string => {
-    const hasValue = (name: string) => {
-      const val = String(row[name] || "").trim();
-      return val !== "" && val !== "—";
-    };
-    if (hasValue(followUpCol)) return followUpCol;
-    return Object.keys(row).find((k) => {
+  const getFollowUpNames = (row: Record<string, any>): string[] => {
+    const others = Object.keys(row).filter((k) => {
       const kl = k.toLowerCase().replace(/[\s_-]+/g, "");
-      return kl.includes("follow") && kl.includes("date") && !kl.includes("deadline") && !kl.includes("due") && hasValue(k);
-    }) || followUpCol;
+      return k !== followUpCol && !isNotes(k) && kl.includes("follow") && kl.includes("date") && !kl.includes("deadline") && !kl.includes("due");
+    });
+    return [followUpCol, ...others].filter((name) => !["", "—"].includes(String(row[name] || "").trim()));
   };
-  const getFollowUpVal = (row: Record<string, any>): string => {
-    const val = String(row[getFollowUpName(row)] || "").trim();
-    return val === "—" ? "" : val;
+  const getFollowUpVal = (row: Record<string, any>): string => String(row[getFollowUpNames(row)[0]] || "").trim();
+
+  // A lead stays in the list if any of its follow-up dates is left, so change them all. Dates that are already
+  // right are left out, or the server would take the changed ones for copies of a date that didn't change.
+  const withFollowUpDate = (lead: Record<string, any>, value: string) => {
+    const newDay = parseFollowUpDate(value)?.getTime();
+    const names = getFollowUpNames(lead).filter((name) => {
+      const day = parseFollowUpDate(lead[name]);
+      return day && day.getTime() !== newDay;
+    });
+    return withChanges(lead, Object.fromEntries(names.map((name) => [name, value])));
   };
 
   // Process and classify all leads with follow-up dates
@@ -475,7 +481,7 @@ export default function FollowUpDashboardView({
 
     setUpdatingId(rowNum);
     try {
-      const updated = withChanges(lead, { [getFollowUpName(lead)]: newDateStr });
+      const updated = withFollowUpDate(lead, newDateStr);
       await onSaveLead(updated);
       toast.success(`Follow-up rescheduled to ${newDateStr}`);
     } catch (err: any) {
@@ -502,7 +508,7 @@ export default function FollowUpDashboardView({
 
     setUpdatingId(rowNum);
     try {
-      const updated = withChanges(lead, { [getFollowUpName(lead)]: "" });
+      const updated = withFollowUpDate(lead, "");
       await onSaveLead(updated);
       toast.success(`Follow-up cleared for ${company}`);
     } catch (err: any) {
