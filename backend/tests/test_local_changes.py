@@ -449,3 +449,16 @@ def test_rows_from_a_public_link_have_no_tab_so_local_changes_are_not_applied(us
     monkeypatch.setattr("httpx.get", lambda *args, **kwargs: SimpleNamespace(status_code=200, text=csv))
 
     assert [(row["Company"], row["Status"]) for row in load()] == [("Acme", "Warm"), ("Globex", "Hot")]
+
+
+def test_a_local_change_never_hides_a_different_value_under_another_name(use_sheet, load, save, api):
+    headings = ["Company", "Company/Brand Name", "Phone", "Company POC Phone Number"]
+    use_sheet({ACTIVE: [headings, ["Acme Ltd", "RoadRunner", "111", "222"]]}, read_only=True)
+
+    for name in ("Company/Brand Name", "Phone"):
+        body = {name: "new", "_row_version": load()[0]["_row_version"]}
+        assert api.put("/api/sheets/lead/2", params={"sheet_range": ACTIVE}, json=body).json()["local_fallback"] is True
+
+    [lead] = load()
+    assert [lead[name] for name in headings] == ["Acme Ltd", "new", "new", "222"]
+    assert lead["Contact No."] == "new"

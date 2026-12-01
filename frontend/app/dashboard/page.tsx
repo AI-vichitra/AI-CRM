@@ -20,7 +20,7 @@ import ProposalTrackerView from "../../components/dashboard/ProposalTrackerView"
 import FollowUpDashboardView from "../../components/dashboard/FollowUpDashboardView";
 import TenderDashboardView from "../../components/dashboard/TenderDashboardView";
 import { api } from "../../lib/api";
-import { markAsShown, withChanges } from "../../lib/shown-lead";
+import { changeShown, markAsShown, withChanges } from "../../lib/shown-lead";
 import { SheetData, DashboardSummary, GraphConfig } from "../../lib/types";
 import { toast } from "sonner";
 import { RefreshCw, Search, Bell, X, AlertCircle, Eye, EyeOff } from "lucide-react";
@@ -189,6 +189,14 @@ const isToday = (dateVal: any): boolean => {
 };
 
 
+
+// Stages and statuses can each be under two names.
+const OTHER_NAME: Record<string, string[]> = {
+  Stage: ["Lead Status"],
+  "Lead Status": ["Stage"],
+  Status: ["Lead"],
+  Lead: ["Status"],
+};
 
 export default function DashboardPage() {
   return (
@@ -433,7 +441,7 @@ function DashboardContent() {
     }
   };
 
-  const handleQuickUpdateStage = async (row: Record<string, any>, newStage: string) => {
+  const handleQuickUpdateStage = async (row: Record<string, any>, newStage: string, col: string) => {
     try {
       setRefreshing(true);
       const rowNum = row._row_num;
@@ -442,7 +450,7 @@ function DashboardContent() {
         return;
       }
       const targetTabRange = row._sheet_tab || (tab === "pr_leads" ? "PR Leads" : "Active Leads");
-      const changes = { Stage: newStage, "Lead Status": newStage };
+      const changes = changeShown(row, col, newStage, OTHER_NAME[col]);
 
       // Optimistic update in local state for instantaneous feedback
       setSheetData((prev) => {
@@ -471,16 +479,7 @@ function DashboardContent() {
         toast.error("Invalid lead row index");
         return;
       }
-      const changes: Record<string, any> = { [col]: newValue };
-      if (col === "Stage") {
-        changes["Lead Status"] = newValue;
-      } else if (col === "Lead Status") {
-        changes["Stage"] = newValue;
-      } else if (col === "Status") {
-        changes["Lead"] = newValue;
-      } else if (col === "Lead") {
-        changes["Status"] = newValue;
-      }
+      const changes = changeShown(row, col, newValue, OTHER_NAME[col]);
       const targetTabRange = row._sheet_tab || (tab === "pr_leads" ? "PR Leads" : "Active Leads");
 
       // Optimistic update in local state

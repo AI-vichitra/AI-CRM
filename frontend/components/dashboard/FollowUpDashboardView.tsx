@@ -217,18 +217,20 @@ export default function FollowUpDashboardView({
   }, []);
 
   // Helper to extract actual follow-up / scheduled date across follow-up column aliases (excluding proposal deadlines)
-  const getFollowUpVal = (row: Record<string, any>): string => {
-    if (row[followUpCol] && String(row[followUpCol]).trim() !== "" && String(row[followUpCol]).trim() !== "—") {
-      return String(row[followUpCol]).trim();
-    }
-    for (const [k, v] of Object.entries(row)) {
+  const getFollowUpName = (row: Record<string, any>): string => {
+    const hasValue = (name: string) => {
+      const val = String(row[name] || "").trim();
+      return val !== "" && val !== "—";
+    };
+    if (hasValue(followUpCol)) return followUpCol;
+    return Object.keys(row).find((k) => {
       const kl = k.toLowerCase().replace(/[\s_-]+/g, "");
-      if ((kl.includes("followup") || kl.includes("follow")) && kl.includes("date") && !kl.includes("deadline") && !kl.includes("due")) {
-        const val = String(v || "").trim();
-        if (val && val !== "—") return val;
-      }
-    }
-    return "";
+      return kl.includes("follow") && kl.includes("date") && !kl.includes("deadline") && !kl.includes("due") && hasValue(k);
+    }) || followUpCol;
+  };
+  const getFollowUpVal = (row: Record<string, any>): string => {
+    const val = String(row[getFollowUpName(row)] || "").trim();
+    return val === "—" ? "" : val;
   };
 
   // Process and classify all leads with follow-up dates
@@ -473,7 +475,7 @@ export default function FollowUpDashboardView({
 
     setUpdatingId(rowNum);
     try {
-      const updated = withChanges(lead, { [followUpCol]: newDateStr });
+      const updated = withChanges(lead, { [getFollowUpName(lead)]: newDateStr });
       await onSaveLead(updated);
       toast.success(`Follow-up rescheduled to ${newDateStr}`);
     } catch (err: any) {
@@ -500,7 +502,7 @@ export default function FollowUpDashboardView({
 
     setUpdatingId(rowNum);
     try {
-      const updated = withChanges(lead, { [followUpCol]: "" });
+      const updated = withChanges(lead, { [getFollowUpName(lead)]: "" });
       await onSaveLead(updated);
       toast.success(`Follow-up cleared for ${company}`);
     } catch (err: any) {

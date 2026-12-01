@@ -136,13 +136,17 @@ class TestUnchangedRows:
         # The load must not reuse leads cached before the save.
         assert by_company(load())["Acme"]["Status"] == "Won"
 
-    def test_a_second_edit_can_use_the_version_from_the_first(self, use_sheet, load, save, tab):
+    def test_a_second_edit_can_use_the_version_from_the_first(self, use_sheet, load, save, api, tab):
         sheets = use_sheet(self.tabs(tab), date_format="%d-%m-%Y")
         acme = {**by_company(load())["Acme"], "Date": "2026-11-20"}
 
         first = save(acme)
         assert first.json()["row_version"] == by_company(load())["Acme"]["_row_version"]
-        second = save({**acme, "_row_version": first.json()["row_version"]}, Status="Won")
+        second = api.put(
+            f"/api/sheets/lead/{acme['_row_num']}",
+            params={"sheet_range": acme["_sheet_tab"]},
+            json={"Status": "Won", "_row_version": first.json()["row_version"]},
+        )
 
         assert second.status_code == 200
         assert sheets.tabs == {**self.tabs(tab), tab: [HEADINGS, ["20-11-2026", "Acme", "Won", "1"], GLOBEX]}

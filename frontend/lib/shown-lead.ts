@@ -23,6 +23,15 @@ export function withChanges(lead: Lead, changes: Lead): Lead {
   return { ...lead, ...changes, ...(shown && { [SHOWN]: { ...shown, ...notShown } }) };
 }
 
+/**
+ * A change to the name a value was shown under. It's also copied to these other names, unless they hold
+ * something else. The user wasn't shown that, so it must not be replaced.
+ */
+export function changeShown(lead: Lead, name: string, value: string, copies: string[] = []): Lead {
+  const names = [name, ...copies.filter((copy) => copy !== name && (!lead[copy] || lead[copy] === lead[name]))];
+  return Object.fromEntries(names.map((each) => [each, value]));
+}
+
 /** The fields to send. If there's nothing to compare with, that's all of them, so no change is lost. */
 export function changedFields(lead: Lead): Lead {
   const shown: Lead = (lead as any)[SHOWN] ?? {};

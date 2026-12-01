@@ -27,7 +27,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { api } from "../../lib/api";
-import { withChanges } from "../../lib/shown-lead";
+import { changeShown, withChanges } from "../../lib/shown-lead";
 import { STAGE_OPTIONS } from "../../lib/stages";
 import { Conversation } from "../../lib/types";
 import { toast } from "sonner";
@@ -79,6 +79,50 @@ const REQUIREMENT_OPTIONS = [
 ];
 
 const STATUS_OPTIONS = ["Hot", "Warm", "Cold"];
+
+const REVENUE = "Revenue Estimation (In INR) (Oct 26 - Mar 27)";
+
+// Each field shows the first of these names that has a value, and is saved under that same name.
+// Otherwise, it could replace a value the user wasn't shown.
+const FORM_NAMES = {
+  company: ["Company", "Company Name"],
+  date: ["Date", "date"],
+  cogPoc: ["Cog POC", "Cog POC Name"],
+  cogPocEmail: ["POC email", "Cog POC Email"],
+  source: ["Lead Source", "Source", "Sources"],
+  requirement: ["Requirement", "requirements"],
+  pocName: ["POC Name", "Name"],
+  phone: ["Contact No.", "Phone"],
+  email: ["Email Id", "Email"],
+  projectType: ["Type of Project"],
+  retainerCost: ["Retainer Cost", "Retainer cost"],
+  revenue: [REVENUE, "Revenue Estimations", "Revenue Estimation"],
+  stage: ["Stage", "Lead Status"],
+  status: ["Status", "Lead"],
+  followUpDate: ["Follow up date", "Follow-up Date", "follow up date"],
+  deadline: ["Deadline", "deadline", "Due Date", "Due"],
+  remarks: ["Remarks /Updates", "Last Update"],
+  messageFromProspect: ["Message from Prospect"],
+  introCall: ["Intro Call"],
+  followUp1: ["Follow-up 1"],
+  followUp2: ["Follow-up 2"],
+  adLink: ["Linkedin Ad Link", "Lead Source Link"],
+};
+type FormField = keyof typeof FORM_NAMES;
+
+// These are also saved under other names, unless those hold something else. A failed quick change can leave its
+// value under both names for a stage or status. If only one is replaced, the other wins.
+const FORM_COPIES: Partial<Record<FormField, string[]>> = {
+  company: ["Company Name"],
+  source: ["Lead Source", "Source"],
+  revenue: ["Revenue Estimation"],
+  stage: ["Lead Status"],
+  status: ["Lead"],
+  deadline: ["Due Date"],
+};
+
+const shownName = (lead: Record<string, any>, field: FormField) =>
+  FORM_NAMES[field].find((name) => lead[name]) ?? FORM_NAMES[field][0];
 
 // Helper to format Date object into YYYY-MM-DD
 const formatDateStr = (d: Date): string => {
@@ -227,42 +271,34 @@ export default function ActionConversationModal({
   const [timesFilled, setTimesFilled] = useState(0);
   const openedForm = useRef<Record<string, string>>({});
 
-  // The form's values, under the names they're saved with
-  const getFormFields = (): Record<string, string> => ({
-    "Company": editCompany,
-    "Company Name": editCompany,
-    "Date": editDate,
-    "Cog POC": editCogPoc,
-    "POC email": editCogPocEmail,
-    "Lead Source": editSource,
-    "Source": editSource,
-    "Requirement": editRequirements.join(", "),
-    "POC Name": editPocName,
-    "Contact No.": editPhone,
-    "Email Id": editEmail,
-    "Type of Project": editProjectType,
-    "Retainer Cost": editRetainerCost,
-    "Revenue Estimation (In INR) (Oct 26 - Mar 27)": editRevenueEst,
-    "Revenue Estimation": editRevenueEst,
-    // A failed quick change can leave its value under both names. If only one is replaced, the other wins.
-    "Stage": editStage,
-    "Lead Status": editStage,
-    "Status": editStatus,
-    "Lead": editStatus,
-    "Follow up date": editFollowUpDate,
-    "Deadline": editDeadline,
-    "Due Date": editDeadline,
-    "Remarks /Updates": editRemarks,
-    "Message from Prospect": editMessageFromProspect,
-    "Intro Call": editIntroCall,
-    "Follow-up 1": editFollowUp1,
-    "Follow-up 2": editFollowUp2,
-    "Linkedin Ad Link": editLinkedinAdLink,
+  const getForm = (): Record<FormField, string> => ({
+    company: editCompany,
+    date: editDate,
+    cogPoc: editCogPoc,
+    cogPocEmail: editCogPocEmail,
+    source: editSource,
+    requirement: editRequirements.join(", "),
+    pocName: editPocName,
+    phone: editPhone,
+    email: editEmail,
+    projectType: editProjectType,
+    retainerCost: editRetainerCost,
+    revenue: editRevenueEst,
+    stage: editStage,
+    status: editStatus,
+    followUpDate: editFollowUpDate,
+    deadline: editDeadline,
+    remarks: editRemarks,
+    messageFromProspect: editMessageFromProspect,
+    introCall: editIntroCall,
+    followUp1: editFollowUp1,
+    followUp2: editFollowUp2,
+    adLink: editLinkedinAdLink,
   });
 
   // Each time a lead is put into the form, the next render has its values.
   useEffect(() => {
-    openedForm.current = getFormFields();
+    openedForm.current = getForm();
   }, [timesFilled]);
 
   // Resolve lead identifier
@@ -291,51 +327,37 @@ export default function ActionConversationModal({
       loadConversations();
 
       // Populate lead edit fields
-      setEditCompany(lead["Company"] || lead["Company Name"] || "");
-      setEditDate(formatDateForInput(lead["Date"] || lead["date"] || formatDateStr(new Date())));
-      setEditCogPoc(lead["Cog POC"] || lead["Cog POC Name"] || currentUser?.name || "");
-      setEditCogPocEmail(lead["POC email"] || lead["Cog POC Email"] || currentUser?.email || "");
-      setEditSource(lead["Lead Source"] || lead["Source"] || lead["Sources"] || "");
-      setEditPocName(lead["POC Name"] || lead["Name"] || "");
-      setEditPhone(lead["Contact No."] || lead["Phone"] || "");
-      setEditEmail(lead["Email Id"] || lead["Email"] || "");
+      const shown = (field: FormField) => lead[shownName(lead, field)] || "";
+      setEditCompany(shown("company"));
+      setEditDate(formatDateForInput(shown("date") || formatDateStr(new Date())));
+      setEditCogPoc(shown("cogPoc") || currentUser?.name || "");
+      setEditCogPocEmail(shown("cogPocEmail") || currentUser?.email || "");
+      setEditSource(shown("source"));
+      setEditPocName(shown("pocName"));
+      setEditPhone(shown("phone"));
+      setEditEmail(shown("email"));
 
       // Requirements
-      const rawReq = String(lead["Requirement"] || lead["requirements"] || "");
-      if (rawReq) {
-        const parsed = rawReq.split(/[,;/]+/).map((s) => s.trim()).filter(Boolean);
-        setEditRequirements(parsed);
-      } else {
-        setEditRequirements([]);
-      }
+      const rawReq = String(shown("requirement"));
+      setEditRequirements(rawReq.split(/[,;/]+/).map((s) => s.trim()).filter(Boolean));
       setOtherReqInput("");
 
       // Commercials
-      const projType = lead["Type of Project"] || (lead["Retainer Cost"] ? "Retainer" : "Project");
-      setEditProjectType(projType);
-      
-      const rawRetainer = String(lead["Retainer Cost"] || lead["Retainer cost"] || "").replace(/^[₹$,\s]+/, "");
-      setEditRetainerCost(rawRetainer);
-
-      const rawRev = String(
-        lead["Revenue Estimation (In INR) (Oct 26 - Mar 27)"] ||
-        lead["Revenue Estimations"] ||
-        lead["Revenue Estimation"] ||
-        ""
-      ).replace(/^[₹$,\s]+/, "");
-      setEditRevenueEst(rawRev);
+      setEditProjectType(shown("projectType") || (lead["Retainer Cost"] ? "Retainer" : "Project"));
+      setEditRetainerCost(String(shown("retainerCost")).replace(/^[₹$,\s]+/, ""));
+      setEditRevenueEst(String(shown("revenue")).replace(/^[₹$,\s]+/, ""));
 
       // Advanced Pipeline
-      setEditStage(lead["Stage"] || lead["Lead Status"] || "Lead");
-      setEditStatus(lead["Status"] || lead["Lead"] || "Hot");
-      setEditFollowUpDate(formatDateForInput(lead["Follow up date"] || lead["Follow-up Date"] || lead["follow up date"] || ""));
-      setEditDeadline(formatDateForInput(lead["Deadline"] || lead["deadline"] || lead["Due Date"] || lead["Due"] || ""));
-      setEditRemarks(lead["Remarks /Updates"] || lead["Last Update"] || "");
-      setEditMessageFromProspect(lead["Message from Prospect"] || "");
-      setEditIntroCall(lead["Intro Call"] || "");
-      setEditFollowUp1(lead["Follow-up 1"] || "");
-      setEditFollowUp2(lead["Follow-up 2"] || "");
-      setEditLinkedinAdLink(lead["Linkedin Ad Link"] || lead["Lead Source Link"] || "");
+      setEditStage(shown("stage") || "Lead");
+      setEditStatus(shown("status") || "Hot");
+      setEditFollowUpDate(formatDateForInput(shown("followUpDate")));
+      setEditDeadline(formatDateForInput(shown("deadline")));
+      setEditRemarks(shown("remarks"));
+      setEditMessageFromProspect(shown("messageFromProspect"));
+      setEditIntroCall(shown("introCall"));
+      setEditFollowUp1(shown("followUp1"));
+      setEditFollowUp2(shown("followUp2"));
+      setEditLinkedinAdLink(shown("adLink"));
       setTimesFilled((times) => times + 1);
     }
   }, [isOpen, lead, currentUser]);
@@ -515,10 +537,11 @@ export default function ActionConversationModal({
       setSavingLead(true);
       // The form fills in blanks, like today's date and your name, and reformats values. Only save fields
       // that were changed, or those would replace what's in the sheet.
-      const changes = Object.fromEntries(
-        Object.entries(getFormFields()).filter(([name, value]) => value !== openedForm.current[name])
-      );
-      await onSaveLead(withChanges(lead, changes));
+      const form = getForm();
+      const changes = (Object.keys(form) as FormField[])
+        .filter((field) => form[field] !== openedForm.current[field])
+        .map((field) => changeShown(lead, shownName(lead, field), form[field], FORM_COPIES[field]));
+      await onSaveLead(withChanges(lead, Object.assign({}, ...changes)));
       setActiveTab("new");
     } catch (err: any) {
       console.error("Failed to update lead details:", err);

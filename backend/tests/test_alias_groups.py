@@ -65,6 +65,10 @@ def edit_window(lead, **edits):
     }
 
 
+# The name the edit window shows each field under
+WINDOW_NAMES = ["Company", "Date", "Cog POC", "Lead Source", "POC Name", "Contact No.", "Email Id", "Retainer Cost",
+                REVENUE, "Stage", "Status", "Deadline", "Remarks /Updates"]
+
 NAMES = [
     ("company", "Company", "Initech"),
     ("company", "Company Name", "Initech"),
@@ -141,13 +145,14 @@ def test_the_edit_window_can_change_and_clear_every_name(use_sheet, load, api, t
     ("stage", ["Lead Status", "Stage"]),
 ])
 class TestWhenTheSheetHasSeveralNames:
-    def save(self, use_sheet, load, api, tab, names, edits):
+    def save(self, use_sheet, load, api, tab, names, edits, cells=None):
         headings = ["Requirement", *names, "Publication"]
-        self.cells = [f"old {number}" for number in range(len(names))]
+        self.cells = cells or [f"old {number}" for number in range(len(names))]
         self.before = {"Active Leads": [["Requirement"]], SEPTEMBER: [["Requirement"]],
                        tab: [headings, ["SEO", *self.cells, "Herald"]]}
         sheets = use_sheet(self.before)
         [lead] = load()
+        self.window_showed = lead[next(name for name in WINDOW_NAMES if name in names)]
         response = api.put(
             f"/api/sheets/lead/{lead['_row_num']}",
             params={"sheet_range": lead["_sheet_tab"]},
@@ -162,9 +167,25 @@ class TestWhenTheSheetHasSeveralNames:
         assert saved == {**self.before, tab: [headings, ["SEO", *self.cells, "Times"]]}
 
     @pytest.mark.parametrize("value", ["new", ""])
-    def test_a_change_goes_to_all_of_them(self, use_sheet, load, api, tab, field, names, value):
+    def test_a_change_never_replaces_a_different_value(self, use_sheet, load, api, tab, field, names, value):
         saved, headings = self.save(use_sheet, load, api, tab, names, {field: value})
 
+        # Only the value the window showed may change. The other columns keep theirs.
+        cells = saved[tab][1][1:-1]
+        assert saved == {**self.before, tab: [headings, ["SEO", *cells, "Herald"]]}
+        changed = [number for number in range(len(names)) if cells[number] != self.cells[number]]
+        assert (len(changed), cells[changed[0]]) == (1, value)
+        assert self.cells[changed[0]] == self.window_showed
+
+    @pytest.mark.parametrize("value", ["new", ""])
+    @pytest.mark.parametrize("rest", ["same", "blank"])
+    def test_a_change_goes_to_all_of_them_if_the_others_are_the_same_or_blank(
+        self, use_sheet, load, api, tab, field, names, rest, value
+    ):
+        others = ["old 0" if rest == "same" else ""] * (len(names) - 1)
+        saved, headings = self.save(use_sheet, load, api, tab, names, {field: value}, ["old 0", *others])
+
+        # Blank columns stay blank when the value is cleared.
         assert saved == {**self.before, tab: [headings, ["SEO", *[value] * len(names), "Herald"]]}
 
 
@@ -197,18 +218,6 @@ def test_a_copy_in_a_blank_column_is_not_a_change(use_sheet, load, api):
     response = api.put("/api/sheets/lead/2", params={"sheet_range": "Active Leads"}, json=body)
 
     assert response.status_code == 200
-    assert sheets.tabs == tabs
-
-
-@pytest.mark.parametrize("value", ["111", ""], ids=["another column's value", "blank"])
-def test_a_name_the_lead_is_not_shown_under_only_counts_for_a_new_value(use_sheet, load, save, value):
-    tabs = {"Active Leads": [["Company", "Phone", "Contact No."], ["Acme", "111", "222"]]}
-    sheets = use_sheet(tabs)
-    [lead] = load()
-    assert "Company POC Phone Number" not in lead
-
-    assert save(lead, **{"Company POC Phone Number": value}).status_code == 200
-
     assert sheets.tabs == tabs
 
 
@@ -294,3 +303,106 @@ def test_a_new_pr_lead_is_still_copied_to_the_other_tab(use_sheet, api, tab, oth
         tab: [["Date", "Company", "Requirement", "Phone"], ["01-11-2026", "Acme", "PR, SEO", "98"]],
         other: [["", "Company", "Contact No.", "Requirement"], ["01-11-2026", "Acme", "98", "PR"]],
     }
+
+
+GROUPS = [
+    ["Company", "Company/Brand Name", "Company Name"],
+    ["Cog POC", "Cog POC Name"],
+    ["Lead Source", "Source"],
+    ["POC Name", "Name", "Company POC Name"],
+    ["Contact No.", "Phone", "Company POC Phone Number"],
+    ["Email Id", "Email", "Company POC Email ID"],
+    [REVENUE, "Revenue Estimations", "Revenue Estimation"],
+    ["Retainer Cost", "Retainer cost"],
+    ["Remarks /Updates", "Last Update", "Notes / Remarks"],
+    ["Deadline", "deadline", "Due Date", "Due"],
+    ["Date", "date"],
+    ["Follow up date", "Follow Up Date (Latest )", "Follow Up Date", "follow up date", "Follow-up Date"],
+]
+
+
+class TestNamesChosenFromAnotherTabsHeadings:
+    """Screens choose a name from both tabs' headings, so a lead can be shown and saved under any name."""
+
+    @pytest.mark.parametrize("tab", ["Active Leads", SEPTEMBER])
+    @pytest.mark.parametrize("column, name", [(c, n) for group in GROUPS for c in group for n in group])
+    @pytest.mark.parametrize("value", ["new", ""])
+    def test_every_name_shows_the_value_it_saves_over(self, use_sheet, load, api, tab, column, name, value):
+        headings = ["Requirement", column, "Publication"]
+        tabs = {"Active Leads": [["Requirement"]], SEPTEMBER: [["Requirement"]], tab: [headings, ["SEO", "old", "Herald"]]}
+        sheets = use_sheet(tabs)
+        [lead] = load()
+        assert lead[name] == "old"
+
+        response = api.put(
+            f"/api/sheets/lead/{lead['_row_num']}",
+            params={"sheet_range": lead["_sheet_tab"]},
+            json={name: value, "_row_version": lead["_row_version"]},
+        )
+
+        assert response.status_code == 200
+        assert sheets.tabs == {**tabs, tab: [headings, ["SEO", value, "Herald"]]}
+
+    def test_a_tender_note_is_shown_before_it_can_be_replaced(self, use_sheet, load, api):
+        note = "EMD paid, ref 4471"
+        tabs = {
+            "Active Leads": [["Date", "Company", "Source", "Notes / Remarks"], ["01-07-2026", "Beta", "Tender", "b"]],
+            SEPTEMBER: [["Date", "Company", "Lead Source", "Remarks /Updates"], ["01-09-2026", "Acme", "Tender", note]],
+        }
+        sheets = use_sheet(tabs)
+        acme = next(lead for lead in load() if lead["Company"] == "Acme")
+        assert acme["Notes / Remarks"] == note
+
+        longer = f"{note}. Corrigendum issued"
+        api.put(
+            f"/api/sheets/lead/{acme['_row_num']}",
+            params={"sheet_range": SEPTEMBER},
+            json={"Notes / Remarks": longer, "_row_version": acme["_row_version"]},
+        )
+
+        assert sheets.tabs == {**tabs, SEPTEMBER: [tabs[SEPTEMBER][0], ["01-09-2026", "Acme", "Tender", longer]]}
+        assert next(lead for lead in load() if lead["Company"] == "Acme")["Notes / Remarks"] == longer
+
+
+@pytest.mark.parametrize("edited, cells", [
+    ("Company/Brand Name", ["Acme Ltd", "new", "111", "222"]),
+    ("Company", ["new", "RoadRunner", "111", "222"]),
+    ("Company Name", ["new", "RoadRunner", "111", "222"]),
+    ("Company POC Phone Number", ["Acme Ltd", "RoadRunner", "111", "new"]),
+    ("Contact No.", ["Acme Ltd", "RoadRunner", "new", "222"]),
+])
+def test_only_the_column_that_was_shown_and_edited_changes(use_sheet, load, api, edited, cells):
+    headings = ["Company", "Company/Brand Name", "Phone", "Company POC Phone Number"]
+    sheets = use_sheet({"Active Leads": [headings, ["Acme Ltd", "RoadRunner", "111", "222"]]})
+    [lead] = load()
+
+    body = {edited: "new", "_row_version": lead["_row_version"]}
+    assert api.put("/api/sheets/lead/2", params={"sheet_range": "Active Leads"}, json=body).status_code == 200
+
+    assert sheets.tabs == {"Active Leads": [headings, cells]}
+    assert load()[0][edited] == "new"
+
+
+@pytest.mark.parametrize("edited", ["Status", "Lead"])
+def test_a_calculated_september_value_is_saved_where_it_came_from(use_sheet, load, api, edited):
+    # September shows its status from Lead. Won as a stage makes the status Won, which isn't in either column.
+    headings = ["Company", "Lead", "Status", "Lead Status"]
+    tabs = {"Active Leads": [["Company"]], SEPTEMBER: [headings, ["Acme", "Warm", "Trial", "Won"]]}
+    sheets = use_sheet(tabs)
+    [lead] = load()
+    assert (lead["Status"], lead["Lead"]) == ("Won", "Won")
+
+    body = {edited: "Hot", "_row_version": lead["_row_version"]}
+    api.put("/api/sheets/lead/10002", params={"sheet_range": SEPTEMBER}, json=body)
+
+    assert sheets.tabs == {**tabs, SEPTEMBER: [headings, ["Acme", "Hot", "Trial", "Won"]]}
+
+
+def test_a_copy_of_a_value_that_was_shown_is_not_an_edit(use_sheet, load, save):
+    """A page opened before the update can still send a whole lead with one shown value copied to other names."""
+    headings = ["Company", "Company/Brand Name", "Email"]
+    sheets = use_sheet({"Active Leads": [headings, ["Acme Ltd", "RoadRunner", "a@acme.in"]]})
+
+    save(load()[0], Company="RoadRunner", Email="new@acme.in", **{"Email Id": "new@acme.in"})
+
+    assert sheets.tabs == {"Active Leads": [headings, ["Acme Ltd", "RoadRunner", "new@acme.in"]]}

@@ -62,7 +62,15 @@ export function lead(fields: Row): Row {
     _is_hidden: false,
     ...fields,
   };
-  return { Lead: row.Status, "Lead Status": row.Stage, "Lead Source": row.Source, ...row };
+  return {
+    Lead: row.Status,
+    "Lead Status": row.Stage,
+    "Lead Source": row.Source,
+    "POC Name": row.Name,
+    "Contact No.": row.Phone,
+    "Email Id": row.Email,
+    ...row,
+  };
 }
 
 function sheet(rows: Row[]): SheetData {

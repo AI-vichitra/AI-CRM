@@ -254,8 +254,7 @@ def _row_version(cells: list) -> str:
     return hashlib.sha256(_json_mod.dumps(_without_trailing_blanks(cells)).encode()).hexdigest()
 
 # Column names that mean the same thing. A sheet can use any of them, forms send different ones, and leads
-# are shown under several at once. So when one changes, the others still hold its old value. The first name
-# in each group stands for the whole group.
+# are shown under several at once. So when one changes, the others still hold its old value.
 _ALIAS_GROUPS = [
     ("Date", "date"),
     ("Company", "Company/Brand Name", "Company Name"),
@@ -274,15 +273,21 @@ _ALIAS_GROUPS = [
 ]
 _ALIASES = {name: names for names in _ALIAS_GROUPS for name in names}
 
-# The edit window also sends these as copies of their group's first name.
-_FORM_COPIES = {"Company Name", "Revenue Estimation", "Due Date"}
-
 # If a tab has no column for one of these, it gets this one so a date or note isn't lost.
 _ADD_IF_MISSING = {"Follow up date", "Remarks /Updates"}
 
+def _by_priority(fields: dict) -> list:
+    """Edits in the order to apply them. If two change the same cell, text wins over a blank, then the earlier name."""
+    return sorted(fields.items(), key=lambda edit: (bool(edit[1]), -_names_for(edit[0]).index(edit[0])))
+
 def _shown_changes(lead: dict, fields: dict) -> dict:
-    """The changes, under each name this lead is shown with."""
-    return {name: value for field, value in fields.items() for name in _names_for(field) if name in lead or name == field}
+    """The edits, and the same change to other names for each one that show the same value or a blank."""
+    return {
+        n: value
+        for name, value in _by_priority(fields)
+        for n in _names_for(name)
+        if n == name or (n in lead and lead[n] in ("", lead.get(name, "")))
+    }
 
 def _names_for(field: str) -> tuple:
     return _ALIASES.get(field, (field,))
@@ -301,7 +306,7 @@ def _merge_aliases(values: dict) -> dict:
 def _columns_for(field: str, columns: list) -> list:
     """The names a tab uses for a field."""
     names = [name for name in _names_for(field) if name in columns]
-    if field == "Date" and not names:
+    if _names_for(field)[0] == "Date" and not names:
         # Some tabs keep the date in a column without a heading.
         names = [name for name in ("Date (1)", "Unnamed") if name in columns][:1]
     return names
@@ -328,36 +333,43 @@ def _is_same(name: str, value: str, shown: str) -> bool:
 
 def _is_changed(name: str, value: str, lead: dict) -> bool:
     """Whether a saved value is different from what the user was shown."""
-    if lead.get(name):
-        return not _is_same(name, value, lead[name])
-    # Leads aren't shown under every name, so a blank here may just be a name this lead doesn't use.
-    return bool(value) and not any(_is_same(name, value, lead.get(n, "")) for n in _names_for(name))
+    return not _is_same(name, value, lead.get(name, ""))
 
 def _changed_fields(lead: dict, submitted: dict) -> dict:
     """
-    What the user changed, as {first name in its group: new value}. Only names the user changed count,
-    including ones they cleared, so an old copy under another name can't undo the change.
-    """
-    changed = {}
-    for name, value in submitted.items():
-        first = _names_for(name)[0]
-        is_copy = (
-            name in _FORM_COPIES and first in submitted
-            and _is_same(first, value, submitted[first]) and not _is_changed(first, submitted[first], lead)
-        )
-        if _is_changed(name, value, lead) and not is_copy:
-            changed[name] = value
-    return _merge_aliases(changed)
+    What the user changed, as {name they changed: new value}, including names they cleared.
 
-def _show_form_names(lead: dict):
+    Forms also copy a value to its other names. A copy of an unchanged value isn't an edit, and if several
+    names change to the same value, only the first one is. Otherwise, a copy could replace a different value.
     """
-    Screens only use these names. If one showed a value under another name, clearing it wouldn't be noticed.
-    Follow-Ups uses the first follow-up heading in the list, even if it's from another tab, so it needs them all.
+    changed = {name: value for name, value in submitted.items() if _is_changed(name, value, lead)}
+
+    def is_copy(name):
+        names = _names_for(name)
+        same = [n for n in names if n != name and n in submitted and _is_same(n, submitted[name], submitted[n])]
+        return any(n not in changed or names.index(n) < names.index(name) for n in same)
+
+    return {name: value for name, value in changed.items() if not is_copy(name)}
+
+def _show_all_names(lead: dict):
     """
-    for name in ("Company", "Cog POC", "Remarks /Updates", "Deadline", *_names_for("Follow up date")):
+    Screens choose a name from both tabs' headings. If a value weren't shown under that name, the user
+    could replace it without seeing it, and clearing it wouldn't be noticed.
+    """
+    for name in _ALIASES:
         value = _group_value(lead, name)
         if value:
             lead[name] = value
+
+def _sources(columns: list, cells: list, is_sept: bool) -> dict:
+    """The column each name's value is shown from. This runs the display code on the column names themselves."""
+    sources = {name: name if str(cell).strip() else "" for name, cell in zip_longest(columns, cells[:len(columns)], fillvalue="")}
+    if is_sept:
+        sources.update(_sept_names(sources))
+        _show_all_names(sources)
+    else:
+        _show_names(sources, "")
+    return sources
 
 def _lead_from_row(columns: list, cells: list, tab: str) -> Optional[dict]:
     """The lead shown for a row of any tab but September's, or None if the row isn't a lead."""
@@ -435,11 +447,35 @@ def _show_names(row_dict: dict, tab: str):
     # If Date column is at index 0 or unnamed
     date_val = _group_value(row_dict, "Date") or row_dict.get("Date (1)") or row_dict.get("Unnamed") or ""
     row_dict["Date"] = date_val
-    _show_form_names(row_dict)
+    _show_all_names(row_dict)
 
     # If fetching PR Leads, strictly mask Requirement to 'PR'
     if tab.strip().lower() == "pr leads":
         row_dict["Requirement"] = "PR"
+
+def _sept_names(row: dict) -> dict:
+    """The CRM's names for a September row's values."""
+    def same(preferred, *names):
+        value = _group_value(row, preferred)
+        return {name: value for name in (preferred, *names)}
+
+    return {
+        **same("Date"),
+        **same("Company"),
+        **same("Cog POC"),
+        # In 'Active Leads from Sept ':
+        # - 'Lead' column specifies the qualification / status (e.g. Won, Warm, Cold, Discovery, Hot)
+        # - 'Lead Status' column specifies the pipeline stage (e.g. Won, Proposal Sent, Lost, In Conversation, Contacted)
+        **same("Lead", "Status"),
+        **same("Lead Status", "Stage"),
+        **same("Lead Source", "Source"),
+        **same("POC Name", "Name"),
+        **same("Contact No.", "Phone"),
+        **same("Email Id", "Email"),
+        **same("Remarks /Updates", "Last Update"),
+        **same("Revenue Estimation (In INR) (Oct 26 - Mar 27)", "Revenue Estimations"),
+        **same("Retainer Cost", "Retainer cost"),
+    }
 
 def _sept_lead_from_row(columns: list, cells: list, row_num: int) -> Optional[dict]:
     """The lead shown for a row of 'Active Leads from Sept ', or None if the row isn't a lead."""
@@ -454,14 +490,11 @@ def _sept_lead_from_row(columns: list, cells: list, row_num: int) -> Optional[di
     if len(non_empty) < 1:
         return None
 
-    s_no = s_dict.get("S. No.") or str(row_num - 1)
-    remarks = _group_value(s_dict, "Remarks /Updates")
+    s_dict.update(_sept_names(s_dict))
+    remarks = s_dict["Remarks /Updates"]
     req = s_dict.get("Requirement") or ""
-    # In 'Active Leads from Sept ':
-    # - 'Lead' column specifies the qualification / status (e.g. Won, Warm, Cold, Discovery, Hot)
-    # - 'Lead Status' column specifies the pipeline stage (e.g. Won, Proposal Sent, Lost, In Conversation, Contacted)
-    st = (s_dict.get("Lead") or s_dict.get("Status") or "").strip()
-    raw_lead_status = (s_dict.get("Lead Status") or s_dict.get("Stage") or "").strip()
+    st = s_dict["Status"]
+    raw_lead_status = s_dict["Stage"]
 
     if raw_lead_status:
         rls_lower = raw_lead_status.lower()
@@ -494,40 +527,15 @@ def _sept_lead_from_row(columns: list, cells: list, row_num: int) -> Optional[di
             st = "Cold"
         stage = "Lost"
 
-    rev_est = _group_value(s_dict, "Revenue Estimation (In INR) (Oct 26 - Mar 27)")
-    ret_cost = _group_value(s_dict, "Retainer Cost")
-    source = _group_value(s_dict, "Lead Source")
-    poc_name = _group_value(s_dict, "POC Name")
-    phone = _group_value(s_dict, "Contact No.")
-    email = _group_value(s_dict, "Email Id")
-
-    # Keep the sheet's exact columns, and add the CRM's names for them
     s_dict.update({
-        "Date": _group_value(s_dict, "Date"),
-        "Company": _group_value(s_dict, "Company"),
         "Requirement": req,
         "Status": st,
         "Stage": stage,
         "Lead": st,
         "Lead Status": stage,
-        "Cog POC": _group_value(s_dict, "Cog POC"),
-        "Source": source,
-        "Lead Source": source,
-        "Name": poc_name,
-        "POC Name": poc_name,
-        "Phone": phone,
-        "Contact No.": phone,
-        "Email": email,
-        "Email Id": email,
-        "Last Update": remarks,
-        "Remarks /Updates": remarks,
-        "Revenue Estimations": rev_est,
-        "Revenue Estimation (In INR) (Oct 26 - Mar 27)": rev_est,
-        "Retainer cost": ret_cost,
-        "Retainer Cost": ret_cost,
-        "S. No.": str(s_no)
+        "S. No.": s_dict.get("S. No.") or str(row_num - 1)
     })
-    _show_form_names(s_dict)
+    _show_all_names(s_dict)
     return s_dict
 
 def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: bool = False) -> dict:
@@ -848,7 +856,7 @@ def _apply_changes(lead: dict, changes: dict):
     """Show local changes on a lead. A changed value must show under every name screens use, like a sheet value."""
     if changes:
         lead.update({k: v for k, v in changes.items() if not k.startswith("_")})
-        _show_form_names(lead)
+        _show_all_names(lead)
 
 def _apply_local_overrides(data: dict, tabs: tuple = ()) -> dict:
     """Show local changes to these tabs' leads. Rows without a tab can't be matched, so they're left alone."""
@@ -931,11 +939,11 @@ def _add_missing_columns(service, sheet_id: str, tab: str, values: list, fields:
     A column is None if it has cells but no heading.
     """
     columns = _tab_columns(values[0])
-    new = [
-        field for field, value in fields.items()
+    new = list(dict.fromkeys(
+        _names_for(field)[0] for field, value in fields.items()
         if value and field != "Lead ID" and not _columns_for(field, columns)
-        and (field not in _ALIASES or field in _ADD_IF_MISSING)
-    ]
+        and (field not in _ALIASES or _names_for(field)[0] in _ADD_IF_MISSING)
+    ))
     if not new:
         return columns, None
     # Some rows have notes to the right of the last heading. A new heading there would turn them into lead data.
@@ -1011,6 +1019,7 @@ def _find_row(service, sheet_url: str, range_name: str, row_num: int, row_versio
         "row": row_num,
         "values": values,
         "cells": cells,
+        "sources": _sources(columns, cells, is_sept),
         "lead": lead,  # As the user was shown it, including any local changes
     }
 
@@ -1031,17 +1040,36 @@ def _check_row_again(service, found: dict):
     if _row_version(cells) != _row_version(found["cells"]):
         raise LeadChangedError()
 
-def _cells_to_write(found: dict, columns: list, fields: dict) -> dict:
-    """{column number: value} for the cells that don't already have their field's new value."""
+def _old_values(found: dict, fields: dict) -> dict:
+    """What the sheet held for each edited name, from the column it was shown from."""
+    cells = dict(zip(_tab_columns(found["values"][0]), found["cells"]))
+    return {name: str(cells.get(found["sources"].get(name), "")).strip() for name in fields}
+
+def _cells_to_write(found: dict, columns: list, fields: dict, old_values: dict) -> dict:
+    """
+    {column number: value} for the cells to change.
+
+    Names in a group can hold different values, and the user only saw one. If they do, only cells with
+    that value change. Otherwise, every column in the group gets the new value.
+    """
     # If two columns have the same name, the lead shows the last one.
     numbers = {name: number for number, name in enumerate(columns)}
+
+    def held(column):
+        number = numbers[column]
+        return str(found["cells"][number]).strip() if number < len(found["cells"]) else ""
+
     cells = {}
-    for field, value in fields.items():
-        for name in _columns_for(field, columns):
-            number = numbers[name]
-            if not _is_same(name, value, found["cells"][number] if number < len(found["cells"]) else ""):
-                cells[number] = value
-    return cells
+    for name, value in _by_priority(fields):
+        group = _columns_for(name, columns)
+        values = [held(column) for column in group if held(column)]
+        differ = any(not _is_same(name, v, values[0]) for v in values)
+        for column in group:
+            if differ and not (held(column) and _is_same(name, held(column), old_values[name])):
+                continue
+            cells[numbers[column]] = value
+    names = {numbers[name]: name for name in numbers}
+    return {number: value for number, value in cells.items() if not _is_same(names[number] or "", value, held(names[number]))}
 
 def _write_cells(service, found: dict, values: dict) -> dict:
     """
@@ -1145,12 +1173,12 @@ def _find_same_pr_lead(service, found: dict) -> Optional[dict]:
         print(f"Warning: Failed to find the same PR lead on the other tab: {err}")
         return None
 
-def _sync_pr_lead(service, other: dict, fields: dict):
+def _sync_pr_lead(service, other: dict, fields: dict, old_values: dict):
     """Copy the user's changes to the same PR lead on the other tab. The main save is already done."""
     try:
         # Each tab describes the work in its own way.
         fields = {field: value for field, value in fields.items() if field != "Requirement"}
-        cells = _cells_to_write(other, _tab_columns(other["values"][0]), fields)
+        cells = _cells_to_write(other, _tab_columns(other["values"][0]), fields, old_values)
         if cells and _row_version(_read_row(service, other)) == _row_version(other["cells"]):
             _write_cells(service, other, cells)
     except Exception as err:
@@ -1281,7 +1309,8 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
         final_range = found["tab"]
         columns, columns_error = _add_missing_columns(service, sheet_id, final_range, found["values"], fields)
 
-        cells = _cells_to_write(found, columns, fields)
+        old_values = _old_values(found, fields)
+        cells = _cells_to_write(found, columns, fields, old_values)
         if columns_error and not cells:
             raise columns_error
         new_version = row_version
@@ -1291,14 +1320,14 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
             saved = _write_cells(service, found, cells)
             new_version = _version_after_save(service, found, list(cells), saved)
             if same_lead:
-                _sync_pr_lead(service, same_lead, fields)
+                _sync_pr_lead(service, same_lead, fields, old_values)
 
         def forget_old_values(overrides):
             """The sheet now has the newer value, which an old local one would hide."""
             local = overrides["updated"].get(_override_key(final_range, found["row"]), {})
             for field, value in fields.items():
                 if _columns_for(field, columns) or not value:
-                    for name in _names_for(field):
+                    for name in _shown_changes(lead, {field: value}):
                         local.pop(name, None)
 
         _update_overrides_after_save(forget_old_values)

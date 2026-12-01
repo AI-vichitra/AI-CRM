@@ -298,3 +298,17 @@ def test_a_row_that_moves_while_the_other_tab_is_read_is_not_changed(
 
     rows[tab].insert(0, globex)
     assert sheets.tabs == tabs(rows[ACTIVE], rows[PR])
+
+
+def test_syncing_never_replaces_a_different_value_in_the_other_tab(use_sheet, save, lead_on):
+    two_phones = ["", "Company", "Contact No.", "Phone", "Status"]
+    for other_row, synced in [
+        (["", "Acme", "98", "77", "Warm"], ["", "Acme", "99", "77", "Hot"]),
+        (["", "Acme", "66", "77", "Warm"], ["", "Acme", "66", "77", "Hot"]),
+        (["", "Acme", "98", "", "Warm"], ["", "Acme", "99", "99", "Hot"]),
+    ]:
+        sheets = use_sheet({ACTIVE: [ACTIVE_HEADINGS, active()], PR: [two_phones, other_row]})
+
+        save(lead_on(ACTIVE, 2), Phone="99", Status="Hot", Lead="Hot")
+
+        assert sheets.tabs == {ACTIVE: [ACTIVE_HEADINGS, active(phone="99", status="Hot")], PR: [two_phones, synced]}

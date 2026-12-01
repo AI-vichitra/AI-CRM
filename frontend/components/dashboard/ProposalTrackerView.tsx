@@ -30,7 +30,7 @@ interface ProposalTrackerViewProps {
   sheetData: SheetData;
   onEditLead?: (lead: Record<string, any>) => void;
   onAddLead?: () => void;
-  onUpdateStage?: (lead: Record<string, any>, newStage: string) => Promise<void>;
+  onUpdateStage?: (lead: Record<string, any>, newStage: string, column: string) => Promise<void>;
   onDeleteLead?: (lead: Record<string, any>) => Promise<void>;
   onRefresh?: () => Promise<void>;
   refreshing?: boolean;
@@ -290,7 +290,7 @@ export default function ProposalTrackerView({
     const id = row["_row_num"] || row["Lead ID"];
     setUpdatingId(id);
     try {
-      await onUpdateStage(row, newStage);
+      await onUpdateStage(row, newStage, stageCol);
     } finally {
       setUpdatingId(null);
     }

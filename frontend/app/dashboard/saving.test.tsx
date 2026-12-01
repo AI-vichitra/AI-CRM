@@ -25,7 +25,7 @@ const HEADERS = [
 let versions = 0;
 
 /** A server that checks versions like the real one: a save or delete only works for the row's current version. */
-function startServer(tabs: Record<string, Row[]>) {
+function startServer(tabs: Record<string, Row[]>, headers: string[]) {
   const changed = (row: Row) => ({ ...row, _row_version: `version ${++versions}` });
   for (const tab of Object.keys(tabs)) tabs[tab] = tabs[tab].map(changed);
 
@@ -57,7 +57,7 @@ function startServer(tabs: Record<string, Row[]>) {
     if (url.pathname === "/api/sheets/data") {
       await allowed.loads;
       const rows = tabs[url.searchParams.get("sheet_range")!] ?? [];
-      return Response.json({ headers: HEADERS, rows, total: rows.length, configured: true });
+      return Response.json({ headers, rows, total: rows.length, configured: true });
     }
     if (url.pathname === "/api/dashboard/summary") {
       return Response.json({ configured: true, kpis: [], headers: [], visible_columns: [], column_order: [], graphs: [] });
@@ -83,8 +83,8 @@ function startServer(tabs: Record<string, Row[]>) {
   return { tabs, saves, failedSaves, hold, setOnline };
 }
 
-async function open(tab: string, tabs: Record<string, Row[]>) {
-  const { tabs: server, ...controls } = startServer(tabs);
+async function open(tab: string, tabs: Record<string, Row[]>, headers = HEADERS) {
+  const { tabs: server, ...controls } = startServer(tabs, headers);
   await goToScreen(tab);
   render(
     <>
@@ -558,5 +558,89 @@ describe("choosing the old value again while the first change is still being sav
     await waitFor(() => expect(saves).toHaveLength(2));
     expect(saves[1]).toEqual({ Stage: "Contacted", "Lead Status": "Contacted" });
     await waitFor(() => expect(server["Active Leads"]).toMatchObject([{ Stage: "Contacted" }]));
+  });
+});
+
+describe("saves to the column the value was shown from", () => {
+  it.each([
+    { tab: "active_leads", dropdown: 0, name: "Stage", other: "Lead Status", chosen: "Won" },
+    { tab: "active_leads", dropdown: 1, name: "Status", other: "Lead", chosen: "Hot" },
+    { tab: "proposals", dropdown: 0, name: "Stage", other: "Lead Status", chosen: "Won" },
+  ])("only $name changes on $tab if $other is different", async ({ tab, dropdown, name, other, chosen }) => {
+    const { saves, user } = await open(tab, {
+      "Active Leads": [lead({ Company: "Acme", Stage: "Proposal sent", Status: "Warm", [other]: "Different" })],
+    });
+    if (tab === "proposals") await user.click(screen.getByRole("button", { name: "List Table" }));
+
+    await user.selectOptions(within(rowFor("Acme")).getAllByRole("combobox")[dropdown], chosen);
+
+    await waitFor(() => expect(saves).toEqual([{ [name]: chosen }]));
+  });
+
+  it.each([
+    { fields: { Stage: "Contacted", "Lead Status": "Lost" }, shown: "Contacted", chosen: "Lost", saved: { Stage: "Lost" } },
+    { fields: { Status: "Warm", Lead: "Hot" }, shown: "Warm", chosen: "Hot", saved: { Status: "Hot" } },
+    { fields: { "Lead Source": "", Source: "", Sources: "Website" }, shown: "Website", chosen: "Referral",
+      saved: { Sources: "Referral", "Lead Source": "Referral", Source: "Referral" } },
+  ])("in the edit window, when $shown is changed to $chosen", async ({ fields, shown, chosen, saved }) => {
+    const { saves, user } = await open("followups", {
+      "Active Leads": [lead({ Company: "Acme", "Follow up date": "20-11-2026", ...fields })],
+    });
+    await user.click(screen.getByTitle("Edit lead details"));
+    await user.click(screen.getByTitle("Edit Lead Details"));
+
+    const saveButton = screen.getByRole("button", { name: "Save Changes" });
+    await user.selectOptions(within(saveButton.closest("form")!).getByDisplayValue(shown), chosen);
+    await user.click(saveButton);
+
+    await waitFor(() => expect(saves).toEqual([saved]));
+  });
+
+  it.each([
+    { label: "advert link", fields: { "Lead Source Link": "old text" }, saved: "Lead Source Link" },
+    { label: "company", fields: { Company: "old text", "Company Name": "Other name" }, saved: "Company" },
+    { label: "deadline", fields: { Deadline: "01-12-2026", "Due Date": "05-12-2026" }, shown: "2026-12-01", saved: "Deadline" },
+  ])("in the edit window, for the $label", async ({ fields, saved, shown = "old text" }) => {
+    const { saves, user } = await open("active_leads", {
+      "Active Leads": [lead({ Company: "Acme", ...fields } as Row)],
+    });
+    await user.click(screen.getByTitle("Edit Lead"));
+    await user.click(screen.getByTitle("Edit Lead Details"));
+    const value = shown === "old text" ? "new text" : "2026-12-09";
+
+    const form = screen.getByRole("button", { name: "Save Changes" }).closest("form")!;
+    fireEvent.change(within(form).getByDisplayValue(shown), { target: { value } });
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() => expect(saves).toEqual([{ [saved]: value }]));
+  });
+
+  it("on Proposals, when another stage heading comes first", async () => {
+    const { saves, user } = await open(
+      "proposals",
+      { "Active Leads": [lead({ Company: "Acme", "Deal Stage": "Proposal sent", Stage: "Contacted" })] },
+      ["Deal Stage", ...HEADERS]
+    );
+    await user.click(screen.getByRole("button", { name: "List Table" }));
+
+    await user.selectOptions(within(rowFor("Acme")).getByRole("combobox"), "Won");
+
+    await waitFor(() => expect(saves).toEqual([{ "Deal Stage": "Won" }]));
+  });
+
+  it.each([
+    { button: "Reschedule to Tomorrow", saved: "16/11/2026" },
+    { button: "Clear follow-up schedule (keep lead in CRM)", saved: "" },
+  ])("on Follow-Ups, for $button, when the date is in another column", async ({ button, saved }) => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { saves, user } = await open(
+      "followups",
+      { "Active Leads": [lead({ Company: "Acme", "Follow up by": "", "Next follow date": "20-11-2026" })] },
+      ["Follow up by", "Next follow date", ...HEADERS]
+    );
+
+    await user.click((await screen.findAllByTitle(button))[0]);
+
+    await waitFor(() => expect(saves).toEqual([{ "Next follow date": saved }]));
   });
 });
