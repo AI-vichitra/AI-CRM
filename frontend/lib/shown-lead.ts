@@ -34,11 +34,11 @@ export function withChanges(lead: Lead, changes: Lead): Lead {
 }
 
 /**
- * A change to the name a value was shown under. It's also copied to these other names, unless they hold
- * something else. The user wasn't shown that, so it must not be replaced.
+ * A change to the name a value was shown under. It's also copied to these other names if they're the same.
+ * Anything else there wasn't shown to the user, so it must not be replaced.
  */
 export function changeShown(lead: Lead, name: string, value: string, copies: string[] = []): Lead {
-  const names = [name, ...copies.filter((copy) => copy !== name && (!lead[copy] || lead[copy] === lead[name]))];
+  const names = [name, ...copies.filter((copy) => copy !== name && (lead[copy] || "") === (lead[name] || ""))];
   return Object.fromEntries(names.map((each) => [each, value]));
 }
 

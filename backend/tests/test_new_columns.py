@@ -195,3 +195,21 @@ class TestWhenTheRowMovesWhileAColumnIsAdded:
 
         sheets.read_error = None
         assert load() == [{**acme, "Tender ID": ""}]
+
+
+@pytest.mark.parametrize("revenue", ["", "500", "900"])
+@pytest.mark.parametrize("on_september_only", [False, True])
+def test_a_cost_edit_never_changes_or_adds_a_revenue_column(use_sheet, load, api, revenue, on_september_only):
+    headings = ["Company", "Requirement", "Revenue Estimations"]
+    row = ["Acme", "SEO", "500"]
+    if not on_september_only:
+        headings, row = [*headings, "Revenue"], [*row, revenue]
+    september = [["Company", "Revenue"], ["Globex", "9"]]
+    sheets = use_sheet({"Active Leads": [headings, row], SEPTEMBER: september})
+    acme = next(lead for lead in load() if lead["Company"] == "Acme")
+
+    # What Quick Edit sends
+    body = {"Revenue Estimations": "700", "_row_version": acme["_row_version"]}
+    assert api.put("/api/sheets/lead/2", params={"sheet_range": "Active Leads"}, json=body).status_code == 200
+
+    assert sheets.tabs == {"Active Leads": [headings, ["Acme", "SEO", "700", *row[3:]]], SEPTEMBER: september}

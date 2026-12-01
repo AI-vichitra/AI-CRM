@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { Toaster } from "sonner";
 import { describe, expect, it, vi } from "vitest";
@@ -360,7 +360,7 @@ describe("only sends what the user changed", () => {
 
     expect(await screen.findByText("Lead updated successfully")).toBeTruthy();
     expect(saves).toEqual([
-      { Date: "2026-11-12", Requirement: "BRANDING, WEBSITE", "Retainer Cost": "6000", "Retainer cost": "6000" },
+      { Date: "2026-11-12", Requirement: "BRANDING, WEBSITE", "Retainer Cost": "6000" },
     ]);
   });
 
@@ -599,7 +599,7 @@ describe("saves to the column the value was shown from", () => {
     { fields: { Stage: "Contacted", "Lead Status": "Lost" }, shown: "Contacted", chosen: "Lost", saved: { Stage: "Lost" } },
     { fields: { Status: "Warm", Lead: "Hot" }, shown: "Warm", chosen: "Hot", saved: { Status: "Hot" } },
     { fields: { "Lead Source": "", Source: "", Sources: "Website" }, shown: "Website", chosen: "Referral",
-      saved: { Sources: "Referral", "Lead Source": "Referral", Source: "Referral" } },
+      saved: { Sources: "Referral" } },
   ])("in the edit window, when $shown is changed to $chosen", async ({ fields, shown, chosen, saved }) => {
     const { saves, user } = await open("followups", {
       "Active Leads": [lead({ Company: "Acme", "Follow up date": "20-11-2026", ...fields })],
@@ -690,8 +690,9 @@ describe("Data Platform's Quick Edit", () => {
     "Company POC Phone Number", "Email Id", "Company POC Email ID", "Cog POC Name", "Lead Source", REVENUE,
   ];
 
-  async function openQuickEdit(fields: Row = {}) {
-    const opened = await open("data", { "Active Leads": [{ ...different(), ...fields }] }, headers);
+  async function openQuickEdit(fields: Row = {}, moreHeaders: string[] = [], keepHeader = (_name: string) => true) {
+    const shownHeaders = [...headers, ...moreHeaders].filter(keepHeader);
+    const opened = await open("data", { "Active Leads": [{ ...different(), ...fields }] }, shownHeaders);
     await opened.user.click(screen.getByRole("button", { name: "Quick Edit" }));
     return opened;
   }
@@ -717,13 +718,44 @@ describe("Data Platform's Quick Edit", () => {
     expect(saves).toEqual([{ [name]: value }]);
   });
 
-  it("changes every matching name when they all hold the same value", async () => {
-    const { saves, user } = await openQuickEdit({ "Company POC Phone Number": "111" });
-    fireEvent.change(screen.getByDisplayValue("111"), { target: { value: "999" } });
+  it.each(["", "900", "different"])("never changes a separate Revenue column (%j)", async (revenue) => {
+    const { saves, user } = await openQuickEdit({ Revenue: revenue }, ["Revenue"]);
+    fireEvent.change(screen.getByDisplayValue("900"), { target: { value: "950" } });
 
     await saveQuickEdit(user);
 
-    expect(saves).toEqual([{ Phone: "999", "Contact No.": "999", "Company POC Phone Number": "999" }]);
+    expect(saves).toEqual([{ "Revenue Estimations": "950" }]);
+  });
+
+  it.each([
+    { shown: "RoadRunner", name: "Company/Brand Name", separate: "company" },
+    { shown: "RoadRunner", name: "Company/Brand Name", separate: "COMPANY" },
+    { shown: "Meera", name: "Company POC Name", separate: "poc_name" },
+    { shown: "222", name: "Company POC Phone Number", separate: "phone" },
+    { shown: "b@acme.in", name: "Company POC Email ID", separate: "email" },
+    { shown: "Kiran", name: "Cog POC Name", separate: "cog_poc" },
+  ])("never changes a separate $separate column", async ({ shown, name, separate }) => {
+    for (const value of ["", shown]) {
+      const { saves, user } = await openQuickEdit({ [separate]: value }, [separate]);
+      const changed = shown.includes("@") ? "new@acme.in" : "new text";
+      fireEvent.change(screen.getByDisplayValue(shown), { target: { value: changed } });
+
+      await saveQuickEdit(user);
+
+      expect(saves).toEqual([{ [name]: changed }]);
+      cleanup();
+    }
+  });
+
+  it("uses a heading the list has when the field is blank", async () => {
+    const { saves, user } = await openQuickEdit({
+      Phone: "", "Contact No.": "", "Company POC Phone Number": "",
+    }, [], (name) => name !== "Company POC Phone Number");
+    fireEvent.change(screen.getByPlaceholderText("+91 98765 43210"), { target: { value: "999" } });
+
+    await saveQuickEdit(user);
+
+    expect(saves).toEqual([{ Phone: "999" }]);
   });
 
   describe("costs", () => {
@@ -736,7 +768,7 @@ describe("Data Platform's Quick Edit", () => {
 
       await saveQuickEdit(user);
 
-      expect(saves).toEqual([{ "Retainer Cost": "600", "Retainer cost": "600" }]);
+      expect(saves).toEqual([{ "Retainer Cost": "600" }]);
     });
 
     it("shows the other type's own cost after switching, and keeps both", async () => {
@@ -746,7 +778,7 @@ describe("Data Platform's Quick Edit", () => {
 
       await saveQuickEdit(user);
 
-      expect(saves).toEqual([{ "Revenue Estimations": "950", [REVENUE]: "950", "Type of Project": "Project" }]);
+      expect(saves).toEqual([{ "Revenue Estimations": "950", "Type of Project": "Project" }]);
     });
 
     it("moves the cost that was shown if the other type has none", async () => {
@@ -755,15 +787,7 @@ describe("Data Platform's Quick Edit", () => {
 
       await saveQuickEdit(user);
 
-      expect(saves).toEqual([
-        {
-          "Revenue Estimations": "500",
-          [REVENUE]: "500",
-          "Retainer Cost": "",
-          "Retainer cost": "",
-          "Type of Project": "Project",
-        },
-      ]);
+      expect(saves).toEqual([{ "Revenue Estimations": "500", "Retainer Cost": "", "Type of Project": "Project" }]);
     });
 
     it("changes nothing after switching type and back", async () => {

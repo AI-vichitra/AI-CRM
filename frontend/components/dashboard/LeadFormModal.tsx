@@ -3,12 +3,13 @@
 import React, { useState, useEffect, useRef } from "react";
 import { X, Save, Check, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
-import { changeShown, withChanges } from "../../lib/shown-lead";
+import { withChanges } from "../../lib/shown-lead";
 import { useTouchedFields } from "../../lib/use-touched-fields";
 
 const REVENUE = "Revenue Estimation (In INR) (Oct 26 - Mar 27)";
 
-// Each field shows the first of these names that has a value.
+// Each field shows the first of these names that has a value, and an edit only changes that name. The server
+// knows which names mean the same thing. Others here don't, like Revenue, so a copy could replace their value.
 const FORM_NAMES = {
   date: ["Date", "date"],
   company: ["Company/Brand Name", "Company", "Company Name", "company"],
@@ -22,9 +23,6 @@ const FORM_NAMES = {
   Project: ["Revenue Estimations", REVENUE, "Revenue"],
 };
 type FormField = keyof typeof FORM_NAMES;
-
-const shownName = (lead: Record<string, any>, field: FormField) =>
-  FORM_NAMES[field].find((name) => String(lead[name] || "").trim()) ?? FORM_NAMES[field][0];
 
 interface LeadFormModalProps {
   isOpen: boolean;
@@ -162,6 +160,10 @@ export default function LeadFormModal({
     leadType,
   });
 
+  const shownName = (lead: Record<string, any>, field: FormField) => {
+    const names = FORM_NAMES[field];
+    return names.find((name) => String(lead[name] || "").trim()) ?? names.find((name) => headers.includes(name)) ?? names[0];
+  };
   const shownValue = (field: FormField) => String(initialData?.[shownName(initialData, field)] || "").trim();
 
   const { opened, touched } = useTouchedFields(getForm(), timesFilled);
@@ -314,11 +316,7 @@ export default function LeadFormModal({
   // Only what the user changed, under the names it was shown from. Different values can be under other names,
   // and the form doesn't show them.
   const getChanges = (lead: Record<string, any>, form: ReturnType<typeof getForm>) => {
-    const change = (field: FormField, value: string) => {
-      const known = FORM_NAMES[field].map((name) => name.toLowerCase());
-      const copies = headers.filter((h) => known.includes(h.toLowerCase().trim()));
-      return changeShown(lead, shownName(lead, field), value, copies);
-    };
+    const change = (field: FormField, value: string) => ({ [shownName(lead, field)]: value });
     const { leadType: type, ...fields } = form;
     // The date and type can be filled in for the user, so compare them with the lead's own values.
     const real: Record<string, string> = { ...opened.current, date: shownDate() };
