@@ -141,3 +141,34 @@ describe("total cards", () => {
     expect(rowFor(company)).toBeTruthy();
   });
 });
+
+describe("the edit window", () => {
+  const sheets = {
+    "Active Leads": [lead({ Company: "Acme", Stage: "Proposal sent", "Follow up date": "20-11-2026" })],
+  };
+
+  it("opens straight away from Follow-Ups, and stays closed on other screens after closing it", async () => {
+    const user = await openDashboard("followups", sheets);
+
+    await user.click(screen.getByTitle("Edit lead details"));
+
+    expect(screen.getByRole("heading", { name: "Acme" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "New Conversation" })).toBeTruthy();
+
+    await user.click(screen.getByTitle("Close"));
+    await goToScreen("active_leads");
+
+    expect(rowFor("Acme")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "New Conversation" })).toBeNull();
+  });
+
+  it("opens straight away from Proposals", async () => {
+    const user = await openDashboard("proposals", sheets);
+
+    await user.click(screen.getByRole("button", { name: "List Table" }));
+    await user.click(screen.getByTitle("Edit full lead record"));
+
+    expect(screen.getByRole("heading", { name: "Acme" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "New Conversation" })).toBeTruthy();
+  });
+});

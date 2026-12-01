@@ -1270,15 +1270,6 @@ function DashboardContent() {
             mandatoryColumns={summary?.mandatory_columns || []}
             defaultCogPoc={currentUser?.name}
           />
-
-          {/* Action Conversation Modal */}
-          <ActionConversationModal
-            isOpen={isActionModalOpen}
-            onClose={() => setIsActionModalOpen(false)}
-            lead={selectedActionLead}
-            onSaveLead={handleSaveLead}
-            currentUser={currentUser}
-          />
         </div>
       ) : (
         <div className="space-y-6 relative">
@@ -1511,17 +1502,18 @@ function DashboardContent() {
               defaultCogPoc={currentUser?.name}
             />
           )}
-
-          {/* Action Conversation Modal (triggered by clicking edit on any lead row) */}
-          <ActionConversationModal
-            isOpen={isActionModalOpen}
-            onClose={() => setIsActionModalOpen(false)}
-            lead={selectedActionLead}
-            onSaveLead={handleSaveLead}
-            currentUser={currentUser}
-          />
         </div>
       )}
+
+      {/* Leads can be edited from several screens, so this window can't belong to any one of them.
+          Otherwise, Edit does nothing on the others, and the window opens on the next screen that has it. */}
+      <ActionConversationModal
+        isOpen={isActionModalOpen}
+        onClose={() => setIsActionModalOpen(false)}
+        lead={selectedActionLead}
+        onSaveLead={handleSaveLead}
+        currentUser={currentUser}
+      />
     </DashboardShell>
   );
 }
