@@ -384,3 +384,37 @@ describe("a failed Quick Edit on Data Platform", () => {
     expect(screen.getByDisplayValue("Acme Ltd")).toBeTruthy();
   });
 });
+
+describe("a failed tender save", () => {
+  const council = lead({ Company: "City Council", Requirement: "New website", Source: "Tender", Deadline: "01-12-2026" });
+
+  it("keeps what was typed in a new tender", async () => {
+    const user = await openDashboard("tenders", { "Active Leads": [council] });
+    vi.mocked(api.addLead).mockRejectedValue(new Error("Sheet is busy"));
+    await user.click(await screen.findByRole("button", { name: "+ New Tender" }));
+    await user.type(screen.getByPlaceholderText(/NCERT/), "Metro Board");
+    await user.type(screen.getByPlaceholderText(/Website Revamp/), "Signage");
+    await user.type(document.querySelector("input[type=date]:required")!, "2026-12-01");
+
+    await user.click(screen.getByRole("button", { name: "Save Tender" }));
+
+    await waitFor(() => expect(api.addLead).toHaveBeenCalledTimes(1));
+    await screen.findByRole("button", { name: "Save Tender" }); // The save has failed, and the page has redrawn
+    expect(screen.getByDisplayValue("Metro Board")).toBeTruthy();
+    expect(screen.getByDisplayValue("Signage")).toBeTruthy();
+  });
+
+  it("keeps what was changed in an edited tender", async () => {
+    const user = await openDashboard("tenders", { "Active Leads": [council] });
+    vi.mocked(api.updateLead).mockRejectedValue(new Error("Sheet is busy"));
+    await user.click(await screen.findByTitle("Open Tender Detail Page"));
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByDisplayValue("New website"), { target: { value: "New app" } });
+
+    await user.click(screen.getByRole("button", { name: "Save Tender" }));
+
+    await waitFor(() => expect(api.updateLead).toHaveBeenCalledTimes(1));
+    await screen.findByRole("button", { name: "Save Tender" });
+    expect(screen.getByDisplayValue("New app")).toBeTruthy();
+  });
+});

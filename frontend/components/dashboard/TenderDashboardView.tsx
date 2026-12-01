@@ -1248,7 +1248,9 @@ function TenderFormModal({
         [fieldNames.dateOfEntry || fieldNames.publishDate]: formatDateForInput(new Date()),
       });
     }
-  }, [initialData, isOpen, fieldNames]);
+  // fieldNames is a new object on every parent render, so it can't be a dependency: a re-render during a
+  // failed save would refill the form and lose what was typed.
+  }, [initialData, isOpen]);
 
   if (!isOpen) return null;
 
