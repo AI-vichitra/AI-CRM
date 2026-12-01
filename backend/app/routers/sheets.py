@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException, Response, Cookie
 from typing import Optional
 from fastapi.responses import RedirectResponse
 from app.services import config_service, sheets_service, db_service
+from app.services.sheets_service import _get_token_path
 from app.config import settings
 from app.session import OAUTH_STATE, OAUTH_STATE_SECONDS, SESSION, SESSION_SECONDS, read, read_session, sign
 from google_auth_oauthlib.flow import Flow
@@ -13,24 +14,6 @@ os.environ["OAUTHLIB_RELAX_TOKEN_SCOPE"] = "1"
 
 router = APIRouter()
 public_router = APIRouter()  # Routes that work without signing in
-
-def _get_token_path():
-    base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    data_dir = os.environ.get("DATA_DIR", base_dir)
-    try:
-        os.makedirs(data_dir, exist_ok=True)
-    except Exception:
-        pass
-    target = os.path.join(data_dir, "token.json")
-    if data_dir != base_dir and not os.path.exists(target):
-        src = os.path.join(base_dir, "token.json")
-        if os.path.exists(src):
-            try:
-                import shutil
-                shutil.copy2(src, target)
-            except Exception:
-                pass
-    return target
 
 @router.get("/data")
 def get_sheet_data(bypass_cache: bool = False, sheet_range: Optional[str] = None):
