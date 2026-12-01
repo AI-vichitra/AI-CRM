@@ -312,12 +312,14 @@ def fetch_pipeline_digest_data() -> Dict[str, Any]:
                 val = _val(r)
                 entry = {"row": r, "sent_date": sent_d, "days_ago": days_ago, "value": val}
 
-                comp_key = company.lower()
-                if comp_key not in deduped_followups_map or val > deduped_followups_map[comp_key]["value"]:
-                    deduped_followups_map[comp_key] = entry
-
                 if days_ago > 5:
                     followups_overdue_all.append(entry)
+
+                    # Value at Risk only covers overdue deals. A company's newer proposal could be worth more
+                    # and hide its overdue one, so the others must be left out before choosing the highest.
+                    comp_key = company.lower()
+                    if comp_key not in deduped_followups_map or val > deduped_followups_map[comp_key]["value"]:
+                        deduped_followups_map[comp_key] = entry
                 elif days_ago >= 0:
                     followups_due.append(entry)
 
