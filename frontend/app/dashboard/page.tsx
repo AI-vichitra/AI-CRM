@@ -227,6 +227,8 @@ function DashboardContent() {
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [sheetData, setSheetData] = useState<SheetData | null>(null);
   const hasLoaded = useRef(false);
+  const showingLeads = useRef(false);
+  const [cantLoad, setCantLoad] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [isBuilderOpen, setIsBuilderOpen] = useState(false);
@@ -267,6 +269,7 @@ function DashboardContent() {
       // The server answers with saved local leads and an error when the sheet can't be read. A fixed id
       // keeps one warning on screen however many loads fail.
       const loadError = data.error || internalData?.error || prData?.error;
+      const noLeads = data.rows.length === 0 && !!loadError;
       if (loadError) {
         toast.warning(
           data.rows.length > 0 ? `Showing saved local leads: ${loadError}` : `No leads could be loaded: ${loadError}`,
@@ -275,6 +278,10 @@ function DashboardContent() {
       } else {
         toast.dismiss("load-error");
       }
+      // A failed refresh must not replace leads that are already on screen with nothing.
+      if (noLeads && showingLeads.current) return;
+      showingLeads.current = data.rows.length > 0;
+      setCantLoad(noLeads);
       setSummary(sum);
       setSheetData(data);
       setInternalLeadsData(internalData);
@@ -310,6 +317,8 @@ function DashboardContent() {
       if (err.status !== 401 || hasLoaded.current) {
         toast.error(err.message || "Failed to load CRM data");
       }
+      // With no leads on screen, a failed load must not look like an empty CRM, which shows setup.
+      if (err.status !== 401 && !showingLeads.current) setCantLoad(true);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -997,7 +1006,18 @@ function DashboardContent() {
 
   return (
     <DashboardShell>
-      {!isConfigured ? (
+      {cantLoad ? (
+        <div className="flex flex-col items-center justify-center py-24 gap-4">
+          <p className="text-sm text-gray-700 dark:text-white">Couldn&apos;t load the CRM.</p>
+          <button
+            onClick={handleRefresh}
+            disabled={refreshing}
+            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      ) : !isConfigured ? (
         <EmptyState onLoadMock={handleLoadMock} />
       ) : tab === "data" && sheetData ? (
         <DataPlatformView sheetData={sheetData} onRefresh={() => loadData(false, true)} />

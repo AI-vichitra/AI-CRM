@@ -1,8 +1,8 @@
 // Test-only: opens the real dashboard page on any screen, with the router and the clock replaced.
 // Each test file must also call vi.mock("@/lib/api"), because Vitest only hoists it within its own file.
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, vi } from "vitest";
+import { afterEach, beforeEach, expect, vi } from "vitest";
 import DashboardPage from "./page";
 import { api } from "@/lib/api";
 import { DashboardSummary, SheetData } from "@/lib/types";
@@ -107,7 +107,6 @@ export function setSheets(tabs: Record<string, Row[]>) {
 /** Opens a screen, such as "active_leads" (Outbound), and waits for it to load. */
 export async function openDashboard(tab: string, tabs: Record<string, Row[]>, replies?: () => void) {
   setSheets(tabs);
-  replies?.(); // Replaces what the server returns, before the page loads
   vi.mocked(api.getDashboardSummary).mockResolvedValue(SUMMARY);
   vi.mocked(api.getAuthStatus).mockResolvedValue({
     authenticated: true,
@@ -120,9 +119,12 @@ export async function openDashboard(tab: string, tabs: Record<string, Row[]>, re
   vi.mocked(api.addLead).mockResolvedValue({ ok: true });
   vi.mocked(api.updateLead).mockResolvedValue({ ok: true });
 
+  replies?.(); // Replaces what the server returns, before the page loads
   location.search = `tab=${tab}`;
   render(<DashboardPage />);
-  await screen.findAllByRole("heading", { level: 1 });
+  // Setup and error screens have no heading, so wait for the loading placeholder to go.
+  if (replies) await waitFor(() => expect(document.querySelector(".animate-pulse")).toBeNull());
+  else await screen.findAllByRole("heading", { level: 1 });
   return userEvent.setup();
 }
 

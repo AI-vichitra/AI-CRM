@@ -53,7 +53,6 @@ def get_summary(bypass_cache: bool = False):
     except Exception as e:
         print(f"Warning: Failed to fetch sheet data for summary: {e}. Falling back to local database/mock.")
         data = sheets_service.local_leads(range_name)
-        is_configured = False
     total_rows = data["total"]
 
     # Dynamic columns scan

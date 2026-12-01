@@ -45,3 +45,61 @@ it("warns about an error on the PR Leads request too, and removes the warning af
 
   await waitFor(() => expect(screen.queryByText(/PR tab failed/)).toBeNull());
 });
+
+const CANT_LOAD = /Couldn't load the CRM/;
+
+it("shows an error with a retry button, not setup, when the request fails", async () => {
+  const user = await openWithReplies(() => vi.mocked(api.getSheetData).mockRejectedValue(new Error("Server exploded")));
+
+  expect(await screen.findByText(CANT_LOAD)).toBeTruthy();
+  expect(screen.queryByText("Explore with Mock Data")).toBeNull();
+
+  vi.mocked(api.getSheetData).mockImplementation(async () => sheet([acme]));
+  await user.click(screen.getByRole("button", { name: "Retry" }));
+
+  expect(await screen.findByRole("button", { name: "Acme" })).toBeTruthy();
+  expect(screen.queryByText(CANT_LOAD)).toBeNull();
+});
+
+it("shows the error, not setup, when the sheet failed and there are no local leads", async () => {
+  await openWithReplies(() =>
+    vi.mocked(api.getSheetData).mockResolvedValue(sheet([], { error: "Sheets is down", configured: true }))
+  );
+
+  expect(await screen.findByText(CANT_LOAD)).toBeTruthy();
+  expect(screen.queryByText("Explore with Mock Data")).toBeNull();
+});
+
+it("keeps the leads on screen when a later refresh fails", async () => {
+  const user = await openWithReplies(() => {});
+  expect(screen.getByRole("button", { name: "Acme" })).toBeTruthy();
+
+  vi.mocked(api.getSheetData).mockRejectedValue(new Error("Server exploded"));
+  await user.click(screen.getByRole("button", { name: "Sync Now" }));
+
+  expect(await screen.findByText(/Server exploded/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Acme" })).toBeTruthy();
+  expect(screen.queryByText(CANT_LOAD)).toBeNull();
+});
+
+it("keeps the leads on screen when a later refresh finds the sheet down with no local leads", async () => {
+  const user = await openWithReplies(() => {});
+
+  vi.mocked(api.getSheetData).mockResolvedValue(sheet([], { error: "Sheets is down", configured: true }));
+  await user.click(screen.getByRole("button", { name: "Sync Now" }));
+
+  expect(await screen.findByText(/No leads could be loaded/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Acme" })).toBeTruthy();
+});
+
+it("still shows setup on a new install", async () => {
+  await openWithReplies(() => {
+    vi.mocked(api.getSheetData).mockResolvedValue(sheet([], { configured: false }));
+    vi.mocked(api.getDashboardSummary).mockResolvedValue({
+      configured: false, kpis: [], headers: [], visible_columns: [], column_order: [], graphs: [], mandatory_columns: [],
+    });
+  });
+
+  expect(await screen.findByText("Explore with Mock Data")).toBeTruthy();
+  expect(screen.queryByText(CANT_LOAD)).toBeNull();
+});

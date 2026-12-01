@@ -61,3 +61,15 @@ def test_the_digest_counts_each_local_lead_once(api):
     preview = api.get("/api/dashboard/preview-daily-leads-digest").json()
 
     assert preview["displayed_leads_count"] == 3
+
+
+def test_a_saved_sheet_that_fails_to_load_is_still_configured(api, use_sheet):
+    sheets = use_sheet({"Active Leads": [HEADINGS]})
+    sheets.read_error = RuntimeError("Sheets is down")
+
+    data = api.get("/api/sheets/data", params={"bypass_cache": True}).json()
+    summary = api.get("/api/dashboard/summary", params={"bypass_cache": True}).json()
+
+    assert (data["configured"], data["rows"]) == (True, [])
+    assert data["error"]
+    assert summary["configured"] is True

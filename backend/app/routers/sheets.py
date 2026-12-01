@@ -48,7 +48,7 @@ def get_sheet_data(bypass_cache: bool = False, sheet_range: Optional[str] = None
     except Exception as e:
         try:
             fallback_data = sheets_service.local_leads(range_name)
-            fallback_data["configured"] = False
+            fallback_data["configured"] = is_configured  # A saved link is still saved when it fails to load
             fallback_data["error"] = str(e)
             return fallback_data
         except Exception:
