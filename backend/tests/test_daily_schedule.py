@@ -17,7 +17,7 @@ from tests.clock import TODAY, fixed_clock
 LEADS = "Leads Report"
 PROPOSALS = "Proposals & Follow-ups"
 
-pytestmark = pytest.mark.usefixtures("fixed_clock")
+uses_today = pytest.mark.usefixtures("fixed_clock")
 
 
 def start_server():
@@ -49,6 +49,7 @@ def sent(sheet, outbox):
     return take
 
 
+@uses_today
 def test_each_email_is_sent_once_a_day_from_10am(sheet, sent):
     sheet.tabs["Active Leads"].append(due_lead("Acme"))
     check = start_server()
@@ -89,6 +90,7 @@ def test_a_failed_email_is_only_tried_again_after_a_restart(sent, monkeypatch):
     assert sent() == [LEADS, PROPOSALS]
 
 
+@uses_today
 def test_a_job_that_crashes_does_not_stop_the_others_or_start_again(sheet, sent, monkeypatch, capsys):
     crashes = []
     client = "ravi@acme"
@@ -144,7 +146,8 @@ def test_an_email_sent_from_admin_does_not_count(sent, api):
         assert api.post(f"/api/dashboard/trigger-{email}").json()["success"] is True
     assert sent() == [LEADS, PROPOSALS]
 
-    start_server()(f"{TODAY} 10:00")
+    today = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()
+    start_server()(f"{today} 10:00")
     assert sent() == [LEADS, PROPOSALS]
 
 
@@ -175,6 +178,7 @@ def supabase(monkeypatch):
     return table
 
 
+@uses_today
 def test_nothing_is_sent_if_checking_what_was_sent_fails(sheet, sent, supabase, capsys):
     sheet.tabs["Active Leads"].append(due_lead("Acme"))
     supabase.broken_method = "GET"
@@ -186,6 +190,7 @@ def test_nothing_is_sent_if_checking_what_was_sent_fails(sheet, sent, supabase, 
     assert log.count("not sent because checking whether it was already sent failed") == 3
 
 
+@uses_today
 def test_an_email_that_could_only_be_recorded_locally_is_not_sent_again(sheet, sent, supabase):
     sheet.tabs["Active Leads"].append(due_lead("Acme"))
     supabase.broken_method = "POST"
@@ -213,6 +218,7 @@ def test_the_server_keeps_responding_while_an_email_is_sent(sent, monkeypatch):
     assert sent() == [LEADS, PROPOSALS]
 
 
+@uses_today
 def test_two_runs_at_the_same_time_send_a_reminder_once(sheet, sent, monkeypatch):
     sheet.tabs["Active Leads"].append(due_lead("Acme"))
     both_sending = threading.Barrier(2)
