@@ -743,8 +743,9 @@ def build_proposals_followup_alert_html(
             note=note,
         )
 
+    # The dashboard shows a different screen for a tab it doesn't know, so this must match its "followups" key.
     view_all_link = (
-        f'<a href="https://crm.cogculture.agency/dashboard?tab=follow_ups" '
+        f'<a href="https://crm.cogculture.agency/dashboard?tab=followups" '
         f'target="_blank" style="color:#2563eb; font-weight:600; text-decoration:none;">'
         f'View all {len(followups_overdue_all)} overdue deals &rarr;</a>'
     )

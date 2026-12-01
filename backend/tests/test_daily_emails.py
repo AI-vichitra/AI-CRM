@@ -1,4 +1,5 @@
 """The emails sent to leadership every day."""
+import re
 from datetime import datetime, timedelta
 
 TODAY = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()
@@ -35,3 +36,10 @@ def test_value_at_risk_only_counts_proposals_from_day_6(use_sheet, api):
     )
 
     assert email["total_val_at_risk"] == 47  # Day 6, and Acme's highest value from day 6 onwards
+
+
+def test_view_all_overdue_deals_opens_the_follow_ups_screen(use_sheet, api):
+    email = proposals_email(use_sheet, api, (days_ago(6), "Acme", "100"))
+
+    link = re.search(r'<a href="([^"]*)"[^>]*>View all 1 overdue deals', email["html"])
+    assert link.group(1) == "https://crm.cogculture.agency/dashboard?tab=followups"
