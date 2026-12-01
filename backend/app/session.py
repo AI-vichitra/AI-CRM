@@ -10,8 +10,11 @@ from app.config import settings
 
 SESSION = "session"
 SESSION_SECONDS = 30 * 24 * 60 * 60  # 30 days
+OAUTH_STATE = "oauth-state"
+OAUTH_STATE_SECONDS = 10 * 60  # 10 minutes
 
 def _signature(purpose: str, payload: str) -> str:
+    # Each purpose has its own key, so a sign-in state can't be used as a login cookie or the other way round.
     key = hmac.new((settings.google_client_secret or "").encode(), purpose.encode(), hashlib.sha256).digest()
     return hmac.new(key, payload.encode(), hashlib.sha256).hexdigest()
 

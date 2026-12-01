@@ -3,10 +3,9 @@ from typing import Optional
 from fastapi.responses import RedirectResponse
 from app.services import config_service, sheets_service, db_service
 from app.config import settings
-from app.session import SESSION, SESSION_SECONDS, read_session, sign
+from app.session import OAUTH_STATE, OAUTH_STATE_SECONDS, SESSION, SESSION_SECONDS, read, read_session, sign
 from google_auth_oauthlib.flow import Flow
 import os
-import re
 import urllib.parse
 
 # Relax oauthlib's strict scope check since Google adds openid/profile/email automatically
@@ -56,8 +55,42 @@ def get_sheet_data(bypass_cache: bool = False, sheet_range: Optional[str] = None
         except Exception:
             raise HTTPException(status_code=500, detail=str(e))
 
+def _google_redirect_uri() -> str:
+    return os.environ.get("GOOGLE_REDIRECT_URI", f"http://localhost:{os.environ.get('PORT', '8000')}/api/sheets/callback")
+
+def _origin(url: str) -> str:
+    parts = urllib.parse.urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}"
+
+def _host(url: str) -> tuple:
+    parts = urllib.parse.urlsplit(url)
+    return parts.scheme, parts.hostname
+
+def _site_origins() -> list:
+    """The site's own origins. The first one has the app's pages."""
+    own = _origin(_google_redirect_uri())
+    listed = [_origin(url) for url in settings.cors_origins if url.startswith(("http://", "https://"))]
+
+    def is_other_host(origin):
+        return _host(origin) != _host(own)
+
+    # Locally, Google returns to the API's port and the pages are on another port of the same host.
+    # In production, CORS_ORIGINS may only have the localhost default, which isn't where the pages are.
+    return sorted([*listed, own], key=is_other_host)
+
+def _site_url(redirect_url: str) -> str:
+    origins = _site_origins()
+    # The "/" ends the host name, so addresses like site.evil.example or site@evil.example don't match.
+    if any(redirect_url.startswith(f"{origin}/") for origin in origins):
+        return redirect_url
+    return f"{origins[0]}/dashboard"
+
+def _sign_in_failed(page_url: str, message: str) -> RedirectResponse:
+    separator = "&" if "?" in page_url else "?"
+    return RedirectResponse(f"{page_url}{separator}auth=failure&error={urllib.parse.quote(message)}")
+
 @public_router.get("/auth")
-def oauth_auth(redirect_url: str = "http://localhost:3000/dashboard", mode: Optional[str] = None):
+def oauth_auth(redirect_url: str = "", mode: Optional[str] = None, user_session: Optional[str] = Cookie(None)):
     if not settings.google_client_id or not settings.google_client_secret:
         raise HTTPException(
             status_code=400,
@@ -65,9 +98,14 @@ def oauth_auth(redirect_url: str = "http://localhost:3000/dashboard", mode: Opti
         )
     
     # Determine if this is an admin connecting Google Sheets or a regular user signing in
-    is_sheets_connection = mode == "sheets" or (mode is None and ("/admin" in redirect_url or "/settings" in redirect_url))
+    is_sheets_connection = mode == "sheets"
+    state_data = {"redirect_url": _site_url(redirect_url), "mode": "sheets" if is_sheets_connection else "login"}
 
     if is_sheets_connection:
+        session = read_session(user_session)
+        if not session:
+            return _sign_in_failed(f"{_site_origins()[0]}/login", "Please sign in before connecting Google Sheets.")
+        state_data["email"] = session["email"]
         scopes = [
             "https://www.googleapis.com/auth/spreadsheets",
             "openid",
@@ -96,39 +134,38 @@ def oauth_auth(redirect_url: str = "http://localhost:3000/dashboard", mode: Opti
             }
         },
         scopes=scopes,
-        redirect_uri=os.environ.get("GOOGLE_REDIRECT_URI", f"http://localhost:{os.environ.get('PORT', '8000')}/api/sheets/callback")
+        redirect_uri=_google_redirect_uri()
     )
     
-    # Preserve mode in state so the callback knows whether to expect spreadsheet scope or user login
-    state_payload = redirect_url
-    if is_sheets_connection and "_mode=sheets" not in redirect_url:
-        sep = "&" if "?" in redirect_url else "?"
-        state_payload = f"{redirect_url}{sep}_mode=sheets"
-    elif not is_sheets_connection and "_mode=login" not in redirect_url:
-        sep = "&" if "?" in redirect_url else "?"
-        state_payload = f"{redirect_url}{sep}_mode=login"
-
     authorization_url, state = flow.authorization_url(
         access_type=access_type,
         include_granted_scopes="true",
-        state=state_payload,
+        state=sign(OAUTH_STATE, state_data, OAUTH_STATE_SECONDS),
         prompt=prompt
     )
     
     return RedirectResponse(authorization_url)
 
 @public_router.get("/callback")
-def oauth_callback(code: str, state: str):
+def oauth_callback(code: str, state: str, user_session: Optional[str] = Cookie(None)):
     if not settings.google_client_id or not settings.google_client_secret:
         raise HTTPException(
             status_code=400,
             detail="Google Client ID and Client Secret are not configured."
         )
 
-    # Determine mode from state
-    is_admin_setup = "_mode=sheets" in (state or "") or "/settings" in (state or "") or "/admin" in (state or "")
+    # Anyone can open this address with their own Google code, so only a signed state can be trusted.
+    state_data = read(OAUTH_STATE, state)
+    if not state_data:
+        return _sign_in_failed(f"{_site_origins()[0]}/login", "This sign-in link is invalid or has expired. Please try again.")
+
+    frontend_url = state_data["redirect_url"]
+    is_admin_setup = state_data["mode"] == "sheets"
 
     if is_admin_setup:
+        session = read_session(user_session)
+        if not session or session["email"] != state_data["email"]:
+            return _sign_in_failed(frontend_url, "Google Sheets must be connected by the person who started it. Please try again.")
         scopes = [
             "https://www.googleapis.com/auth/spreadsheets",
             "openid",
@@ -152,7 +189,7 @@ def oauth_callback(code: str, state: str):
             }
         },
         scopes=scopes,
-        redirect_uri=os.environ.get("GOOGLE_REDIRECT_URI", f"http://localhost:{os.environ.get('PORT', '8000')}/api/sheets/callback")
+        redirect_uri=_google_redirect_uri()
     )
     
     try:
@@ -202,9 +239,6 @@ def oauth_callback(code: str, state: str):
         }
         session_cookie = sign(SESSION, session_data, SESSION_SECONDS)
 
-        # Clean _mode from frontend redirect url
-        frontend_url = state if state else "http://localhost:3000/dashboard"
-        frontend_url = re.sub(r'[?&]_mode=(?:sheets|login)', '', frontend_url)
         separator = "&" if "?" in frontend_url else "?"
         
         response = RedirectResponse(f"{frontend_url}{separator}auth=success")
@@ -214,15 +248,11 @@ def oauth_callback(code: str, state: str):
             max_age=SESSION_SECONDS,
             httponly=True,
             samesite="lax",
-            secure=os.environ.get("GOOGLE_REDIRECT_URI", "").startswith("https")
+            secure=_google_redirect_uri().startswith("https")
         )
         return response
     except Exception as e:
-        frontend_url = state if state else "http://localhost:3000/dashboard"
-        frontend_url = re.sub(r'[?&]_mode=(?:sheets|login)', '', frontend_url)
-        separator = "&" if "?" in frontend_url else "?"
-        err_msg = urllib.parse.quote(str(e))
-        return RedirectResponse(f"{frontend_url}{separator}auth=failure&error={err_msg}")
+        return _sign_in_failed(frontend_url, str(e))
 
 @public_router.post("/signout")
 def signout(response: Response):
