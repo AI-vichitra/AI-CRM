@@ -257,8 +257,12 @@ function DashboardContent() {
   const [isActionModalOpen, setIsActionModalOpen] = useState(false);
   const [selectedActionLead, setSelectedActionLead] = useState<Record<string, any> | null>(null);
 
+  // The screen that is open now, which an earlier, slower load may no longer be for.
+  const currentTab = useRef("");
+  const leadsTabFor = (screen: string) => (screen === "pr_leads" ? "PR Leads" : "Active Leads");
+
   async function loadData(showToast = false, bypassCache = false) {
-    const leadsTab = tab === "pr_leads" ? "PR Leads" : "Active Leads";
+    const leadsTab = leadsTabFor(tab);
     try {
       const [sum, data, authStatus, internalData, prData] = await Promise.all([
         api.getDashboardSummary(bypassCache),
@@ -270,7 +274,7 @@ function DashboardContent() {
       hasLoaded.current = true;
       // The server answers with saved local leads and an error when the sheet can't be read. Those must not
       // replace this tab's leads that are already on screen.
-      const keep = !!data.error && shown.current?.tab === leadsTab;
+      const keep = !!data.error && shown.current?.tab === currentTab.current;
       if (!keep) shown.current = data.rows.length ? { tab: leadsTab, local: !!data.error } : null;
       // A fixed id keeps one warning on screen however many loads fail.
       const loadError = data.error || internalData?.error || prData?.error;
@@ -286,8 +290,8 @@ function DashboardContent() {
       } else {
         toast.dismiss("load-error");
       }
-      if (keep) return true; // Tells the caller the leads on screen weren't replaced
       setCantLoad(!!data.error && !shown.current);
+      if (keep) return true; // Tells the caller the leads on screen weren't replaced
       setSummary(sum);
       setSheetData(data);
       // If only these failed, their saved local leads would be added to the real ones, so keep the last good ones.
@@ -327,7 +331,7 @@ function DashboardContent() {
         toast.error(err.message || "Failed to load CRM data");
       }
       // With no leads on screen, a failed load must not look like an empty CRM, which shows setup.
-      if (err.status !== 401) setCantLoad(shown.current?.tab !== leadsTab);
+      if (err.status !== 401) setCantLoad(shown.current?.tab !== currentTab.current);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -336,6 +340,7 @@ function DashboardContent() {
 
   useEffect(() => {
     setSelectedKpiTab("Total Leads");
+    currentTab.current = leadsTabFor(tab);
     loadData(false, false);
   }, [tab]);
 

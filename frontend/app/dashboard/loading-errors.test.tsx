@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { Toaster } from "sonner";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import { goToScreen, lead, openDashboard, sheet } from "./test-utils";
 
@@ -101,7 +101,7 @@ it("keeps the real leads when a later refresh finds the sheet down, with or with
 });
 
 it("does not show another tab's leads when the sheet is down and there are none for this tab", async () => {
-  const herald = lead({ Company: "Herald", _sheet_tab: "PR Leads" });
+  const herald = lead({ Company: "Herald", Source: "PR", _sheet_tab: "PR Leads" });
   render(<Toaster />);
   await openDashboard("pr_leads", { "PR Leads": [herald] });
   expect(screen.getByRole("button", { name: "Herald" })).toBeTruthy();
@@ -140,4 +140,39 @@ it("puts a quick edit back when it didn't save and the reload finds the sheet do
   await user.selectOptions(stage(), "Won");
   await waitFor(() => expect(api.updateLead).toHaveBeenCalledTimes(2));
   expect(vi.mocked(api.updateLead).mock.calls[1][1]).toMatchObject({ Stage: "Won" });
+});
+
+describe("the Retry screen never covers leads of the screen that is open", () => {
+  const herald = lead({ Company: "Herald", Source: "PR", _sheet_tab: "PR Leads" });
+
+  it("after another screen failed to load and this one's refresh returns an error", async () => {
+    await openDashboard("pr_leads", { "PR Leads": [herald] });
+    vi.mocked(api.getSheetData).mockRejectedValue(new Error("Server exploded"));
+    await goToScreen("dashboard");
+    expect(await screen.findByText(CANT_LOAD)).toBeTruthy();
+
+    vi.mocked(api.getSheetData).mockResolvedValue(sheet([], { error: "Sheets is down", configured: true }));
+    await goToScreen("pr_leads");
+
+    expect(await screen.findByRole("button", { name: "Herald" })).toBeTruthy();
+    expect(screen.queryByText(CANT_LOAD)).toBeNull();
+  });
+
+  it("when a load for the screen that was open before fails late", async () => {
+    await openDashboard("dashboard", { "Active Leads": [acme], "PR Leads": [herald] });
+    const tabs = vi.mocked(api.getSheetData).getMockImplementation()!;
+    let failActiveLoad = () => {};
+    vi.mocked(api.getSheetData).mockImplementationOnce(
+      () => new Promise((_, reject) => (failActiveLoad = () => reject(new Error("Server exploded"))))
+    );
+    vi.mocked(api.getSheetData).mockImplementation(tabs);
+    await goToScreen("active_leads"); // Its first request is the one that fails late
+    await goToScreen("pr_leads");
+    expect(await screen.findByRole("button", { name: "Herald" })).toBeTruthy();
+
+    await act(async () => failActiveLoad());
+
+    expect(screen.getByRole("button", { name: "Herald" })).toBeTruthy();
+    expect(screen.queryByText(CANT_LOAD)).toBeNull();
+  });
 });
