@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { X, ChartBar, ChartLine, ChartArea, ChartPie, Check, Plus } from "lucide-react";
+import { X, ChartBar, ChartLine, ChartArea, ChartPie, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { GraphConfig } from "@/lib/types";
 

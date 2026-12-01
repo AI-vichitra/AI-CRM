@@ -24,7 +24,7 @@ import { parseDate } from "../../lib/parse-date";
 import { changeShown, leadAfterSave, undoChanges, withChanges } from "../../lib/shown-lead";
 import { SheetData, DashboardSummary, GraphConfig } from "../../lib/types";
 import { toast } from "sonner";
-import { RefreshCw, Search, Bell, X, AlertCircle, Eye, EyeOff } from "lucide-react";
+import { RefreshCw, Bell, X, Eye, EyeOff } from "lucide-react";
 
 // Parses revenue-like cell values, including expressions like "10,00,000 + 27,00,000 (4,50,000 X 6)"
 const parseRevenueValue = (raw: any): number => {
@@ -513,11 +513,6 @@ function DashboardContent() {
 
   // Dynamic default graph configuration based on sheet headers
   const dateCol = sheetData?.headers.find(h => h.toLowerCase().includes("date")) || sheetData?.headers[5] || "";
-  const valCol = sheetData?.headers.find(h => {
-    const hl = h.toLowerCase();
-    return hl.includes("value") || hl.includes("amount") || hl.includes("revenue") || hl.includes("deal size");
-  }) || sheetData?.headers[3] || "";
-  const stageCol = sheetData?.headers.find(h => h.toLowerCase().includes("stage") || h.toLowerCase().includes("status")) || sheetData?.headers[2] || "";
 
   // Resolved date range from the active preset/custom date filter
   const activeDateRange = React.useMemo(() => getPresetRange(dateFilter), [dateFilter]);
@@ -525,7 +520,6 @@ function DashboardContent() {
   const isTendersTab = tab === "tenders";
   const isInternalLeadsTab = tab === "internal_leads";
   const isPrLeadsTab = tab === "pr_leads";
-  const isOutboundTab = tab === "active_leads";
 
   // Lead Source classification from config (defaults to ["LinkedIn"] as Outbound, others as Inbound)
   const outboundSources = React.useMemo(() => {
@@ -936,28 +930,9 @@ function DashboardContent() {
     return filteredRows;
   }, [filteredRows, selectedKpiTab]);
 
-  const defaultLineGraph: GraphConfig = {
-    id: "default-line",
-    type: "line",
-    title: "Deals & Revenue History",
-    x_col: dateCol,
-    y_col: valCol
-  };
-
-  const defaultPieGraph: GraphConfig = {
-    id: "default-pie",
-    type: "pie",
-    title: "Lead Status Breakdown",
-    x_col: "Status",
-    y_col: ""
-  };
-
   const userGraphs = summary?.graphs || [];
   const lineGraphs = userGraphs.filter(g => g.type !== "pie");
   const pieGraphs = userGraphs.filter(g => g.type === "pie");
-
-  const primaryLineGraph = lineGraphs[0] || defaultLineGraph;
-  const primaryPieGraph = pieGraphs[0] || defaultPieGraph;
 
   const extraGraphs = [
     ...lineGraphs.slice(1),

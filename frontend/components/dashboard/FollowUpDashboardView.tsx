@@ -16,19 +16,16 @@ import {
   User, 
   Building2, 
   CalendarDays, 
-  ListFilter, 
   Plus, 
   Edit3, 
   RefreshCw, 
   ExternalLink,
   PhoneCall,
   Video,
-  ArrowRight,
   Trash2,
   CalendarX,
   Eye,
-  X,
-  Info
+  X
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -158,25 +155,14 @@ export default function FollowUpDashboardView({
     return !isNotes(h) && (hl === "follow up date" || hl.includes("follow up") || hl.includes("followup"));
   }) || "Follow up date";
 
-  const deadlineCol = headers.find(h => h.toLowerCase().includes("deadline") || h.toLowerCase().includes("due")) || "Deadline";
   const introCallCol = headers.find(h => h.toLowerCase().includes("intro call") || h.toLowerCase().includes("call") || h.toLowerCase().includes("meeting")) || "Intro Call";
   const companyCol = headers.find(h => ["company", "campaign", "client", "account"].some(x => h.toLowerCase().includes(x))) || "Company";
   const pocCol = headers.find(h => ["cog poc", "poc", "owner", "rep", "assignee"].some(x => h.toLowerCase().includes(x))) || "Cog POC";
-  const pocEmailCol = headers.find(h => h.toLowerCase().includes("poc email") || h.toLowerCase().includes("email")) || "POC email";
   const nameCol = headers.find(h => h.toLowerCase() === "name" || h.toLowerCase().includes("contact")) || "Name";
   const phoneCol = headers.find(h => h.toLowerCase() === "phone" || h.toLowerCase().includes("phone") || h.toLowerCase().includes("mobile")) || "Phone";
   const emailCol = headers.find(h => h.toLowerCase() === "email" || h.toLowerCase().includes("email")) || "Email";
   const statusCol = headers.find(h => h.toLowerCase() === "status" || h.toLowerCase().includes("status")) || "Status";
   const stageCol = headers.find(h => h.toLowerCase() === "stage" || h.toLowerCase().includes("stage")) || "Stage";
-  const valueCol = headers.find(h => ["value", "amount", "revenue"].some(x => h.toLowerCase().includes(x))) || "Value";
-  const lastUpdateCol = headers.find(h => {
-    const hl = h.toLowerCase().trim();
-    return hl === "last update" || hl.includes("update") || hl.includes("notes");
-  }) || "Last Update";
-  const followUpNotesCol = headers.find(h => {
-    const hl = h.toLowerCase().trim();
-    return (hl.includes("follow") && !hl.includes("date")) || hl === "follow-up";
-  }) || "Follow-up";
 
   // Dynamically discover ALL note / update / follow-up text columns so any newly added note columns are automatically reflected
   const noteColumns = useMemo(() => {

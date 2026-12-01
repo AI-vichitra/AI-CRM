@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
-import { SheetData, GraphConfig } from "../../lib/types";
+import { SheetData } from "../../lib/types";
 import { withChanges } from "../../lib/shown-lead";
 import TenderVisualsWidget from "./TenderVisualsWidget";
 import { 
@@ -10,22 +10,17 @@ import {
   Search, 
   Calendar, 
   Building2, 
-  CheckCircle2, 
   XCircle, 
   Clock, 
   AlertTriangle, 
-  ArrowRight, 
   Edit3, 
   Trash2, 
-  ExternalLink, 
   MapPin, 
   DollarSign, 
   Tag, 
   RefreshCw,
   Eye,
   X,
-  ChevronRight,
-  TrendingUp,
   Award,
   Layers,
   FileCheck
@@ -49,7 +44,6 @@ export const TENDER_STAGES = [
 export type TenderStage = typeof TENDER_STAGES[number];
 
 export const TENDER_TYPES = ["Open", "Limited", "RFP", "RFQ"] as const;
-export type TenderType = typeof TENDER_TYPES[number];
 
 export interface ProcessedTender extends Record<string, any> {
   _normStage: TenderStage;
@@ -94,15 +88,6 @@ const parseDate = (val: any): Date | null => {
   }
   const parsed = Date.parse(str);
   return isNaN(parsed) ? null : new Date(parsed);
-};
-
-// Format Date as DD-MM-YY
-const formatDateStr = (d: Date | null): string => {
-  if (!d) return "—";
-  const dd = String(d.getDate()).padStart(2, "0");
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const yy = String(d.getFullYear()).slice(-2);
-  return `${dd}-${mm}-${yy}`;
 };
 
 // Helper to format any date value as DD-MM-YY
@@ -647,8 +632,6 @@ export default function TenderDashboardView({
         tenders={processedTenders}
         orgCol={orgCol}
         nameCol={nameCol}
-        valueCol={valueCol}
-        stageCol={stageCol}
       />
 
       {/* Row 3: Master Tenders Table with Urgency, Search, and Filtering */}

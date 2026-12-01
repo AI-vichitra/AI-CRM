@@ -13,15 +13,13 @@ import {
   PieChart,
   Pie,
 } from "recharts";
-import { TrendingUp, PieChart as PieIcon, DollarSign, Building2, Layers, CheckCircle2 } from "lucide-react";
-import { ProcessedTender, TenderStage } from "./TenderDashboardView";
+import { PieChart as PieIcon, DollarSign } from "lucide-react";
+import { ProcessedTender } from "./TenderDashboardView";
 
 interface TenderVisualsWidgetProps {
   tenders: ProcessedTender[];
   orgCol: string;
   nameCol: string;
-  valueCol: string;
-  stageCol: string;
 }
 
 // Stage color palette for visual consistency across charts
@@ -127,8 +125,6 @@ export default function TenderVisualsWidget({
   tenders,
   orgCol,
   nameCol,
-  valueCol,
-  stageCol,
 }: TenderVisualsWidgetProps) {
   const [mounted, setMounted] = useState(false);
 

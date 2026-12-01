@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { X, ArrowUp, ArrowDown, Eye, EyeOff, Save, Check } from "lucide-react";
+import { X, ArrowUp, ArrowDown, Eye, EyeOff, Save } from "lucide-react";
 import { toast } from "sonner";
 
 interface ColumnManagerProps {

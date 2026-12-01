@@ -99,14 +99,6 @@ const formatDisplayDate = (dateVal: any): string => {
   return `${dd}-${mm}-${yy}`;
 };
 
-// Helper to retrieve or generate a unique Lead ID
-const getLeadId = (row: Record<string, any>): string => {
-  if (row["Lead ID"]) return String(row["Lead ID"]);
-  const rowNum = row._row_num;
-  if (!rowNum) return "—";
-  return `COG-${1000 + Number(rowNum)}`;
-};
-
 // Helper to retrieve row source value
 const getRowSource = (row: Record<string, any>): string => {
   for (const [k, v] of Object.entries(row)) {
@@ -161,11 +153,6 @@ const getRowVal = (row: Record<string, any>, colName: string): any => {
     if (k.toLowerCase().trim() === lower) return v;
   }
   return "";
-};
-
-// Clean uniform row styling without color differentiation across leads
-const getSourceRowClasses = (_sourceStr: string): string => {
-  return "bg-white dark:bg-[#111118] hover:bg-gray-50/80 dark:hover:bg-[rgba(255,255,255,0.03)]";
 };
 
 // Helper to retrieve row status value
@@ -627,8 +614,7 @@ export default function CRMTable({
           <tbody>
             {currentRows.length > 0 ? (
               currentRows.map((row, rowIdx) => {
-                const rowSource = getRowSource(row);
-                const rowClass = getSourceRowClasses(rowSource);
+                const rowClass = "bg-white dark:bg-[#111118] hover:bg-gray-50/80 dark:hover:bg-[rgba(255,255,255,0.03)]";
                 return (
                   <tr 
                     key={rowIdx}

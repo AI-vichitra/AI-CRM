@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useEffect } from "react";
 import { SheetData } from "@/lib/types";
-import { Search, Calendar, AlertTriangle, CheckCircle2, Clock, DollarSign, Users } from "lucide-react";
+import { Search, Calendar, AlertTriangle, Clock, DollarSign, Users } from "lucide-react";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import LeadFormModal from "./LeadFormModal";

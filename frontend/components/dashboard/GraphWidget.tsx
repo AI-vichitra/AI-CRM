@@ -1,24 +1,17 @@
 "use client";
 
 import React from "react";
-import { Trash2, ChartBar, ChartLine, ChartArea, ChartPie, ChevronRight } from "lucide-react";
+import { Trash2, ChevronRight } from "lucide-react";
 import { 
   ResponsiveContainer, 
   BarChart, Bar, 
   LineChart, Line, 
   AreaChart, Area, 
   PieChart, Pie, Cell, Sector,
-  XAxis, YAxis, CartesianGrid, Tooltip, Legend,
+  XAxis, YAxis, CartesianGrid, Tooltip,
   ReferenceDot
 } from "recharts";
 import { GraphConfig } from "@/lib/types";
-
-interface GraphWidgetProps {
-  graph: GraphConfig;
-  rows: Record<string, string>[];
-  onDelete?: (id: string) => void;
-  height?: number;
-}
 
 const COLORS = ["#86F3D4", "#38BDF8", "#4E60A6", "#548CA8", "#F59E0B", "#EF4444", "#EC4899", "#8B5CF6"];
 
@@ -240,14 +233,6 @@ export default function GraphWidget({ graph, rows, onDelete, height = 220, isMoc
 
   const chartData = getGraphData();
   const hasData = chartData.length > 0;
-
-  const totalSum = chartData.reduce((acc, curr) => acc + curr.value, 0);
-  const isCurrency = graph.y_col.toLowerCase().includes("value") || 
-                     graph.y_col.toLowerCase().includes("amount") || 
-                     graph.y_col.toLowerCase().includes("revenue");
-  const formattedTotal = isCurrency
-    ? `₹${totalSum.toLocaleString("en-IN")}`
-    : totalSum.toLocaleString("en-IN");
 
   const renderChart = () => {
     if (isMock) {
