@@ -44,11 +44,12 @@ def _column_number(letters):
 
 
 class FakeSheets:
-    def __init__(self, tabs, hidden=None, read_only=False, date_format=None):
+    def __init__(self, tabs, hidden=None, read_only=False, date_format=None, max_columns=None):
         self.tabs = {title: [list(row) for row in rows] for title, rows in tabs.items()}
         self.hidden = hidden or {}  # {tab title: {1-based row numbers}}
         self.read_only = read_only
         self.date_format = date_format  # How date cells look. Sheets recognises YYYY-MM-DD when it's typed in.
+        self.max_columns = max_columns  # How many columns each tab has. Sheets refuses to write outside them.
         self.read_error = None  # An exception for reads to raise, such as http_error(503, "Try again")
         self.write_error = None
         self.after_write = None  # Called once after a write request: someone else's change in the same sheet
@@ -124,12 +125,19 @@ class FakeSheets:
             raise http_error(400, f"Unable to parse range: {a1}")
         return title, cells
 
-    def _write(self, a1, values):
+    def _first_cell(self, a1, values):
         title, cells = self._parse(a1)
         match = re.fullmatch(r"([A-Z]+)(\d+)(?::[A-Z]+\d+)?", cells)
         if not match:
             raise http_error(400, f"Unable to parse range: {a1}")
         first_column, first_row = _column_number(match.group(1)), int(match.group(2))
+        last_column = first_column + max(len(new_cells) for new_cells in values) - 1
+        if self.max_columns and last_column > self.max_columns:
+            raise http_error(400, f"Range ({a1}) exceeds grid limits. Max columns: {self.max_columns}")
+        return title, first_column, first_row
+
+    def _write(self, a1, values):
+        title, first_column, first_row = self._first_cell(a1, values)
         rows = self.tabs[title]
         for row_offset, new_cells in enumerate(values):
             while len(rows) < first_row + row_offset:
@@ -208,6 +216,9 @@ class _Values:
     def batchUpdate(self, spreadsheetId=None, body=None):
         def run():
             self.sheets._require_write()
+            # One bad range stops the whole batch, so check them all before writing any.
+            for item in body["data"]:
+                self.sheets._first_cell(item["range"], item["values"])
             for item in body["data"]:
                 self.sheets._write(item["range"], item["values"])
             replies = [self.sheets._response(item["range"], body) for item in body["data"]]

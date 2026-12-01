@@ -117,8 +117,7 @@ def test_the_edit_window_can_change_and_clear_every_name(use_sheet, load, api, t
     )
 
     assert response.status_code == 200
-    changed = {**before, tab: [headings, ["SEO", value, "Herald", "1"]]}
-    assert {t: [cells[:4] for cells in rows] for t, rows in sheets.tabs.items()} == changed
+    assert sheets.tabs == {**before, tab: [headings, ["SEO", value, "Herald", "1"]]}
 
 
 @pytest.mark.parametrize("tab", ["Active Leads", SEPTEMBER])
@@ -150,7 +149,7 @@ class TestWhenTheSheetHasSeveralNames:
             json={**edit_window(lead, **edits), **({} if edits else {"Publication": "Times"})},
         )
         assert response.status_code == 200
-        return {t: [cells[:len(headings)] for cells in rows] for t, rows in sheets.tabs.items()}, headings
+        return sheets.tabs, headings
 
     def test_another_edit_leaves_their_different_values_alone(self, use_sheet, load, api, tab, field, names):
         saved, headings = self.save(use_sheet, load, api, tab, names, {})
@@ -209,7 +208,7 @@ def test_a_cleared_value_stays_cleared_after_reloading(use_sheet, load, api):
     form_names = ["Contact No.", "Phone", "Email Id", "Email", "Deadline", "Due Date", "Retainer Cost",
                   "Remarks /Updates", "Last Update"]
     assert [reloaded.get(name, "") for name in form_names] == [""] * len(form_names)
-    assert [cells[:7] for cells in sheets.tabs["Active Leads"]] == [headings, ["Acme", "SEO", "", "", "", "", ""]]
+    assert sheets.tabs == {"Active Leads": [headings, ["Acme", "SEO", "", "", "", "", ""]]}
 
 
 def test_if_two_names_are_changed_differently_a_value_wins_over_a_blank(use_sheet, load, save):
@@ -249,7 +248,7 @@ def test_a_new_lead_fills_whichever_names_the_sheet_uses(use_sheet, api, heading
 
     assert api.post("/api/sheets/lead", params={"sheet_range": "Active Leads"}, json=ADDED).status_code == 200
 
-    assert [cells[:12] for cells in sheets.tabs["Active Leads"]] == [headings, list(ADDED.values())]
+    assert sheets.tabs == {"Active Leads": [headings, list(ADDED.values())]}
 
 
 def test_a_new_leads_date_only_goes_to_a_column_without_a_heading_if_there_is_no_date_column(use_sheet, api):

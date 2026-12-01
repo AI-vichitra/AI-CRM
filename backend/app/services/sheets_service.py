@@ -277,6 +277,9 @@ _ALIASES = {name: names for names in _ALIAS_GROUPS for name in names}
 # The edit window also sends these as copies of their group's first name.
 _FORM_COPIES = {"Company Name", "Revenue Estimation", "Due Date"}
 
+# If a tab has no column for one of these, it gets this one so a date or note isn't lost.
+_ADD_IF_MISSING = {"Follow up date", "Remarks /Updates"}
+
 def _names_for(field: str) -> tuple:
     return _ALIASES.get(field, (field,))
 
@@ -302,9 +305,12 @@ def _columns_for(field: str, columns: list) -> list:
 def _row_values(columns: list, lead: dict) -> list:
     """A new row for this lead."""
     cells = {name: value for field, value in _merge_aliases(lead).items() for name in _columns_for(field, columns)}
-    # If two columns have the same name, the lead shows the last one.
+    # If two columns have the same name, the lead shows the last one. Sheets leaves cells alone if they're None.
     numbers = {name: number for number, name in enumerate(columns)}
-    return [cells.get(name, "") if numbers[name] == number else "" for number, name in enumerate(columns)]
+    return [
+        None if name is None else cells.get(name, "") if numbers[name] == number else ""
+        for number, name in enumerate(columns)
+    ]
 
 def _is_same(name: str, value: str, shown: str) -> bool:
     if value == shown:
@@ -902,6 +908,33 @@ def _sync_lead_update(service, sheet_id: str, source_tab: str, target_tab: str, 
     except Exception as err:
         print(f"Warning: Failed to sync update to '{target_tab}': {err}")
 
+def _add_missing_columns(service, sheet_id: str, tab: str, values: list, fields: dict) -> tuple:
+    """
+    Add headings for new fields, like tender details. Returns the tab's columns, and the error if that failed.
+    A column is None if it has cells but no heading.
+    """
+    columns = _tab_columns(values[0])
+    new = [
+        field for field, value in fields.items()
+        if value and field != "Lead ID" and not _columns_for(field, columns)
+        and (field not in _ALIASES or field in _ADD_IF_MISSING)
+    ]
+    if not new:
+        return columns, None
+    # Some rows have notes to the right of the last heading. A new heading there would turn them into lead data.
+    first_free = max(len(row) for row in values)
+    try:
+        service.spreadsheets().values().update(
+            spreadsheetId=sheet_id,
+            range=f"'{tab}'!{_get_column_letter(first_free + 1)}1",
+            valueInputOption="USER_ENTERED",
+            body={"values": [new]}
+        ).execute()
+    except Exception as err:
+        print(f"Failed to add columns {new} to '{tab}': {err}")
+        return columns, err
+    return columns + [None] * (first_free - len(columns)) + new, None
+
 _save_lock = threading.Lock()
 
 def _one_save_at_a_time(save):
@@ -958,8 +991,7 @@ def _find_row(service, sheet_url: str, range_name: str, row_num: int, row_versio
         "tab": tab["title"],
         "tab_id": tab.get("sheetId", 0),
         "row": row_num,
-        "headings": values[0],
-        "columns": columns,
+        "values": values,
         "cells": cells,
         "lead": lead,  # As the user was shown it, including any local changes
     }
@@ -1050,44 +1082,14 @@ def append_lead_row(sheet_url: str, range_name: str, lead_data: dict) -> dict:
             target_title = sheets[0].get("properties", {}).get("title")
         final_range = target_title if target_title else (range_name or "Active Leads")
         
-        # 2. Fetch headers to order cell values correctly
-        result = service.spreadsheets().values().get(spreadsheetId=sheet_id, range=f"'{final_range}'!A1:ZZ1").execute()
-        values = result.get("values", [])
+        # 2. Read the tab to order cell values correctly, and add columns for new fields
+        values = service.spreadsheets().values().get(spreadsheetId=sheet_id, range=f"'{final_range}'").execute().get("values", [])
         if not values:
             raise ValueError("Target sheet headers could not be found.")
-        headers = [h.strip() for h in values[0]]
-        if len(headers) > 1 and headers[0] == "" and headers[1].lower() == "company":
-            headers[0] = "Date"
-        deduped_headers = _deduplicate_headers(headers)
-        
-        if clean_data.get("Follow up date"):
-            clean_data["Follow Up Date (Latest )"] = clean_data["Follow up date"]
-
-        # 2c. Ensure the spreadsheet has any new columns present in clean_data (excluding UI aliases)
-        ui_aliases = {
-            "Company/Brand Name", "Company Name", "Company POC Name", "Company POC Email ID",
-            "Company POC Phone Number", "Cog POC Name", "Date", "POC Name", "Lead Source",
-            "Retainer Cost", "Retainer cost", "Lead Status", "Lead", "Stage", "Status",
-            "Revenue Estimations", "Revenue Estimation (In INR) (Oct 26 - Mar 27)",
-            "Name", "Phone", "Email", "Source", "Contact No.", "Email Id",
-            "Deadline", "deadline", "Due Date", "Due", "Follow up date", "Follow Up Date", "follow up date"
-        }
-        new_cols = [k for k, v in clean_data.items() if k not in deduped_headers and k not in ui_aliases and k != "Lead ID" and v != ""]
-        if new_cols:
-            try:
-                updated_headers = headers + new_cols
-                service.spreadsheets().values().update(
-                    spreadsheetId=sheet_id,
-                    range=f"'{final_range}'!A1",
-                    valueInputOption="USER_ENTERED",
-                    body={"values": [updated_headers]}
-                ).execute()
-                deduped_headers.extend(new_cols)
-            except Exception as header_err:
-                print(f"Failed to append new headers to sheet: {header_err}")
+        columns, _ = _add_missing_columns(service, sheet_id, final_range, values, _merge_aliases(clean_data))
 
         # 3. Format row data to match header ordering
-        row_values = _row_values(deduped_headers, clean_data)
+        row_values = _row_values(columns, clean_data)
 
         # 4. Find the EXACT next row number in the sheet using Column A & B
         # This guarantees the row is written starting at column A (no column-shifting bugs)
@@ -1149,43 +1151,24 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
     lead = found["lead"]
     submitted = _clean_lead_payload(lead_data)
     fields = _changed_fields(lead, submitted)
-    clean_data = {k: v for k, v in submitted.items() if _is_changed(k, v, lead)}
     changes = {n: v for field, v in fields.items() for n in _names_for(field) if n in lead or n == field}
     full_data = {**lead, **changes}
 
     try:
         sheet_id = found["sheet_id"]
         final_range = found["tab"]
-        headers = [h.strip() for h in found["headings"]]
-        deduped_headers = list(found["columns"])
-
-        if clean_data.get("Follow up date"):
-            clean_data["Follow Up Date (Latest )"] = clean_data["Follow up date"]
-
-        # Auto-add any new non-empty columns (e.g. Tender Detail fields) to sheet headers (skip synthetic aliases)
-        ignore_aliases = {"Source", "Name", "Phone", "Email", "Last Update", "Revenue Estimations", "Retainer cost", "Lead ID", "Stage", "Status", "Company/Brand Name", "Company Name", "Company POC Name", "Company POC Email ID", "Company POC Phone Number", "Cog POC Name", "Date", "POC Name", "Lead Source", "Retainer Cost", "Lead Status", "Lead", "Contact No.", "Email Id", "Deadline", "deadline", "Due Date", "Due", "Follow up date", "Follow Up Date", "follow up date"}
-        new_cols = [k for k, v in clean_data.items() if k not in deduped_headers and k not in ignore_aliases and v != ""]
-        if new_cols:
-            try:
-                updated_headers = headers + new_cols
-                service.spreadsheets().values().update(
-                    spreadsheetId=sheet_id,
-                    range=f"'{final_range}'!A1",
-                    valueInputOption="USER_ENTERED",
-                    body={"values": [updated_headers]}
-                ).execute()
-                deduped_headers.extend(new_cols)
-            except Exception as header_err:
-                print(f"Failed to append new headers on update: {header_err}")
+        columns, columns_error = _add_missing_columns(service, sheet_id, final_range, found["values"], fields)
 
         # If two columns have the same name, the lead shows the last one.
-        column_numbers = {name: number for number, name in enumerate(deduped_headers)}
+        column_numbers = {name: number for number, name in enumerate(columns)}
         cells = {}
         for field, value in fields.items():
-            for name in _columns_for(field, deduped_headers):
+            for name in _columns_for(field, columns):
                 number = column_numbers[name]
                 if not _is_same(name, value, found["cells"][number] if number < len(found["cells"]) else ""):
                     cells[number] = value
+        if columns_error and not cells:
+            raise columns_error
         new_version = row_version
         if cells:
             saved = _write_cells(service, found, cells)

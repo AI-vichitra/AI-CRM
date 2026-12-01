@@ -1,4 +1,4 @@
-"""Clear and Postpone on Follow-Ups. Each test checks the whole sheet's own columns, so extra writes are caught."""
+"""Clear and Postpone on Follow-Ups. Each test checks the whole sheet, so extra writes are caught."""
 import pytest
 
 from tests.test_alias_groups import edit_window
@@ -51,8 +51,7 @@ def test_clear_and_postpone(use_sheet, load, save, follow_ups_column, active, se
 
     assert save(acme, **{follow_ups_column(): new_date}).status_code == 200
 
-    expected = {**tabs, tab: [headings[tab], ["Acme", "SEO", *[new_date] * len(names[tab])]]}
-    assert {n: [cells[:len(headings[n])] for cells in rows] for n, rows in sheets.tabs.items()} == expected
+    assert sheets.tabs == {**tabs, tab: [headings[tab], ["Acme", "SEO", *[new_date] * len(names[tab])]]}
     assert dates_shown(load()[0]) == ({new_date} if new_date else set())
 
 
@@ -101,6 +100,4 @@ def test_the_edit_window_shows_and_changes_the_follow_up_date(use_sheet, load, a
     response = api.put(f"/api/sheets/lead/{acme['_row_num']}", params={"sheet_range": acme["_sheet_tab"]}, json=body)
 
     assert response.status_code == 200
-    assert {n: [cells[:3] for cells in rows] for n, rows in sheets.tabs.items()} == {
-        **tabs, tab: [headings, ["Acme", "SEO", new_date]]
-    }
+    assert sheets.tabs == {**tabs, tab: [headings, ["Acme", "SEO", new_date]]}
