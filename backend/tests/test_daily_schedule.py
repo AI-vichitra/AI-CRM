@@ -12,11 +12,12 @@ import pytest
 from app.main import run_daily_jobs
 from app.services import config_service, db_service, email_service
 from app.services.alert_service import check_and_send_alerts
+from tests.clock import TODAY, fixed_clock
 
 LEADS = "Leads Report"
 PROPOSALS = "Proposals & Follow-ups"
 
-TODAY = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()
+pytestmark = pytest.mark.usefixtures("fixed_clock")
 
 
 def start_server():

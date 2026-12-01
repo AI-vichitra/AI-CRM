@@ -1,8 +1,12 @@
 """The emails sent to leadership every day."""
 import re
-from datetime import datetime, timedelta
+from datetime import timedelta
 
-TODAY = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()
+import pytest
+
+from tests.clock import TODAY, fixed_clock
+
+pytestmark = pytest.mark.usefixtures("fixed_clock")
 
 
 def days_ago(days, date_format="%d-%m-%Y"):

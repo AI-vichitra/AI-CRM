@@ -1,9 +1,13 @@
 """Reminder emails only go to the Cog owner. They use each lead's own columns, not the extra names values are shown under."""
 import json
 import os
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 import pytest
+
+from tests.clock import TODAY, fixed_clock
+
+pytestmark = pytest.mark.usefixtures("fixed_clock")
 
 SEPTEMBER = "Active Leads from Sept "
 
@@ -30,7 +34,7 @@ def emailed(api, outbox):
 def test_a_value_under_another_name_does_not_send_an_email(
     use_sheet, load, emailed, active_headings, september_headings, stage, recipients
 ):
-    tomorrow = (datetime.utcnow() + timedelta(days=1, hours=5, minutes=30)).strftime("%d-%m-%Y")
+    tomorrow = (TODAY + timedelta(days=1)).strftime("%d-%m-%Y")
     use_sheet({
         "Active Leads": [["Company", "Stage", *active_headings], ["Acme", stage, tomorrow, "acme@example.com"]],
         SEPTEMBER: [["Company", "Lead Status", *september_headings], ["Globex", stage, tomorrow, "globex@example.com"]],
@@ -43,7 +47,7 @@ def test_a_value_under_another_name_does_not_send_an_email(
 
 
 def test_an_address_under_a_later_heading_does_not_send_an_email(use_sheet, load, emailed):
-    tomorrow = (datetime.utcnow() + timedelta(days=1, hours=5, minutes=30)).strftime("%d-%m-%Y")
+    tomorrow = (TODAY + timedelta(days=1)).strftime("%d-%m-%Y")
     use_sheet({
         "Active Leads": [
             ["Company", "Stage", "Deadline", "Company POC Email ID", "Email Id"],
@@ -56,7 +60,7 @@ def test_an_address_under_a_later_heading_does_not_send_an_email(use_sheet, load
     assert emailed() == []
 
 
-TOMORROW = (datetime.utcnow() + timedelta(days=1, hours=5, minutes=30)).strftime("%d-%m-%Y")
+TOMORROW = (TODAY + timedelta(days=1)).strftime("%d-%m-%Y")
 STAGE = "Proposal to be Sent"
 EMAIL_NAMES = ["Email Id", "Email", "Company POC Email ID"]
 
