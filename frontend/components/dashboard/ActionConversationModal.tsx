@@ -102,7 +102,6 @@ const FORM_COPIES: Partial<Record<FormField, string[]>> = {
 const shownName = (lead: Record<string, any>, field: FormField) =>
   FORM_NAMES[field].find((name) => lead[name]) ?? FORM_NAMES[field][0];
 
-// Helper to format Date object into YYYY-MM-DD
 const formatDateStr = (d: Date): string => {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -110,7 +109,6 @@ const formatDateStr = (d: Date): string => {
   return `${y}-${m}-${day}`;
 };
 
-// Helper to parse and format any date string cleanly as YYYY-MM-DD for HTML date inputs
 const formatDateForInput = (val: any): string => {
   if (!val) return "";
   const str = String(val).trim();
@@ -180,7 +178,6 @@ const readForm = (lead: Record<string, any>): Record<FormField, string> => {
   };
 };
 
-// Helper to parse string dates into Date
 const parseDateSafe = (val: any): Date => {
   if (!val) return new Date();
   const str = String(val).trim();
@@ -210,7 +207,6 @@ const parseDateSafe = (val: any): Date => {
   return isNaN(parsed) ? new Date() : new Date(parsed);
 };
 
-// Helper to format date cleanly as DD-MM-YY
 const formatDisplayDate = (val: any): string => {
   if (!val) return "—";
   const str = String(val).trim();
@@ -230,7 +226,6 @@ export default function ActionConversationModal({
   onSaveLead,
   currentUser,
 }: ActionConversationModalProps) {
-  // Navigation & view modes
   const [activeTab, setActiveTab] = useState<"new" | "history" | "edit">("new");
   const [selectedType, setSelectedType] = useState<ConversationTypeId>("Call");
   const [message, setMessage] = useState("");
@@ -238,12 +233,10 @@ export default function ActionConversationModal({
   const [loading, setLoading] = useState(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
 
-  // Calendar state: month index (0-11) and full year
   const [currentYear, setCurrentYear] = useState<number>(() => new Date().getFullYear());
   const [currentMonth, setCurrentMonth] = useState<number>(() => new Date().getMonth());
   const [selectedDate, setSelectedDate] = useState<string>(() => formatDateStr(new Date()));
 
-  // Lead Edit Form States
   const [savingLead, setSavingLead] = useState(false);
   const [editCompany, setEditCompany] = useState("");
   const [editDate, setEditDate] = useState("");
@@ -297,7 +290,6 @@ export default function ActionConversationModal({
 
   const { touched } = useTouchedFields(getForm(), timesFilled);
 
-  // Resolve lead identifier
   const leadId = useMemo(() => {
     if (!lead) return "";
     return notesKey(lead);
@@ -308,10 +300,8 @@ export default function ActionConversationModal({
     return lead["Company"] || lead["Company Name"] || lead["Campaign"] || "Lead";
   }, [lead]);
 
-  // Initialize or reset state when modal opens
   useEffect(() => {
     if (isOpen && lead) {
-      // Determine initial calendar month and selected date based on lead date or today
       const leadDateRaw = lead["Date"] || lead["date"];
       const initialDateObj = leadDateRaw ? parseDateSafe(leadDateRaw) : new Date();
       setCurrentYear(initialDateObj.getFullYear());
@@ -321,7 +311,6 @@ export default function ActionConversationModal({
       setActiveTab("new");
       loadConversations();
 
-      // Populate lead edit fields
       const form = readForm(lead);
       setEditCompany(form.company);
       setEditDate(lead[shownName(lead, "date")] ? form.date : formatDateStr(new Date()));
@@ -332,16 +321,13 @@ export default function ActionConversationModal({
       setEditPhone(form.phone);
       setEditEmail(form.email);
 
-      // Requirements
       setEditRequirements(form.requirement ? form.requirement.split(", ") : []);
       setOtherReqInput("");
 
-      // Commercials
       setEditProjectType(form.projectType || (lead["Retainer Cost"] ? "Retainer" : "Project"));
       setEditRetainerCost(form.retainerCost);
       setEditRevenueEst(form.revenue);
 
-      // Advanced Pipeline
       setEditStage(form.stage || "Lead");
       setEditStatus(form.status || "Hot");
       setEditFollowUpDate(form.followUpDate);
@@ -370,7 +356,6 @@ export default function ActionConversationModal({
     }
   };
 
-  // Month navigation handlers
   const handlePrevMonth = () => {
     if (currentMonth === 0) {
       setCurrentMonth(11);
@@ -389,7 +374,6 @@ export default function ActionConversationModal({
     }
   };
 
-  // Build calendar matrix (leading, current, trailing days)
   const calendarDays = useMemo(() => {
     const firstDay = new Date(currentYear, currentMonth, 1);
     const startDayOfWeek = firstDay.getDay(); // 0 for Sunday
@@ -402,7 +386,6 @@ export default function ActionConversationModal({
       isCurrentMonth: boolean;
     }[] = [];
 
-    // Leading days from previous month
     for (let i = startDayOfWeek - 1; i >= 0; i--) {
       const d = totalDaysInPrevMonth - i;
       const prevDate = new Date(currentYear, currentMonth - 1, d);
@@ -413,7 +396,6 @@ export default function ActionConversationModal({
       });
     }
 
-    // Days in current month
     for (let d = 1; d <= totalDaysInCurrentMonth; d++) {
       const curDate = new Date(currentYear, currentMonth, d);
       days.push({
@@ -423,7 +405,6 @@ export default function ActionConversationModal({
       });
     }
 
-    // Trailing days from next month to complete rows of 7
     const totalCellsNeeded = Math.ceil(days.length / 7) * 7;
     const trailingCount = totalCellsNeeded - days.length;
     for (let d = 1; d <= trailingCount; d++) {
@@ -438,7 +419,6 @@ export default function ActionConversationModal({
     return days;
   }, [currentYear, currentMonth]);
 
-  // Set of dates that have recorded conversations
   const recordedDatesSet = useMemo(() => {
     const set = new Set<string>();
     conversations.forEach((c) => {
@@ -447,12 +427,10 @@ export default function ActionConversationModal({
     return set;
   }, [conversations]);
 
-  // Conversations on the currently selected date
   const selectedDateConversations = useMemo(() => {
     return conversations.filter((c) => c.date === selectedDate);
   }, [conversations, selectedDate]);
 
-  // Save new conversation
   const handleSaveConversation = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!message.trim()) {
@@ -490,7 +468,6 @@ export default function ActionConversationModal({
     }
   };
 
-  // Delete conversation
   const handleDeleteConversation = async (id: number) => {
     if (!window.confirm("Are you sure you want to delete this conversation entry?")) return;
     try {
@@ -502,7 +479,6 @@ export default function ActionConversationModal({
     }
   };
 
-  // Toggle requirement item
   const toggleRequirement = (req: string) => {
     setEditRequirements((prev) =>
       prev.includes(req) ? prev.filter((r) => r !== req) : [...prev, req]
@@ -518,7 +494,6 @@ export default function ActionConversationModal({
     setOtherReqInput("");
   };
 
-  // Save Lead Details
   const handleSaveLeadDetails = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!lead) return;

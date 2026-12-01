@@ -8,7 +8,6 @@ interface RevenueAnalysisWidgetProps {
 }
 
 export default function RevenueAnalysisWidget({ sheetData }: RevenueAnalysisWidgetProps) {
-  // Resolve estimated revenue column
   const revenueHeader = sheetData.headers.find(h => {
     const hl = h.toLowerCase();
     return hl.includes("estimated") || hl.includes("est") || hl.includes("revenue") || hl.includes("estimation");
@@ -20,7 +19,7 @@ export default function RevenueAnalysisWidget({ sheetData }: RevenueAnalysisWidg
   const statusHeader = sheetData.headers.find(h => h.toLowerCase() === "status") || "";
   const stageHeader = sheetData.headers.find(h => h.toLowerCase() === "stage") || "";
 
-  // Parse total won/lost/estimated revenues
+  // Parse total won/estimated revenues
   let wonRevenue = 0;
   let totalEstimatedRevenue = 0;
   let hotRevenue = 0;
@@ -66,7 +65,6 @@ export default function RevenueAnalysisWidget({ sheetData }: RevenueAnalysisWidg
       
       totalEstimatedRevenue += revVal;
 
-      // Safely resolve status value across Status and Lead columns
       let statusVal = "";
       if (row["Status"] && String(row["Status"]).trim()) {
         statusVal = String(row["Status"]).toLowerCase().trim();
@@ -96,7 +94,6 @@ export default function RevenueAnalysisWidget({ sheetData }: RevenueAnalysisWidg
         wonRevenue += revVal;
       }
 
-      // Classify hot, warm, cold, discovery
       const isHot = statusVal === "hot";
       const isWarm = statusVal === "warm";
       const isCold = statusVal === "cold" || statusVal === "dead lead" || statusVal === "dead";
@@ -114,7 +111,6 @@ export default function RevenueAnalysisWidget({ sheetData }: RevenueAnalysisWidg
     });
   }
 
-  // Count leads by status/temperature
   let hotCount = 0;
   let warmCount = 0;
   let coldCount = 0;

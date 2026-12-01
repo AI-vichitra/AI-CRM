@@ -77,7 +77,6 @@ const getRangeMonths = (rangeKey: string): { label: string; year: number; month:
   });
 };
 
-// Groups a set of Dashboard cards/widgets under a labeled, visually distinct section
 function DashboardSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="rounded-2xl border border-gray-200 dark:border-[rgba(255,255,255,0.06)] bg-gray-50/60 dark:bg-white/[0.02] p-5">
@@ -130,7 +129,6 @@ const getPresetRange = (filter: DateFilterValue): { start: Date; end: Date } | n
   return null;
 };
 
-// Helper function to check if a date string is today's date
 const isToday = (dateVal: any): boolean => {
   const d = parseDate(dateVal);
   if (!d) return false;
@@ -193,21 +191,17 @@ function DashboardContent() {
   const [includeArchived, setIncludeArchived] = useState(false);
   const [selectedKpiTab, setSelectedKpiTab] = useState<string>("Total Leads");
 
-  // Source-breakdown data for the Dashboard cards (Inbound / Outbound / PR / Govt)
   const [internalLeadsData, setInternalLeadsData] = useState<SheetData | null>(null);
   const [prLeadsData, setPrLeadsData] = useState<SheetData | null>(null);
   const [leadsTrendMonths, setLeadsTrendMonths] = useState<string>("6");
   const [leadsByChannelMonths, setLeadsByChannelMonths] = useState<string>("6");
 
-  // Current logged in user
   const [currentUser, setCurrentUser] = useState<{ name?: string; email?: string } | null>(null);
 
-  // Lead modal states
   const [isLeadModalOpen, setIsLeadModalOpen] = useState(false);
   const [selectedLead, setSelectedLead] = useState<Record<string, any> | null>(null);
   const [modalTitle, setModalTitle] = useState("Add New Lead");
 
-  // Action / Conversation modal states
   const [isActionModalOpen, setIsActionModalOpen] = useState(false);
   const [selectedActionLead, setSelectedActionLead] = useState<Record<string, any> | null>(null);
 
@@ -266,7 +260,6 @@ function DashboardContent() {
         toast.success("CRM dashboard synchronized");
       }
       
-      // Check if there are due leads and open the panel automatically
       if (data && data.rows) {
         const deadlineHeader = data.headers.find(h => {
           const hl = h.toLowerCase();
@@ -419,7 +412,6 @@ function DashboardContent() {
       } else {
         await api.addLead(leadDataInput, targetTabRange);
         toast.success("Lead added successfully");
-        // Reset filters so the newly added lead is immediately visible
         setDateFilter({ preset: "all", startDate: "", endDate: "" });
         setSelectedKpiTab("Total Leads");
         setSearchTerm("");
@@ -449,7 +441,6 @@ function DashboardContent() {
       const targetTabRange = row._sheet_tab || leadsTabFor(tab);
       const changes = changeShown(row, col, newStage, OTHER_NAME[col]);
 
-      // Optimistic update in local state for instantaneous feedback
       setSheetData((prev) => {
         if (!prev) return prev;
         const newRows = prev.rows.map((r) =>
@@ -480,7 +471,6 @@ function DashboardContent() {
       changes = changeShown(row, col, newValue, OTHER_NAME[col]);
       const targetTabRange = row._sheet_tab || leadsTabFor(tab);
 
-      // Optimistic update in local state
       setSheetData((prev) => {
         if (!prev) return prev;
         const newRows = prev.rows.map((r) =>
@@ -514,7 +504,6 @@ function DashboardContent() {
   // Dynamic default graph configuration based on sheet headers
   const dateCol = sheetData?.headers.find(h => h.toLowerCase().includes("date")) || sheetData?.headers[5] || "";
 
-  // Resolved date range from the active preset/custom date filter
   const activeDateRange = React.useMemo(() => getPresetRange(dateFilter), [dateFilter]);
 
   const isTendersTab = tab === "tenders";
@@ -602,7 +591,6 @@ function DashboardContent() {
     return list;
   }, [sheetData?.rows, internalLeadsData?.rows]);
 
-  // Filter rows by tab (lead type) and selected month
   const filteredRows = React.useMemo(() => {
     if (!sheetData) return [];
 
@@ -614,19 +602,15 @@ function DashboardContent() {
     }
 
     if (isTendersTab) {
-      // Tender Section: strictly rows where Source is 'Tender'
       rows = rows.filter(row => isRowTender(row));
     } else if (isPrLeadsTab) {
-      // PR Leads Section
       rows = (prLeadsData?.rows || []).filter(row => includeArchived || !row._is_hidden);
       if (rows.length === 0) {
         rows = allLeadsRows.filter(row => isRowPr(row));
       }
     } else if (isInternalLeadsTab) {
-      // Inbound Section: strictly rows where Source is classified as Inbound (e.g. Website, Referral, Direct, etc.)
       rows = rows.filter(row => isRowInbound(row));
     } else {
-      // Outbound (Active Leads) Section: strictly rows where Source is classified as Outbound (e.g. LinkedIn)
       rows = rows.filter(row => isRowOutbound(row));
     }
 
@@ -639,7 +623,6 @@ function DashboardContent() {
       });
     }
 
-    // Default sort by Date descending (latest leads first, then older ones)
     if (dateCol) {
       return [...finalRows].sort((a, b) => {
         const dateA = parseDate(a[dateCol]);
@@ -674,7 +657,6 @@ function DashboardContent() {
     };
   }, [sheetData, allLeadsRows, isRowTender]);
 
-  // Active Leads non-tender sheet data slice (used by Follow-Ups to exclude Tenders)
   const activeLeadsSheetData = React.useMemo<SheetData | null>(() => {
     if (!sheetData) return null;
     const nonTenders = allLeadsRows.filter(row => {
@@ -689,7 +671,6 @@ function DashboardContent() {
     };
   }, [sheetData, allLeadsRows, includeArchived, isRowTender]);
 
-  // Source breakdown for the Dashboard cards: Inbound, Outbound, PR, Govt
   const sourceBreakdown = React.useMemo(() => {
     const outboundDateCol = sheetData?.headers.find(h => h.toLowerCase().includes("date")) || "";
     const prDateCol = prLeadsData?.headers.find(h => h.toLowerCase().includes("date")) || "";
@@ -783,7 +764,6 @@ function DashboardContent() {
     };
   }, [sheetData, internalLeadsData, prLeadsData, includeArchived, activeDateRange, dateCol]);
 
-  // Helper to categorize lead rows
   const getLeadCategory = (row: Record<string, any>): "won" | "lost" | "active" => {
     // "Lead Status" holds a stage and "Lead" holds a status, despite their names. Cold means Lost only as
     // a stage. As a status, it's just how interested the lead is.
@@ -915,7 +895,6 @@ function DashboardContent() {
     return totalCards(dashboardRevenueSheetData.rows);
   }, [dashboardRevenueSheetData]);
 
-  // Table rows filtered by the selected KPI tab
   const tableRows = React.useMemo(() => {
     if (selectedKpiTab === "Active Leads") {
       return filteredRows.filter(r => getLeadCategory(r) === "active");

@@ -22,26 +22,24 @@ interface TenderVisualsWidgetProps {
   nameCol: string;
 }
 
-// Stage color palette for visual consistency across charts
 const STAGE_COLORS: Record<string, string> = {
-  "Tender Identified": "#94A3B8", // slate-400
-  "Under Review": "#3B82F6", // blue-500
-  "Qualification Check": "#0EA5E9", // sky-500
-  "Bid Decision Pending": "#F59E0B", // amber-500
-  "Approved for Bidding": "#14B8A6", // teal-500
-  "Proposal Preparation": "#EAB308", // yellow-500
-  "Submitted": "#8B5CF6", // purple-500
-  "Technical Evaluation": "#6366F1", // indigo-500
-  "Financial Evaluation": "#06B6D4", // cyan-500
-  "Won": "#10B981", // emerald-500
-  "Lost": "#EF4444", // rose-500
+  "Tender Identified": "#94A3B8",
+  "Under Review": "#3B82F6",
+  "Qualification Check": "#0EA5E9",
+  "Bid Decision Pending": "#F59E0B",
+  "Approved for Bidding": "#14B8A6",
+  "Proposal Preparation": "#EAB308",
+  "Submitted": "#8B5CF6",
+  "Technical Evaluation": "#6366F1",
+  "Financial Evaluation": "#06B6D4",
+  "Won": "#10B981",
+  "Lost": "#EF4444",
 };
 
 const getStageColor = (stage: string): string => {
   return STAGE_COLORS[stage] || "#A855F7";
 };
 
-// Format currency to Indian Rupee notation (₹ Lakhs / Crores / Standard)
 const formatINR = (val: number): string => {
   if (val >= 10000000) {
     return `₹${(val / 10000000).toFixed(2)} Cr`;
@@ -52,7 +50,6 @@ const formatINR = (val: number): string => {
   return `₹${val.toLocaleString("en-IN")}`;
 };
 
-// Format Y-Axis values cleanly
 const formatYAxisTick = (val: number): string => {
   if (val >= 10000000) return `₹${(val / 10000000).toFixed(1)} Cr`;
   if (val >= 100000) return `₹${(val / 100000).toFixed(0)} L`;
@@ -60,7 +57,6 @@ const formatYAxisTick = (val: number): string => {
   return `₹${val.toLocaleString("en-IN")}`;
 };
 
-// Custom Tooltip for Organization Bids Bar Chart
 const CustomBarTooltip = ({ active, payload }: any) => {
   if (active && payload && payload.length) {
     const data = payload[0].payload;
@@ -99,7 +95,6 @@ const CustomBarTooltip = ({ active, payload }: any) => {
   return null;
 };
 
-// Custom Tooltip for Stage Donut Chart
 const CustomPieTooltip = ({ active, payload }: any) => {
   if (active && payload && payload.length) {
     const data = payload[0].payload;
@@ -134,7 +129,6 @@ export default function TenderVisualsWidget({
 
   // Compute 100% Real Bar Chart Data for Tenders by Organization
   const barData = useMemo(() => {
-    // Collect all tenders with non-zero or explicit bid values
     const valued = tenders
       .filter((t) => (t._valNum || 0) > 0)
       .map((t) => {
@@ -163,7 +157,6 @@ export default function TenderVisualsWidget({
     return tenders.filter((t) => (t._valNum || 0) === 0);
   }, [tenders]);
 
-  // Compute Pipeline Value Totals
   const { totalPipelineVal, activePipelineVal, highestBid, avgBidVal } = useMemo(() => {
     let total = 0;
     let active = 0;
@@ -193,7 +186,6 @@ export default function TenderVisualsWidget({
     };
   }, [tenders, orgCol]);
 
-  // Compute 100% Real Donut Chart Data for Stage Distribution
   const pieData = useMemo(() => {
     const counts: Record<string, number> = {};
     const total = tenders.length;

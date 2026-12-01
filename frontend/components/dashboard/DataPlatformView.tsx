@@ -12,7 +12,6 @@ interface DataPlatformViewProps {
   onRefresh: () => Promise<void>;
 }
 
-// Helper to parse dates like DD/MM/YYYY or DD-MM-YYYY
 const parseDate = (dateVal: any): Date | null => {
   if (!dateVal) return null;
   const dateStr = String(dateVal).trim();
@@ -32,15 +31,12 @@ const parseDate = (dateVal: any): Date | null => {
     const p2 = parseInt(parts[2], 10);
 
     if (!isNaN(p0) && !isNaN(p1) && !isNaN(p2)) {
-      // YYYY-MM-DD
       if (parts[0].length === 4) {
         return new Date(p0, p1 - 1, p2);
       }
-      // DD-MM-YYYY or DD/MM/YYYY
       if (parts[2].length === 4) {
         return new Date(p2, p1 - 1, p0);
       }
-      // DD-MM-YY or DD/MM/YY
       if (parts[2].length === 2) {
         const yr = p2 < 50 ? 2000 + p2 : 1900 + p2;
         return new Date(yr, p1 - 1, p0);
@@ -51,7 +47,6 @@ const parseDate = (dateVal: any): Date | null => {
   return isNaN(parsed) ? null : new Date(parsed);
 };
 
-// Helper to format date cleanly as DD-MM-YY
 const formatDisplayDate = (dateVal: any): string => {
   if (!dateVal) return "—";
   const dateStr = String(dateVal).trim();
@@ -77,7 +72,6 @@ export default function DataPlatformView({ sheetData, onRefresh }: DataPlatformV
   const [selectedLead, setSelectedLead] = useState<Record<string, any> | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
 
-  // Column detection
   const dateCol = sheetData.headers.find(h => h.toLowerCase().includes("date")) || "";
   const companyCol = sheetData.headers.find(h => h.toLowerCase() === "company" || h.toLowerCase().includes("company")) || "";
   const statusCol = sheetData.headers.find(h => h.toLowerCase() === "status" || h.toLowerCase().includes("status")) || "";
@@ -131,7 +125,6 @@ export default function DataPlatformView({ sheetData, onRefresh }: DataPlatformV
     return categories;
   }, [sheetData, deadlineCol, today]);
 
-  // Filter current active list by search term
   const displayedLeads = useMemo(() => {
     const list = categorizedLeads[activeFilter];
     if (!searchTerm.trim()) return list;
@@ -143,7 +136,6 @@ export default function DataPlatformView({ sheetData, onRefresh }: DataPlatformV
     });
   }, [categorizedLeads, activeFilter, searchTerm]);
 
-  // Calculate metrics for active category
   const metrics = useMemo(() => {
     const list = categorizedLeads[activeFilter];
     let totalRevenue = 0;

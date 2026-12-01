@@ -72,18 +72,15 @@ export const parseFollowUpDate = (dateVal: any): Date | null => {
     const p2 = parseInt(parts[2], 10);
 
     if (!isNaN(p0) && !isNaN(p1) && !isNaN(p2)) {
-      // YYYY-MM-DD
       if (parts[0].length === 4) {
         return new Date(p0, p1 - 1, p2);
       }
-      // DD-MM-YYYY or DD/MM/YYYY
       if (parts[2].length === 4) {
         if (p0 <= 12 && p1 > 12) {
           return new Date(p2, p0 - 1, p1);
         }
         return new Date(p2, p1 - 1, p0);
       }
-      // YY format (DD-MM-YY or DD/MM/YY)
       if (parts[2].length === 2) {
         const fullYear = p2 < 50 ? 2000 + p2 : 1900 + p2;
         if (p0 <= 12 && p1 > 12) {
@@ -98,7 +95,6 @@ export const parseFollowUpDate = (dateVal: any): Date | null => {
   return isNaN(parsed) ? null : new Date(parsed);
 };
 
-// Helper to format a date cleanly as DD-MM-YY for UI display
 export const formatDisplayDate = (dateVal: any): string => {
   if (!dateVal) return "—";
   if (dateVal instanceof Date) {
@@ -116,7 +112,6 @@ export const formatDisplayDate = (dateVal: any): string => {
   return `${dd}-${mm}-${yy}`;
 };
 
-// Format a date cleanly as DD/MM/YYYY for storage
 export const formatDateString = (d: Date): string => {
   const yyyy = d.getFullYear();
   const mm = String(d.getMonth() + 1).padStart(2, "0");
@@ -133,7 +128,6 @@ export default function FollowUpDashboardView({
   onRefresh,
   refreshing = false,
 }: FollowUpDashboardViewProps) {
-  // Calendar current view month
   const [currentDate, setCurrentDate] = useState(() => new Date());
   const [selectedCalendarDate, setSelectedCalendarDate] = useState<string>(() => {
     const now = new Date();
@@ -220,7 +214,6 @@ export default function FollowUpDashboardView({
     return withChanges(lead, Object.fromEntries(names.map((name) => [name, ""])));
   };
 
-  // Process and classify all leads with follow-up dates
   const processedLeads = useMemo<ProcessedLead[]>(() => {
     if (!sheetData?.rows) return [];
 
@@ -245,7 +238,6 @@ export default function FollowUpDashboardView({
         x => stageVal.includes(x) || statusVal.includes(x)
       );
 
-      // Exclude closed/won/lost/dropped deals from the active follow-up dashboard & calendar
       if (isClosed) return;
 
       let isToday = false;
@@ -263,7 +255,7 @@ export default function FollowUpDashboardView({
       // Check if it has a meeting or call scheduled
       const introCallVal = String(row[introCallCol] || "").trim().toLowerCase();
       const isMeeting = introCallVal.includes("meeting") || introCallVal.includes("scheduled") || introCallVal.includes("demo");
-      const isCall = !isMeeting; // Default interaction type
+      const isCall = !isMeeting;
 
       leads.push({
         ...row,
@@ -278,7 +270,6 @@ export default function FollowUpDashboardView({
       });
     });
 
-    // Default sort by scheduled date descending (most recent date first)
     leads.sort((a, b) => {
       const timeA = a._parsedDate.getTime();
       const timeB = b._parsedDate.getTime();
@@ -289,7 +280,6 @@ export default function FollowUpDashboardView({
     return leads;
   }, [sheetData, followUpCol, stageCol, statusCol, introCallCol, today]);
 
-  // Unique POC list
   const uniquePOCs = useMemo(() => {
     const s = new Set<string>();
     processedLeads.forEach(l => {
@@ -299,7 +289,6 @@ export default function FollowUpDashboardView({
     return Array.from(s).sort();
   }, [processedLeads, pocCol]);
 
-  // Filtered leads based on search across ALL columns, POC, and active filter tab
   const filteredLeads = useMemo(() => {
     const list = processedLeads.filter(lead => {
       const q = searchTerm.toLowerCase().trim();
@@ -317,14 +306,12 @@ export default function FollowUpDashboardView({
       return matchesSearch && matchesPOC && matchesTab;
     });
 
-    // Default sort by scheduled date descending (most recent date first)
     list.sort((a, b) => {
       const timeA = a._parsedDate ? a._parsedDate.getTime() : 0;
       const timeB = b._parsedDate ? b._parsedDate.getTime() : 0;
       if (timeA !== timeB) {
-        return timeB - timeA; // Recent date first
+        return timeB - timeA;
       }
-      // Secondary fallback: newest row first
       const rowA = Number(a._row_num) || 0;
       const rowB = Number(b._row_num) || 0;
       return rowB - rowA;
@@ -333,7 +320,6 @@ export default function FollowUpDashboardView({
     return list;
   }, [processedLeads, searchTerm, selectedPOC, activeTab, pocCol]);
 
-  // Top Metrics
   const stats = useMemo(() => {
     let callsToday = 0;
     let meetingsToday = 0;
@@ -362,7 +348,6 @@ export default function FollowUpDashboardView({
     };
   }, [processedLeads, selectedPOC, pocCol]);
 
-  // Calendar Day Events Mapping
   const calendarEventsMap = useMemo(() => {
     const map: Record<string, { calls: number; meetings: number; overdue: number; leads: typeof processedLeads }> = {};
     processedLeads.forEach(l => {
@@ -383,7 +368,6 @@ export default function FollowUpDashboardView({
     return map;
   }, [processedLeads, selectedPOC, pocCol]);
 
-  // Calendar Days Matrix Generation
   const calendarDays = useMemo(() => {
     const year = currentDate.getFullYear();
     const month = currentDate.getMonth();
@@ -396,7 +380,6 @@ export default function FollowUpDashboardView({
 
     const days = [];
 
-    // Previous month padding days
     const prevMonthLastDay = new Date(year, month, 0).getDate();
     for (let i = startingDayIndex - 1; i >= 0; i--) {
       const d = prevMonthLastDay - i;
@@ -411,7 +394,6 @@ export default function FollowUpDashboardView({
       });
     }
 
-    // Current month days
     const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
     for (let d = 1; d <= totalDays; d++) {
       const dateKey = `${year}-${String(month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
@@ -424,7 +406,6 @@ export default function FollowUpDashboardView({
       });
     }
 
-    // Next month padding to fill 35 or 42 grid cells
     const remaining = 35 - days.length > 0 ? 35 - days.length : (42 - days.length > 0 ? 42 - days.length : 0);
     for (let i = 1; i <= remaining; i++) {
       const nextDate = new Date(year, month + 1, i);
@@ -441,13 +422,11 @@ export default function FollowUpDashboardView({
     return days;
   }, [currentDate, calendarEventsMap, today]);
 
-  // Leads for the selected day in calendar
   const selectedDayLeads = useMemo(() => {
     if (!selectedCalendarDate) return [];
     return calendarEventsMap[selectedCalendarDate]?.leads || [];
   }, [selectedCalendarDate, calendarEventsMap]);
 
-  // Quick Reschedule action
   const handleQuickReschedule = async (lead: Record<string, any>, daysToAdd: number) => {
     if (!onSaveLead) return;
     const rowNum = lead["_row_num"];

@@ -25,7 +25,6 @@ export default function ColumnManager({
   const filteredSavedOrder = columnOrder.filter(h => allHeaders.includes(h));
   const currentOrder = [...filteredSavedOrder];
   
-  // Make sure any missing headers are added to the end of the order
   allHeaders.forEach(h => {
     if (!currentOrder.includes(h)) {
       currentOrder.push(h);
@@ -50,7 +49,6 @@ export default function ColumnManager({
 
   const toggleVisibility = (col: string) => {
     if (visible.includes(col)) {
-      // Don't allow hiding ALL columns
       if (visible.length <= 1) {
         toast.warning("At least one column must remain visible");
         return;

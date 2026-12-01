@@ -17,9 +17,9 @@ const COLORS = ["#86F3D4", "#38BDF8", "#4E60A6", "#548CA8", "#F59E0B", "#EF4444"
 
 const getSegmentColor = (name: string, index: number): string => {
   const norm = name.toLowerCase().trim();
-  if (norm === "cold") return "#3B82F6"; // blue-500
-  if (norm === "warm") return "#F59E0B"; // amber-500
-  if (norm === "hot") return "#EF4444"; // red-500
+  if (norm === "cold") return "#3B82F6";
+  if (norm === "warm") return "#F59E0B";
+  if (norm === "hot") return "#EF4444";
   return COLORS[index % COLORS.length];
 };
 
@@ -132,12 +132,10 @@ export default function GraphWidget({ graph, rows, onDelete, height = 220, isMoc
     setMounted(true);
   }, []);
 
-  // Aggregate and format data to prevent legend overflow
   const getGraphData = () => {
     const counts: Record<string, number> = {};
     const sums: Record<string, number> = {};
 
-    // 1. Check if the X column is date-like
     let isDateCol = false;
     let sampleDatesCount = 0;
     rows.slice(0, 50).forEach((row) => {
@@ -157,7 +155,6 @@ export default function GraphWidget({ graph, rows, onDelete, height = 220, isMoc
       const yValStr = row[graph.y_col] || "1";
       const yVal = parseFloat(yValStr.replace(/[^0-9.-]/g, ""));
 
-      // Date Grouping by Month
       if (isDateCol && xVal !== "(empty)") {
         let monthIdx = -1;
         const slashMatch = xVal.match(/\d+[\/\-](\d+)[\/\-]\d+/); // Matches middle number in 16/09/2025
@@ -174,7 +171,6 @@ export default function GraphWidget({ graph, rows, onDelete, height = 220, isMoc
         }
       }
 
-      // Aggregate Stage or Status values into counts or sums
       counts[xVal] = (counts[xVal] || 0) + 1;
       if (!isNaN(yVal)) {
         sums[xVal] = (sums[xVal] || 0) + yVal;
@@ -189,7 +185,6 @@ export default function GraphWidget({ graph, rows, onDelete, height = 220, isMoc
       count: counts[key],
     }));
 
-    // Chronological sort for months
     if (isDateCol) {
       rawData.sort((a, b) => MONTHS.indexOf(a.name) - MONTHS.indexOf(b.name));
     } else {

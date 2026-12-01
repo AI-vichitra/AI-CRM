@@ -34,7 +34,6 @@ function LoginContent() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    // 1. Parse query parameter errors
     const errorParam = searchParams.get("error");
     const authParam = searchParams.get("auth");
 
@@ -44,7 +43,6 @@ function LoginContent() {
       setErrorMsg("Google Sign-In failed. Please try again.");
     }
 
-    // 2. Check if already authenticated
     async function checkExistingAuth() {
       try {
         const status = await api.getAuthStatus();

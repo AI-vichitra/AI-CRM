@@ -23,7 +23,6 @@ export default function GraphBuilder({
   const [type, setType] = useState<"bar" | "line" | "pie" | "area">("bar");
   const [xCol, setXCol] = useState(headers[0] || "");
   
-  // Find likely numeric columns for default Y column
   const numericHeaders = headers.filter(h => {
     return rows.some(r => {
       const val = r[h] || "";

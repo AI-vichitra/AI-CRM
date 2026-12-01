@@ -37,7 +37,6 @@ interface LeadFormModalProps {
   defaultCogPoc?: string;
 }
 
-// Helper to parse dates like DD/MM/YYYY or DD-MM-YYYY
 const parseDate = (dateVal: any): Date | null => {
   if (!dateVal) return null;
   const dateStr = String(dateVal).trim();
@@ -57,15 +56,12 @@ const parseDate = (dateVal: any): Date | null => {
     const p2 = parseInt(parts[2], 10);
 
     if (!isNaN(p0) && !isNaN(p1) && !isNaN(p2)) {
-      // YYYY-MM-DD
       if (parts[0].length === 4) {
         return new Date(p0, p1 - 1, p2);
       }
-      // DD-MM-YYYY or DD/MM/YYYY
       if (parts[2].length === 4) {
         return new Date(p2, p1 - 1, p0);
       }
-      // DD-MM-YY or DD/MM/YY
       if (parts[2].length === 2) {
         const yr = p2 < 50 ? 2000 + p2 : 1900 + p2;
         return new Date(yr, p1 - 1, p0);
@@ -76,7 +72,6 @@ const parseDate = (dateVal: any): Date | null => {
   return isNaN(parsed) ? null : new Date(parsed);
 };
 
-// Helper to format date cleanly as YYYY-MM-DD for date inputs
 const formatDateForInput = (dateVal: any): string => {
   if (!dateVal) return "";
   const parsed = parseDate(dateVal);
@@ -108,10 +103,8 @@ export default function LeadFormModal({
 }: LeadFormModalProps) {
   const [loading, setLoading] = useState(false);
 
-  // Toggle state: Retainer vs Project
   const [leadType, setLeadType] = useState<"Retainer" | "Project">("Retainer");
 
-  // Form states
   const [date, setDate] = useState("");
   const [company, setCompany] = useState("");
   const [pocName, setPocName] = useState("");
@@ -160,12 +153,10 @@ export default function LeadFormModal({
     if (initialData?._row_num && shownValue(type)) setCostValue(shownValue(type));
   };
 
-  // Generic fallback state for internal leads tab
   const [genericFormData, setGenericFormData] = useState<Record<string, string>>({});
 
   const isActiveLeadsMode = currentTab !== "internal_leads";
 
-  // Click-outside listener for requirements dropdown
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (reqDropdownRef.current && !reqDropdownRef.current.contains(e.target as Node)) {
@@ -176,7 +167,6 @@ export default function LeadFormModal({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // Generic form headers for internal leads fallback
   let genericHeaders = headers.filter(
     (h) => h !== "_row_num" && h.toLowerCase() !== "no."
   );
@@ -190,7 +180,6 @@ export default function LeadFormModal({
 
     // A new lead can start with values like Source, so only a lead with a row is an edit.
     if (initialData?._row_num) {
-      // Determine if lead is Retainer or Project
       const isRetainer =
         Boolean(initialData["Retainer Cost"] && String(initialData["Retainer Cost"]).trim()) ||
         Boolean(initialData["Retainer cost"] && String(initialData["Retainer cost"]).trim()) ||
@@ -207,10 +196,8 @@ export default function LeadFormModal({
       setCogPoc(shownValue("cogPoc"));
       setSource(shownValue("source"));
 
-      // Requirement handling (multi-select)
       const rawReq = shownValue("requirement");
       if (rawReq) {
-        // Split by comma or plus sign
         const tokens = rawReq
           .split(/[,+]/)
           .map((t) => t.trim())
@@ -248,10 +235,8 @@ export default function LeadFormModal({
       }
       setIsReqDropdownOpen(false);
 
-      // Cost handling depending on Retainer vs Project
       setCostValue(shownValue(category));
 
-      // Generic fallback
       const parsedGeneric: Record<string, string> = {};
       genericHeaders.forEach((h) => {
         const hl = h.toLowerCase();
@@ -264,7 +249,6 @@ export default function LeadFormModal({
       });
       setGenericFormData(parsedGeneric);
     } else {
-      // New lead defaults
       setLeadType("Retainer");
       setDate(getTodayInputDate());
       setCompany("");
@@ -353,7 +337,7 @@ export default function LeadFormModal({
         ...(initialData || {}),
       };
 
-      // 1. Date. The date box on Follow-Ups is the follow-up date, so the lead itself is dated today.
+      // The date box on Follow-Ups is the follow-up date, so the lead itself is dated today.
       if (currentTab === "followups") {
         payload["Follow up date"] = date;
         payload["Date"] = getTodayInputDate();
@@ -361,7 +345,6 @@ export default function LeadFormModal({
         payload["Date"] = date;
       }
 
-      // 2. Company / Brand Name -> map to Company and Company/Brand Name
       payload["Company"] = company;
       headers.forEach((h) => {
         const hl = h.toLowerCase().trim();
@@ -370,7 +353,6 @@ export default function LeadFormModal({
         }
       });
 
-      // 3. Company POC Name -> map to Name & POC Name
       payload["Name"] = pocName;
       headers.forEach((h) => {
         const hl = h.toLowerCase().trim();
@@ -379,7 +361,6 @@ export default function LeadFormModal({
         }
       });
 
-      // 4. Company POC Email ID -> map to Email & Email Id (Optional)
       payload["Email"] = pocEmail;
       headers.forEach((h) => {
         const hl = h.toLowerCase().trim();
@@ -388,7 +369,6 @@ export default function LeadFormModal({
         }
       });
 
-      // 5. Company POC Phone Number -> map to Phone & Contact No. (Optional)
       payload["Phone"] = pocPhone;
       headers.forEach((h) => {
         const hl = h.toLowerCase().trim();
@@ -397,7 +377,6 @@ export default function LeadFormModal({
         }
       });
 
-      // 6. Cog POC Name -> map to Cog POC & Cog POC Name
       payload["Cog POC"] = cogPoc;
       headers.forEach((h) => {
         const hl = h.toLowerCase().trim();
@@ -406,7 +385,6 @@ export default function LeadFormModal({
         }
       });
 
-      // 7. Source
       payload["Source"] = source;
       headers.forEach((h) => {
         const hl = h.toLowerCase().trim();
@@ -415,7 +393,6 @@ export default function LeadFormModal({
         }
       });
 
-      // 8. Requirement
       const finalParts = [...selectedRequirements];
       if (hasOtherReq && customRequirement.trim()) {
         finalParts.push(customRequirement.trim());
@@ -427,7 +404,6 @@ export default function LeadFormModal({
       }
       payload["Requirement"] = finalParts.join(", ");
 
-      // 9. Cost field based on Toggle: Retainer vs Project
       if (leadType === "Retainer") {
         payload["Retainer cost"] = costValue;
         payload["Retainer Cost"] = costValue;

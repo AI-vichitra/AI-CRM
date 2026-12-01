@@ -62,7 +62,6 @@ interface TenderDashboardViewProps {
   refreshing?: boolean;
 }
 
-// Helper to normalize and parse date strings
 const parseDate = (val: any): Date | null => {
   if (!val) return null;
   const str = String(val).trim();
@@ -90,7 +89,6 @@ const parseDate = (val: any): Date | null => {
   return isNaN(parsed) ? null : new Date(parsed);
 };
 
-// Helper to format any date value as DD-MM-YY
 const formatDisplayDate = (val: any): string => {
   if (!val) return "—";
   const str = String(val).trim();
@@ -103,7 +101,6 @@ const formatDisplayDate = (val: any): string => {
   return `${dd}-${mm}-${yy}`;
 };
 
-// Format Date for HTML date inputs (YYYY-MM-DD)
 const formatDateForInput = (val: any): string => {
   const d = parseDate(val);
   if (!d) return "";
@@ -113,7 +110,6 @@ const formatDateForInput = (val: any): string => {
   return `${yyyy}-${mm}-${dd}`;
 };
 
-// Format currency to Indian Rupee notation (₹ Lakhs / Crores / Standard)
 const formatCurrency = (val: any): string => {
   if (!val && val !== 0) return "—";
   const clean = String(val).replace(/[^0-9.]/g, "");
@@ -128,7 +124,6 @@ const formatCurrency = (val: any): string => {
   return `₹${num.toLocaleString("en-IN")}`;
 };
 
-// Map existing or loose stages to canonical Tender Stages
 const normalizeTenderStage = (rawStage: string): TenderStage => {
   const s = (rawStage || "").trim().toLowerCase();
   if (s.includes("won")) return "Won";
@@ -153,14 +148,12 @@ export default function TenderDashboardView({
   onDeleteLead,
   refreshing = false,
 }: TenderDashboardViewProps) {
-  // Navigation & Filtering States
   const [activeFilterTab, setActiveFilterTab] = useState<"all" | "active" | "submitted" | "urgent" | "won" | "lost">("all");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedStageFilter, setSelectedStageFilter] = useState<string>("All");
   const [selectedTypeFilter, setSelectedTypeFilter] = useState<string>("All");
   const [includeArchivedTenders, setIncludeArchivedTenders] = useState(false);
   
-  // Modals
   const [detailTender, setDetailTender] = useState<Record<string, any> | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingTender, setEditingTender] = useState<Record<string, any> | null>(null);
@@ -221,7 +214,6 @@ export default function TenderDashboardView({
   const typeCol = headers.find(h => ["tender type", "type", "lead type"].some(x => h.toLowerCase().includes(x))) || "Tender Type";
   const notesCol = headers.find(h => ["notes / remarks", "notes", "remarks", "last update", "follow-up"].some(x => h.toLowerCase().includes(x))) || "Notes / Remarks";
 
-  // Today reference
   const today = useMemo(() => {
     const d = new Date();
     d.setHours(0, 0, 0, 0);
@@ -273,7 +265,6 @@ export default function TenderDashboardView({
         }
       }
 
-      // Clean raw value
       const rawVal = row[valueCol] || "";
       const valNum = parseFloat(String(rawVal).replace(/[^0-9.]/g, "")) || 0;
 
@@ -289,7 +280,6 @@ export default function TenderDashboardView({
     });
   }, [tenderRows, stageCol, submissionDateCol, valueCol, today]);
 
-  // Filtered tenders based on search, tab, stage dropdown, and tender type
   const filteredTenders = useMemo(() => {
     return processedTenders.filter(t => {
       const q = searchTerm.toLowerCase().trim();
@@ -320,7 +310,6 @@ export default function TenderDashboardView({
     });
   }, [processedTenders, searchTerm, selectedStageFilter, selectedTypeFilter, activeFilterTab, stageCol, typeCol]);
 
-  // Top Metrics Calculation
   const stats = useMemo(() => {
     let identified = 0;
     let active = 0;
@@ -362,7 +351,6 @@ export default function TenderDashboardView({
 
 
 
-  // Handle stage change (1-click transition)
   const handleUpdateStage = async (tender: Record<string, any>, newStage: TenderStage) => {
     if (!onSaveLead) return;
     const rowNum = tender["_row_num"];
@@ -386,7 +374,6 @@ export default function TenderDashboardView({
     }
   };
 
-  // Handle status change (1-click transition)
   const handleUpdateStatus = async (tender: Record<string, any>, newStatus: string) => {
     if (!onSaveLead) return;
     const rowNum = tender["_row_num"];
@@ -410,7 +397,6 @@ export default function TenderDashboardView({
     }
   };
 
-  // Handle Save from Tender Detail / Edit Modal
   const handleSaveTenderDetails = async (formData: Record<string, any>) => {
     if (!onSaveLead) return;
     try {
@@ -432,7 +418,6 @@ export default function TenderDashboardView({
     }
   };
 
-  // Handle Delete Tender
   const handleDeleteTenderClick = async (tender: Record<string, any>) => {
     if (!onDeleteLead) return;
     const name = tender[nameCol] || tender[orgCol] || "this tender";
@@ -1196,7 +1181,6 @@ function OwnValueOption({ value, choices }: { value: string | undefined; choices
 
 const STATUS_CHOICES = ["Active", "Hot", "Warm", "Cold", "Pending", "Won", "Lost"];
 
-// Standalone Modal Form for Tender Creation and Editing
 function TenderFormModal({
   isOpen,
   initialData,
