@@ -1,6 +1,7 @@
 import re
 import os
 import datetime
+from typing import Optional
 from googleapiclient.discovery import build
 from google.oauth2.service_account import Credentials as ServiceAccountCredentials
 from google.oauth2.credentials import Credentials as OAuthCredentials
@@ -216,6 +217,177 @@ def _derive_sept_stage(remarks: str, requirement: str, status: str, fallback: st
         return fallback
     return status.strip() or "Discovery"
 
+def _lead_from_row(columns: list, cells: list, tab: str) -> Optional[dict]:
+    """The lead shown for a row of any tab but September's, or None if the row isn't a lead."""
+    row_dict = {}
+    row_has_data = False
+
+    for col_idx, col_header in enumerate(columns):
+        val = str(cells[col_idx]).strip() if col_idx < len(cells) else ""
+        hl = col_header.lower().strip()
+        if "date" in hl or "deadline" in hl or "due" in hl or "follow up" in hl or "follow-up" in hl:
+            val = _convert_excel_serial_date(val)
+        row_dict[col_header] = val
+        if val != "":
+            row_has_data = True
+
+    if not row_has_data:
+        return None
+    non_empty_cols = [k for k, v in row_dict.items() if v != ""]
+    # Exclude single-cell section header divider rows (e.g. 'OCTOBER LEADS (GOOGLE ADS)')
+    if len(non_empty_cols) <= 1:
+        return None
+    # Require at least 2 non-empty columns to be a real data row
+    if len(non_empty_cols) < 2:
+        return None
+
+    # Normalize Status <-> Lead and Stage <-> Lead Status across all tabs
+    norm_st = (row_dict.get("Status") or row_dict.get("Lead") or "").strip()
+    norm_stg = (row_dict.get("Stage") or row_dict.get("Lead Status") or "").strip()
+    if norm_st:
+        row_dict["Status"] = norm_st
+        if not row_dict.get("Lead"):
+            row_dict["Lead"] = norm_st
+    if norm_stg:
+        row_dict["Stage"] = norm_stg
+        if not row_dict.get("Lead Status"):
+            row_dict["Lead Status"] = norm_stg
+
+    # Cross-populate core aliases so details and tables always find values
+    deadline_val = row_dict.get("Deadline") or row_dict.get("deadline") or row_dict.get("Due Date") or row_dict.get("Due") or ""
+    row_dict["Deadline"] = deadline_val
+    row_dict["deadline"] = deadline_val
+
+    follow_val = row_dict.get("Follow up date") or row_dict.get("Follow Up Date") or row_dict.get("follow up date") or ""
+    row_dict["Follow up date"] = follow_val
+
+    ret_cost = row_dict.get("Retainer cost") or row_dict.get("Retainer Cost") or ""
+    row_dict["Retainer cost"] = ret_cost
+    row_dict["Retainer Cost"] = ret_cost
+
+    rev_est = row_dict.get("Revenue Estimations") or row_dict.get("Revenue Estimation (In INR) (Oct 26 - Mar 27)") or row_dict.get("Revenue Estimation") or ""
+    row_dict["Revenue Estimations"] = rev_est
+    row_dict["Revenue Estimation (In INR) (Oct 26 - Mar 27)"] = rev_est
+
+    poc_name = row_dict.get("Name") or row_dict.get("POC Name") or ""
+    row_dict["Name"] = poc_name
+    row_dict["POC Name"] = poc_name
+
+    phone_val = row_dict.get("Phone") or row_dict.get("Contact No.") or ""
+    row_dict["Phone"] = phone_val
+    row_dict["Contact No."] = phone_val
+
+    email_val = row_dict.get("Email") or row_dict.get("Email Id") or ""
+    row_dict["Email"] = email_val
+    row_dict["Email Id"] = email_val
+
+    source_val = row_dict.get("Source") or row_dict.get("Lead Source") or ""
+    row_dict["Source"] = source_val
+    row_dict["Lead Source"] = source_val
+
+    # If Date column is at index 0 or unnamed
+    date_val = row_dict.get("Date") or row_dict.get("Date (1)") or row_dict.get("Unnamed") or ""
+    row_dict["Date"] = date_val
+
+    # If fetching PR Leads, strictly mask Requirement to 'PR'
+    if tab.strip().lower() == "pr leads":
+        row_dict["Requirement"] = "PR"
+
+    return row_dict
+
+def _sept_lead_from_row(columns: list, cells: list, row_num: int) -> Optional[dict]:
+    """The lead shown for a row of 'Active Leads from Sept ', or None if the row isn't a lead."""
+    s_dict = {}
+    for c_idx, sh in enumerate(columns):
+        val = str(cells[c_idx]).strip() if c_idx < len(cells) else ""
+        hl = sh.lower().strip()
+        if "date" in hl or "deadline" in hl or "due" in hl or "follow up" in hl or "follow-up" in hl:
+            val = _convert_excel_serial_date(val)
+        s_dict[sh] = val
+    non_empty = [k for k, v in s_dict.items() if v != "" and k != "S. No."]
+    if len(non_empty) < 1:
+        return None
+
+    s_no = s_dict.get("S. No.") or str(row_num - 1)
+    remarks = s_dict.get("Remarks /Updates") or ""
+    req = s_dict.get("Requirement") or ""
+    # In 'Active Leads from Sept ':
+    # - 'Lead' column specifies the qualification / status (e.g. Won, Warm, Cold, Discovery, Hot)
+    # - 'Lead Status' column specifies the pipeline stage (e.g. Won, Proposal Sent, Lost, In Conversation, Contacted)
+    st = (s_dict.get("Lead") or s_dict.get("Status") or "").strip()
+    raw_lead_status = (s_dict.get("Lead Status") or s_dict.get("Stage") or "").strip()
+
+    if raw_lead_status:
+        rls_lower = raw_lead_status.lower()
+        if rls_lower in ["won", "closed won"]:
+            stage = "Won"
+        elif rls_lower in ["lost", "closed lost", "dead", "dropped"]:
+            stage = "Lost"
+        elif "proposal sent" in rls_lower or "proposal shared" in rls_lower:
+            stage = "Proposal sent"
+        elif "proposal to be" in rls_lower:
+            stage = "Proposal to be Sent"
+        elif "portfolio sent" in rls_lower:
+            stage = "Portfolio Sent"
+        elif rls_lower in ["in conversation", "conversation"]:
+            stage = "In Conversation"
+        elif rls_lower in ["contacted"]:
+            derived = _derive_sept_stage(remarks, req, st, fallback="Contacted")
+            stage = derived
+        else:
+            stage = raw_lead_status
+    else:
+        stage = _derive_sept_stage(remarks, req, st, fallback=(st if st == "Won" else "Discovery"))
+
+    # If either Lead or Lead Status is Won, unify both Status and Stage to Won
+    if st.lower() in ["won", "closed won"] or raw_lead_status.lower() in ["won", "closed won"]:
+        st = "Won"
+        stage = "Won"
+    elif st.lower() in ["lost", "closed lost", "dead"] or raw_lead_status.lower() in ["lost", "closed lost", "dead"]:
+        if not st or st == "Discovery":
+            st = "Cold"
+        stage = "Lost"
+
+    rev_est = (
+        s_dict.get("Revenue Estimation (In INR) (Oct 26 - Mar 27)")
+        or s_dict.get("Revenue Estimations")
+        or s_dict.get("Revenue Estimation")
+        or ""
+    )
+    ret_cost = (
+        s_dict.get("Retainer Cost")
+        or s_dict.get("Retainer cost")
+        or ""
+    )
+
+    # Keep the sheet's exact columns, and add the CRM's names for them
+    s_dict.update({
+        "Date": s_dict.get("Date") or "",
+        "Company": s_dict.get("Company") or "",
+        "Requirement": req,
+        "Status": st,
+        "Stage": stage,
+        "Lead": st,
+        "Lead Status": stage,
+        "Cog POC": s_dict.get("Cog POC") or "",
+        "Source": s_dict.get("Lead Source") or "",
+        "Lead Source": s_dict.get("Lead Source") or "",
+        "Name": s_dict.get("POC Name") or "",
+        "POC Name": s_dict.get("POC Name") or "",
+        "Phone": s_dict.get("Contact No.") or "",
+        "Contact No.": s_dict.get("Contact No.") or "",
+        "Email": s_dict.get("Email Id") or "",
+        "Email Id": s_dict.get("Email Id") or "",
+        "Last Update": remarks,
+        "Remarks /Updates": remarks,
+        "Revenue Estimations": rev_est,
+        "Revenue Estimation (In INR) (Oct 26 - Mar 27)": rev_est,
+        "Retainer cost": ret_cost,
+        "Retainer Cost": ret_cost,
+        "S. No.": str(s_no)
+    })
+    return s_dict
+
 def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: bool = False) -> dict:
     """Returns { headers: [...], rows: [[...], ...], total: int }"""
     if not sheet_url or sheet_url.strip() in ["", "mock", "local_db"]:
@@ -331,87 +503,18 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
             for idx, row in enumerate(rows):
                 # Data row is at index idx + 1 in the spreadsheet grid (row 1 is headers)
                 grid_row_idx = idx + 1
-                row_dict = {}
-                row_has_data = False
-                
-                for col_idx, col_header in enumerate(deduped_raw_headers):
-                    val = str(row[col_idx]).strip() if col_idx < len(row) else ""
-                    hl = col_header.lower().strip()
-                    if "date" in hl or "deadline" in hl or "due" in hl or "follow up" in hl or "follow-up" in hl:
-                        val = _convert_excel_serial_date(val)
-                    row_dict[col_header] = val
-                    if val != "":
-                        row_has_data = True
-                
-                if row_has_data:
-                    non_empty_cols = [k for k, v in row_dict.items() if v != ""]
-                    # Exclude single-cell section header divider rows (e.g. 'OCTOBER LEADS (GOOGLE ADS)')
-                    if len(non_empty_cols) <= 1:
-                        continue
-                    # Require at least 2 non-empty columns to be a real data row
-                    if len(non_empty_cols) < 2:
-                        continue
-                    row_dict["_row_num"] = grid_row_idx + 1
-                    row_dict["_sheet_tab"] = final_range
-                    
-                    # Detect if row is hidden or collapsed in Google Sheet
-                    meta_info = row_metadata_list[grid_row_idx] if grid_row_idx < len(row_metadata_list) else {}
-                    is_hidden = bool(meta_info.get("hiddenByUser", False) or meta_info.get("hiddenByFilter", False))
-                    row_dict["_is_hidden"] = is_hidden
+                row_dict = _lead_from_row(deduped_raw_headers, row, final_range)
+                if row_dict is None:
+                    continue
+                row_dict["_row_num"] = grid_row_idx + 1
+                row_dict["_sheet_tab"] = final_range
 
-                    # Normalize Status <-> Lead and Stage <-> Lead Status across all tabs
-                    norm_st = (row_dict.get("Status") or row_dict.get("Lead") or "").strip()
-                    norm_stg = (row_dict.get("Stage") or row_dict.get("Lead Status") or "").strip()
-                    if norm_st:
-                        row_dict["Status"] = norm_st
-                        if not row_dict.get("Lead"):
-                            row_dict["Lead"] = norm_st
-                    if norm_stg:
-                        row_dict["Stage"] = norm_stg
-                        if not row_dict.get("Lead Status"):
-                            row_dict["Lead Status"] = norm_stg
+                # Detect if row is hidden or collapsed in Google Sheet
+                meta_info = row_metadata_list[grid_row_idx] if grid_row_idx < len(row_metadata_list) else {}
+                is_hidden = bool(meta_info.get("hiddenByUser", False) or meta_info.get("hiddenByFilter", False))
+                row_dict["_is_hidden"] = is_hidden
 
-                    # Cross-populate core aliases so details and tables always find values
-                    deadline_val = row_dict.get("Deadline") or row_dict.get("deadline") or row_dict.get("Due Date") or row_dict.get("Due") or ""
-                    row_dict["Deadline"] = deadline_val
-                    row_dict["deadline"] = deadline_val
-
-                    follow_val = row_dict.get("Follow up date") or row_dict.get("Follow Up Date") or row_dict.get("follow up date") or ""
-                    row_dict["Follow up date"] = follow_val
-
-                    ret_cost = row_dict.get("Retainer cost") or row_dict.get("Retainer Cost") or ""
-                    row_dict["Retainer cost"] = ret_cost
-                    row_dict["Retainer Cost"] = ret_cost
-
-                    rev_est = row_dict.get("Revenue Estimations") or row_dict.get("Revenue Estimation (In INR) (Oct 26 - Mar 27)") or row_dict.get("Revenue Estimation") or ""
-                    row_dict["Revenue Estimations"] = rev_est
-                    row_dict["Revenue Estimation (In INR) (Oct 26 - Mar 27)"] = rev_est
-
-                    poc_name = row_dict.get("Name") or row_dict.get("POC Name") or ""
-                    row_dict["Name"] = poc_name
-                    row_dict["POC Name"] = poc_name
-
-                    phone_val = row_dict.get("Phone") or row_dict.get("Contact No.") or ""
-                    row_dict["Phone"] = phone_val
-                    row_dict["Contact No."] = phone_val
-
-                    email_val = row_dict.get("Email") or row_dict.get("Email Id") or ""
-                    row_dict["Email"] = email_val
-                    row_dict["Email Id"] = email_val
-
-                    source_val = row_dict.get("Source") or row_dict.get("Lead Source") or ""
-                    row_dict["Source"] = source_val
-                    row_dict["Lead Source"] = source_val
-
-                    # If Date column is at index 0 or unnamed
-                    date_val = row_dict.get("Date") or row_dict.get("Date (1)") or row_dict.get("Unnamed") or ""
-                    row_dict["Date"] = date_val
-
-                    # If fetching PR Leads, strictly mask Requirement to 'PR'
-                    if final_range.strip().lower() == "pr leads":
-                        row_dict["Requirement"] = "PR"
-
-                    normalized.append(row_dict)
+                normalized.append(row_dict)
 
             # 4. If fetching Active Leads, also seamlessly integrate 'Active Leads from Sept '
             if final_range.strip().lower() == "active leads" and sept_tab_title:
@@ -427,97 +530,12 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
                         sept_raw_headers = [h.strip() for h in sept_vals[0]]
                         sept_rows = []
                         for s_idx, s_row in enumerate(sept_vals[1:]):
-                            s_dict = {}
-                            for c_idx, sh in enumerate(sept_raw_headers):
-                                val = str(s_row[c_idx]).strip() if c_idx < len(s_row) else ""
-                                hl = sh.lower().strip()
-                                if "date" in hl or "deadline" in hl or "due" in hl or "follow up" in hl or "follow-up" in hl:
-                                    val = _convert_excel_serial_date(val)
-                                s_dict[sh] = val
-                            non_empty = [k for k, v in s_dict.items() if v != "" and k != "S. No."]
-                            if len(non_empty) < 1:
+                            lead = _sept_lead_from_row(sept_raw_headers, s_row, s_idx + 2)
+                            if lead is None:
                                 continue
-                            
-                            s_no = s_dict.get("S. No.") or str(s_idx + 1)
-                            remarks = s_dict.get("Remarks /Updates") or ""
-                            req = s_dict.get("Requirement") or ""
-                            # In 'Active Leads from Sept ':
-                            # - 'Lead' column specifies the qualification / status (e.g. Won, Warm, Cold, Discovery, Hot)
-                            # - 'Lead Status' column specifies the pipeline stage (e.g. Won, Proposal Sent, Lost, In Conversation, Contacted)
-                            st = (s_dict.get("Lead") or s_dict.get("Status") or "").strip()
-                            raw_lead_status = (s_dict.get("Lead Status") or s_dict.get("Stage") or "").strip()
-
-                            if raw_lead_status:
-                                rls_lower = raw_lead_status.lower()
-                                if rls_lower in ["won", "closed won"]:
-                                    stage = "Won"
-                                elif rls_lower in ["lost", "closed lost", "dead", "dropped"]:
-                                    stage = "Lost"
-                                elif "proposal sent" in rls_lower or "proposal shared" in rls_lower:
-                                    stage = "Proposal sent"
-                                elif "proposal to be" in rls_lower:
-                                    stage = "Proposal to be Sent"
-                                elif "portfolio sent" in rls_lower:
-                                    stage = "Portfolio Sent"
-                                elif rls_lower in ["in conversation", "conversation"]:
-                                    stage = "In Conversation"
-                                elif rls_lower in ["contacted"]:
-                                    derived = _derive_sept_stage(remarks, req, st, fallback="Contacted")
-                                    stage = derived
-                                else:
-                                    stage = raw_lead_status
-                            else:
-                                stage = _derive_sept_stage(remarks, req, st, fallback=(st if st == "Won" else "Discovery"))
-
-                            # If either Lead or Lead Status is Won, unify both Status and Stage to Won
-                            if st.lower() in ["won", "closed won"] or raw_lead_status.lower() in ["won", "closed won"]:
-                                st = "Won"
-                                stage = "Won"
-                            elif st.lower() in ["lost", "closed lost", "dead"] or raw_lead_status.lower() in ["lost", "closed lost", "dead"]:
-                                if not st or st == "Discovery":
-                                    st = "Cold"
-                                stage = "Lost"
-
-                            rev_est = (
-                                s_dict.get("Revenue Estimation (In INR) (Oct 26 - Mar 27)")
-                                or s_dict.get("Revenue Estimations")
-                                or s_dict.get("Revenue Estimation")
-                                or ""
-                            )
-                            ret_cost = (
-                                s_dict.get("Retainer Cost")
-                                or s_dict.get("Retainer cost")
-                                or ""
-                            )
-
                             unified_row = {h: "" for h in headers}
-                            # Copy all exact columns from the 'Active Leads from Sept ' sheet verbatim
-                            unified_row.update(s_dict)
-                            # Also populate normalized CRM keys for cross-tab compatibility
+                            unified_row.update(lead)
                             unified_row.update({
-                                "Date": s_dict.get("Date") or "",
-                                "Company": s_dict.get("Company") or "",
-                                "Requirement": req,
-                                "Status": st,
-                                "Stage": stage,
-                                "Lead": st,
-                                "Lead Status": stage,
-                                "Cog POC": s_dict.get("Cog POC") or "",
-                                "Source": s_dict.get("Lead Source") or "",
-                                "Lead Source": s_dict.get("Lead Source") or "",
-                                "Name": s_dict.get("POC Name") or "",
-                                "POC Name": s_dict.get("POC Name") or "",
-                                "Phone": s_dict.get("Contact No.") or "",
-                                "Contact No.": s_dict.get("Contact No.") or "",
-                                "Email": s_dict.get("Email Id") or "",
-                                "Email Id": s_dict.get("Email Id") or "",
-                                "Last Update": remarks,
-                                "Remarks /Updates": remarks,
-                                "Revenue Estimations": rev_est,
-                                "Revenue Estimation (In INR) (Oct 26 - Mar 27)": rev_est,
-                                "Retainer cost": ret_cost,
-                                "Retainer Cost": ret_cost,
-                                "S. No.": str(s_no),
                                 "_row_num": 10000 + s_idx + 2,
                                 "_sheet_tab": sept_tab_title,
                                 "_is_hidden": False
