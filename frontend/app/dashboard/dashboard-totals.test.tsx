@@ -37,17 +37,26 @@ it("counts a PR lead entered in both Active Leads and PR Leads once", async () =
   await expectTotalLeads(2);
 });
 
-it("still counts repeat deals and non-PR leads of the same company", async () => {
+it("still counts repeat deals, non-PR leads, and PR rows that can't be told apart from an Active lead", async () => {
   await openDashboard("dashboard", {
     "Active Leads": [
       lead({ Company: "Herald", Requirement: "PR", _row_num: 2 }),
       lead({ Company: "Globex", Requirement: "SEO", _row_num: 3 }),
+      lead({ Company: "Delta", Requirement: "PR", Date: "10-11-2026", _row_num: 4 }),
+      lead({ Company: "", Requirement: "PR", _row_num: 5 }),
     ],
-    "PR Leads": [pr({ Company: "Herald", _row_num: 2 }), pr({ Company: "Herald", _row_num: 3 }), pr({ Company: "Globex", _row_num: 4 })],
+    "PR Leads": [
+      pr({ Company: "Herald", _row_num: 2 }),
+      pr({ Company: "Herald", _row_num: 3 }),
+      pr({ Company: "Globex", _row_num: 4 }),
+      pr({ Company: "Delta", Date: "11-11-2026", _row_num: 5 }),
+      pr({ Company: "", _row_num: 6 }),
+    ],
   });
 
-  // Herald in Active, one more Herald deal, Globex in Active, and Globex in PR Leads.
-  await expectTotalLeads(4);
+  // Active: Herald, Globex, Delta, no company. PR Leads: the second Herald deal, Globex, Delta on another
+  // date, and the row with no company. Only the first Herald row is the same deal as its Active lead.
+  await expectTotalLeads(8);
 });
 
 it("keeps the total, and warns about the right thing, when only the PR Leads request fails on a refresh", async () => {

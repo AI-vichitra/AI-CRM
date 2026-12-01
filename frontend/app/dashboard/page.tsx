@@ -781,18 +781,24 @@ function DashboardContent() {
       });
     const activeRows = unique(byMonth(visible(sheetData.rows || [])));
     const internalRows = unique(byMonth(visible(internalLeadsData?.rows || [])));
-    const dealKey = (row: Record<string, any>) =>
-      `${String(row.Company ?? "").trim().replace(/\s+/g, " ").toLowerCase()}|${parseDate(row[dateCol])?.getTime() ?? String(row[dateCol] ?? "").trim()}`;
+    // Without both a company and a date, two rows can't be told apart from two separate deals.
+    const dealKey = (row: Record<string, any>) => {
+      const company = String(row.Company ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+      const date = parseDate(row[dateCol])?.getTime();
+      return company && date ? `${company}|${date}` : null;
+    };
     const unmatchedPrEntries = new Map<string, number>();
     activeRows.forEach(row => {
-      if (/\bPR\b/i.test(String(row.Requirement ?? ""))) {
-        unmatchedPrEntries.set(dealKey(row), (unmatchedPrEntries.get(dealKey(row)) ?? 0) + 1);
+      const key = dealKey(row);
+      if (key && /\bPR\b/i.test(String(row.Requirement ?? ""))) {
+        unmatchedPrEntries.set(key, (unmatchedPrEntries.get(key) ?? 0) + 1);
       }
     });
     const prRows = unique(byMonth(visible(prLeadsData?.rows || []))).filter(row => {
-      const waiting = unmatchedPrEntries.get(dealKey(row)) ?? 0;
-      if (waiting === 0) return true;
-      unmatchedPrEntries.set(dealKey(row), waiting - 1);
+      const key = dealKey(row);
+      const waiting = (key && unmatchedPrEntries.get(key)) || 0;
+      if (!key || waiting === 0) return true;
+      unmatchedPrEntries.set(key, waiting - 1);
       return false;
     });
 
