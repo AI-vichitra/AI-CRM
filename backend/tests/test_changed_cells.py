@@ -275,6 +275,15 @@ def test_a_deadline_edit_keeps_a_different_due_date(use_sheet, load, save, due):
     assert sheets.tabs == {"Active Leads": [headings, ["Acme", "2026-07-20", due]]}
 
 
+def test_a_due_date_edit_keeps_a_deadline_with_a_time(use_sheet, load, save):
+    headings = ["Company", "Deadline", "Due Date"]
+    sheets = use_sheet({"Active Leads": [headings, ["Acme", "13-07-2026 16:30", "2026-07-13"]]})
+
+    save(load()[0], **{"Due Date": "2026-07-20"})
+
+    assert sheets.tabs == {"Active Leads": [headings, ["Acme", "13-07-2026 16:30", "2026-07-20"]]}
+
+
 def test_matching_days_in_different_formats_stay_in_sync(use_sheet, load, save):
     headings = ["Company", "Deadline", "Due Date"]
     sheets = use_sheet({"Active Leads": [headings, ["Acme", "13-07-2026", "2026-07-13"]]})
