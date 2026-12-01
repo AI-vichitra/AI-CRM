@@ -432,7 +432,7 @@ function DashboardContent() {
 
     try {
       setRefreshing(true);
-      const targetTabRange = row._sheet_tab || (tab === "pr_leads" ? "PR Leads" : "Active Leads");
+      const targetTabRange = row._sheet_tab || leadsTabFor(tab);
       await api.deleteLead(rowNum, targetTabRange, row._row_version);
       toast.success("Lead deleted successfully");
       await loadData(false, true);
@@ -451,7 +451,7 @@ function DashboardContent() {
       // Add and edit forms both save through here, and the last opened lead stays in state after
       // its window closes. Only the submitted data says which row and tab this save is for.
       const targetRowNum = leadDataInput._row_num;
-      const targetTabRange = leadDataInput._sheet_tab || (tab === "pr_leads" ? "PR Leads" : "Active Leads");
+      const targetTabRange = leadDataInput._sheet_tab || leadsTabFor(tab);
 
       if (targetRowNum) {
         const updated = leadAfterSave(leadDataInput, await api.updateLead(targetRowNum, leadDataInput, targetTabRange));
@@ -492,7 +492,7 @@ function DashboardContent() {
         toast.error("Invalid lead row index");
         return;
       }
-      const targetTabRange = row._sheet_tab || (tab === "pr_leads" ? "PR Leads" : "Active Leads");
+      const targetTabRange = row._sheet_tab || leadsTabFor(tab);
       const changes = changeShown(row, col, newStage, OTHER_NAME[col]);
 
       // Optimistic update in local state for instantaneous feedback
@@ -524,7 +524,7 @@ function DashboardContent() {
         return;
       }
       changes = changeShown(row, col, newValue, OTHER_NAME[col]);
-      const targetTabRange = row._sheet_tab || (tab === "pr_leads" ? "PR Leads" : "Active Leads");
+      const targetTabRange = row._sheet_tab || leadsTabFor(tab);
 
       // Optimistic update in local state
       setSheetData((prev) => {
