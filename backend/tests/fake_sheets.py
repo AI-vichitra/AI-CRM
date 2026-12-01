@@ -1,0 +1,161 @@
+"""In-memory stand-in for the Google Sheets v4 client. It replaces only the network boundary."""
+import re
+
+from googleapiclient.errors import HttpError
+from httplib2 import Response
+
+
+class Formula:
+    """A formula cell. Sheets returns `shown` for FORMATTED_VALUE reads."""
+
+    def __init__(self, formula, shown):
+        self.formula = formula
+        self.shown = shown
+
+    def __eq__(self, other):
+        return isinstance(other, Formula) and other.formula == self.formula
+
+    def __repr__(self):
+        return f"Formula({self.formula!r})"
+
+
+def _http_error(status, message):
+    body = '{"error": {"code": %d, "message": "%s"}}' % (status, message)
+    return HttpError(Response({"status": str(status)}), body.encode())
+
+
+class _Request:
+    def __init__(self, run):
+        self.execute = run
+
+
+def _column_number(letters):
+    number = 0
+    for letter in letters:
+        number = number * 26 + ord(letter) - 64
+    return number
+
+
+class FakeSheets:
+    def __init__(self, tabs, hidden=None, read_only=False):
+        self.tabs = {title: [list(row) for row in rows] for title, rows in tabs.items()}
+        self.hidden = hidden or {}  # {tab title: {1-based row numbers}}
+        self.read_only = read_only
+
+    def row(self, tab, number):
+        """The stored cells of a 1-based row, without trailing blanks."""
+        cells = list(self.tabs[tab][number - 1])
+        while cells and cells[-1] == "":
+            cells.pop()
+        return cells
+
+    def record(self, tab, number):
+        """A row as {heading: stored value}."""
+        headings = self.tabs[tab][0]
+        cells = self.tabs[tab][number - 1]
+        return {h: cells[i] if i < len(cells) else "" for i, h in enumerate(headings)}
+
+    # --- client surface used by the app ---
+    def spreadsheets(self):
+        return self
+
+    def values(self):
+        return _Values(self)
+
+    def get(self, spreadsheetId=None, ranges=None, fields=None):
+        def run():
+            if ranges:
+                title, _ = self._parse(ranges[0])
+                hidden = self.hidden.get(title, set())
+                metadata = [{"hiddenByUser": True} if i + 1 in hidden else {} for i in range(len(self.tabs[title]))]
+                return {"sheets": [{"data": [{"rowMetadata": metadata}]}]}
+            return {"sheets": [{"properties": {"title": t, "sheetId": i}} for i, t in enumerate(self.tabs)]}
+        return _Request(run)
+
+    def batchUpdate(self, spreadsheetId=None, body=None):
+        def run():
+            self._require_write()
+            for request in body["requests"]:
+                target = request["deleteDimension"]["range"]
+                title = list(self.tabs)[target["sheetId"]]
+                del self.tabs[title][target["startIndex"]:target["endIndex"]]
+            return {}
+        return _Request(run)
+
+    # --- internals ---
+    def _require_write(self):
+        if self.read_only:
+            raise _http_error(403, "The caller does not have permission")
+
+    def _parse(self, a1):
+        title, _, cells = a1.rpartition("!") if "!" in a1 else (a1, "", "")
+        title = title.strip("'")
+        if title not in self.tabs:
+            raise _http_error(400, f"Unable to parse range: {a1}")
+        return title, cells
+
+    def _write(self, a1, values):
+        title, cells = self._parse(a1)
+        match = re.fullmatch(r"([A-Z]+)(\d+)(?::[A-Z]+\d+)?", cells)
+        if not match:
+            raise _http_error(400, f"Unable to parse range: {a1}")
+        first_column, first_row = _column_number(match.group(1)), int(match.group(2))
+        rows = self.tabs[title]
+        for row_offset, new_cells in enumerate(values):
+            while len(rows) < first_row + row_offset:
+                rows.append([])
+            row = rows[first_row + row_offset - 1]
+            for column_offset, value in enumerate(new_cells):
+                if value is None:  # Sheets skips null cells.
+                    continue
+                column = first_column + column_offset - 1
+                while len(row) <= column:
+                    row.append("")
+                row[column] = value
+
+
+class _Values:
+    def __init__(self, sheets):
+        self.sheets = sheets
+
+    def get(self, spreadsheetId=None, range=None, valueRenderOption="FORMATTED_VALUE"):
+        a1 = range
+
+        def run():
+            title, cells = self.sheets._parse(a1)
+            match = re.fullmatch(r"([A-Z]+)(\d*):([A-Z]+)(\d*)", cells) if cells else None
+            if cells and not match:
+                raise _http_error(400, f"Unable to parse range: {a1}")
+            rows = self.sheets.tabs[title]
+            if match:
+                first_row = int(match.group(2) or 1)
+                last_row = int(match.group(4) or len(rows))
+                first_column, last_column = _column_number(match.group(1)), _column_number(match.group(3))
+                rows = [row[first_column - 1:last_column] for row in rows[first_row - 1:last_row]]
+            result = []
+            for row in rows:
+                shown = [c.shown if isinstance(c, Formula) else str(c) for c in row]
+                while shown and shown[-1] == "":
+                    shown.pop()
+                result.append(shown)
+            while result and not result[-1]:
+                result.pop()
+            return {"range": a1, "values": result} if result else {"range": a1}
+        return _Request(run)
+
+    def update(self, spreadsheetId=None, range=None, valueInputOption=None, body=None):
+        a1 = range
+
+        def run():
+            self.sheets._require_write()
+            self.sheets._write(a1, body["values"])
+            return {}
+        return _Request(run)
+
+    def batchUpdate(self, spreadsheetId=None, body=None):
+        def run():
+            self.sheets._require_write()
+            for item in body["data"]:
+                self.sheets._write(item["range"], item["values"])
+            return {}
+        return _Request(run)

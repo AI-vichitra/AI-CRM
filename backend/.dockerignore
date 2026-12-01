@@ -9,3 +9,6 @@ config_store.json
 *.db
 alerts.db
 .git
+tests/
+pytest.ini
+requirements-dev.txt
