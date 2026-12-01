@@ -77,3 +77,15 @@ it("keeps the total, and warns about the right thing, when only the PR Leads req
   expect(screen.queryByText(/saved local leads/)).toBeNull();
   await expectTotalLeads(2);
 });
+
+it("counts two undated deals of one company separately when All Time is chosen", async () => {
+  const user = await openDashboard("dashboard", {
+    "Active Leads": [lead({ Company: "Echo", Requirement: "PR", Date: "", _row_num: 2 })],
+    "PR Leads": [pr({ Company: "Echo", Date: "", _row_num: 2 })],
+  });
+
+  await user.click(screen.getByRole("button", { name: /This Month/ }));
+  await user.click(screen.getByRole("button", { name: "All Time" }));
+
+  await expectTotalLeads(2);
+});
