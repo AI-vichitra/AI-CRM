@@ -1,66 +1,13 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { ResponsiveContainer, BarChart, Bar, CartesianGrid, XAxis, YAxis, Tooltip, Legend } from "recharts";
+import React from "react";
 import { SheetData } from "@/lib/types";
 
 interface RevenueAnalysisWidgetProps {
   sheetData: SheetData;
 }
 
-const COLORS = {
-  won: "#1D9E75", // Green
-  lost: "#EF4444", // Red
-};
-
-const MOCK_REVENUE_DATA = [
-  { name: "Jan", "Won Revenue": 45000, "Lost Revenue": 12000 },
-  { name: "Feb", "Won Revenue": 62000, "Lost Revenue": 8000 },
-  { name: "Mar", "Won Revenue": 55000, "Lost Revenue": 22000 },
-  { name: "Apr", "Won Revenue": 89000, "Lost Revenue": 15000 },
-  { name: "May", "Won Revenue": 104000, "Lost Revenue": 31000 },
-];
-
-const CustomRevenueTooltip = ({ active, payload }: any) => {
-  if (active && payload && payload.length) {
-    const formatCurrency = (val: number) => {
-      return new Intl.NumberFormat("en-IN", {
-        style: "currency",
-        currency: "INR",
-        maximumFractionDigits: 2,
-      }).format(val);
-    };
-
-    return (
-      <div className="bg-[#0C0C12] border border-[rgba(255,255,255,0.08)] rounded-lg p-2.5 shadow-2xl font-sans text-xs">
-        <p className="text-[#888899] mb-1.5 font-mono">{payload[0].payload.name}</p>
-        <div className="space-y-1.5 font-mono">
-          {payload.map((item: any, index: number) => {
-            const isWon = item.name.toLowerCase().includes("won");
-            const color = isWon ? "#1D9E75" : "#EF4444";
-            return (
-              <p key={index} style={{ color }} className="font-semibold flex items-center gap-4">
-                <span>{item.name}:</span>
-                <span>{formatCurrency(item.value)}</span>
-              </p>
-            );
-          })}
-        </div>
-      </div>
-    );
-  }
-  return null;
-};
-
 export default function RevenueAnalysisWidget({ sheetData }: RevenueAnalysisWidgetProps) {
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  const isMock = sheetData.is_mock;
-
   // Resolve estimated revenue column
   const revenueHeader = sheetData.headers.find(h => {
     const hl = h.toLowerCase();
@@ -72,18 +19,14 @@ export default function RevenueAnalysisWidget({ sheetData }: RevenueAnalysisWidg
 
   const statusHeader = sheetData.headers.find(h => h.toLowerCase() === "status") || "";
   const stageHeader = sheetData.headers.find(h => h.toLowerCase() === "stage") || "";
-  const dateHeader = sheetData.headers.find(h => h.toLowerCase().includes("date")) || "";
 
   // Parse total won/lost/estimated revenues
   let wonRevenue = 0;
-  let lostRevenue = 0;
   let totalEstimatedRevenue = 0;
   let hotRevenue = 0;
   let warmRevenue = 0;
   let coldRevenue = 0;
   let discoveryRevenue = 0;
-  const monthlyDataMap: Record<string, { won: number; lost: number }> = {};
-  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
   const parseRevenueValue = (raw: any): number => {
     if (raw === undefined || raw === null) return 0;
@@ -106,7 +49,7 @@ export default function RevenueAnalysisWidget({ sheetData }: RevenueAnalysisWidg
     return isNaN(num) ? 0 : num;
   };
 
-  if (!isMock && sheetData.rows) {
+  if (sheetData.rows) {
     sheetData.rows.forEach(row => {
       let revVal = 0;
       if (revenueHeader && row[revenueHeader] !== undefined && row[revenueHeader] !== "") {
@@ -148,12 +91,9 @@ export default function RevenueAnalysisWidget({ sheetData }: RevenueAnalysisWidg
       const stageVal = String(row["Stage"] || row["Lead Status"] || row[stageHeader] || "").toLowerCase().trim();
 
       const isWon = ["won", "closed won", "converted", "completed", "hired", "success"].some(x => statusVal.includes(x) || stageVal.includes(x));
-      const isLost = ["lost", "dead", "lost lead", "dead lead", "cold"].some(x => statusVal.includes(x) || stageVal.includes(x));
 
       if (isWon) {
         wonRevenue += revVal;
-      } else if (isLost) {
-        lostRevenue += revVal;
       }
 
       // Classify hot, warm, cold, discovery
@@ -171,45 +111,7 @@ export default function RevenueAnalysisWidget({ sheetData }: RevenueAnalysisWidg
       } else if (isDiscovery) {
         discoveryRevenue += revVal;
       }
-
-      // Group by month for chart representation
-      if (dateHeader) {
-        const dateVal = String(row[dateHeader] || "");
-        let monthName = "Other";
-        const parts = dateVal.split(/[-/.]/);
-        if (parts.length === 3) {
-          let monthIdx = -1;
-          // check YYYY-MM-DD
-          if (parts[0].length === 4) {
-            monthIdx = parseInt(parts[1], 10) - 1;
-          } else {
-            monthIdx = parseInt(parts[1], 10) - 1; // assume middle is month in DD/MM/YYYY
-          }
-          if (monthIdx >= 0 && monthIdx < 12) {
-            monthName = MONTHS[monthIdx];
-          }
-        }
-        
-        if (monthName !== "Other") {
-          if (!monthlyDataMap[monthName]) {
-            monthlyDataMap[monthName] = { won: 0, lost: 0 };
-          }
-          if (isWon) monthlyDataMap[monthName].won += revVal;
-          if (isLost) monthlyDataMap[monthName].lost += revVal;
-        }
-      }
     });
-  }
-
-  // Set totals for mock data
-  if (isMock) {
-    wonRevenue = MOCK_REVENUE_DATA.reduce((acc, curr) => acc + curr["Won Revenue"], 0);
-    lostRevenue = MOCK_REVENUE_DATA.reduce((acc, curr) => acc + curr["Lost Revenue"], 0);
-    totalEstimatedRevenue = wonRevenue + lostRevenue + 190000;
-    hotRevenue = wonRevenue + 50000;
-    coldRevenue = lostRevenue + 30000;
-    discoveryRevenue = 40000;
-    warmRevenue = totalEstimatedRevenue - hotRevenue - coldRevenue - discoveryRevenue;
   }
 
   // Count leads by status/temperature
