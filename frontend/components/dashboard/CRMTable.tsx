@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import ColumnManager from "./ColumnManager";
 import { api } from "../../lib/api";
+import { STAGE_OPTIONS } from "../../lib/stages";
 import { Conversation } from "../../lib/types";
 
 interface CRMTableProps {
@@ -764,25 +765,7 @@ export default function CRMTable({
                       // Interactive Stage dropdown (Image 3)
                       if (isStage) {
                         const effectiveVal = getEffectiveVal(row, col).trim();
-                        // const stageOptions = [
-                        //   "Lead",
-                        //   "Contacted",
-                        //   "Proposal sent",
-                        //   "Proposal to be Sent",
-                        //   "Negotiation",
-                        //   "Won",
-                        //   "Lost",
-                        // ];
-                        const stageOptions = [
-                          "Contacted",
-                          "Discovery",
-                          "Pitch",
-                          "Proposal",
-                          "Contract",
-                          "Won",
-                          "Lost",
-                        ];
-                        const matchedOpt = stageOptions.find(o => o.toLowerCase() === effectiveVal.toLowerCase());
+                        const matchedOpt = STAGE_OPTIONS.find(o => o.toLowerCase() === effectiveVal.toLowerCase());
                         const selectVal = matchedOpt || effectiveVal;
                         const hasCustom = effectiveVal !== "" && !matchedOpt;
 
@@ -794,7 +777,7 @@ export default function CRMTable({
                             className="w-full min-w-[130px] max-w-[175px] bg-white dark:bg-[#161622] text-gray-800 dark:text-gray-200 border border-gray-250 dark:border-white/10 rounded-lg px-2.5 py-1 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer shadow-xs hover:border-gray-400 dark:hover:border-white/20 transition-all"
                           >
                             <option value="">-- Select Stage --</option>
-                            {stageOptions.map((opt) => (
+                            {STAGE_OPTIONS.map((opt) => (
                               <option key={opt} value={opt}>
                                 {opt}
                               </option>

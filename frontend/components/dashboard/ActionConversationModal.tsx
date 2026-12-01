@@ -27,6 +27,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { api } from "../../lib/api";
+import { STAGE_OPTIONS } from "../../lib/stages";
 import { Conversation } from "../../lib/types";
 import { toast } from "sonner";
 
@@ -74,16 +75,6 @@ const REQUIREMENT_OPTIONS = [
   "BRANDING",
   "PR",
   "VIDEO SHOOTS",
-];
-
-const STAGE_OPTIONS = [
-  "Lead",
-  "Contacted",
-  "Proposal sent",
-  "Proposal to be Sent",
-  "Negotiation",
-  "Won",
-  "Lost",
 ];
 
 const STATUS_OPTIONS = ["Hot", "Warm", "Cold"];
@@ -522,6 +513,8 @@ export default function ActionConversationModal({
 
   if (!isOpen) return null;
 
+  const matchedStage = STAGE_OPTIONS.find((o) => o.toLowerCase() === editStage.trim().toLowerCase());
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/60 backdrop-blur-xs animate-fade-in">
       {/* Click outside backdrop to close */}
@@ -907,7 +900,7 @@ export default function ActionConversationModal({
                       Stage
                     </label>
                     <select
-                      value={editStage}
+                      value={matchedStage || editStage}
                       onChange={(e) => setEditStage(e.target.value)}
                       className="w-full px-3 py-2 text-xs bg-white dark:bg-[#161622] border border-gray-200 dark:border-white/10 rounded-lg text-gray-900 dark:text-white outline-none focus:border-purple-500 font-semibold cursor-pointer"
                     >
@@ -916,6 +909,9 @@ export default function ActionConversationModal({
                           {stg}
                         </option>
                       ))}
+                      {editStage && !matchedStage && (
+                        <option value={editStage}>{editStage}</option>
+                      )}
                     </select>
                   </div>
 

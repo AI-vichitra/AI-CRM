@@ -261,3 +261,40 @@ describe("counting leads as Active, Won or Lost", () => {
     expect(rowFor("Acme")).toBeTruthy();
   });
 });
+
+describe("choosing a stage", () => {
+  const tableStage = (company: string) => within(rowFor(company)).getAllByRole<HTMLSelectElement>("combobox")[0];
+  const windowStage = () => {
+    const form = screen.getByRole("button", { name: "Save Changes" }).closest("form")!;
+    return within(form).getByText("Stage").parentElement!.querySelector("select")!;
+  };
+  const choices = (select: HTMLSelectElement) =>
+    Array.from(select.options, (option) => option.value).filter((value) => value !== "");
+
+  it.each([
+    { stage: "Contacted", shown: "Contacted" },
+    { stage: "Proposal Sent", shown: "Proposal sent" },
+  ])("offers the same stages in the table and the edit window for a lead at $stage", async ({ stage, shown }) => {
+    const user = await openDashboard("active_leads", { "Active Leads": [lead({ Company: "Acme", Stage: stage })] });
+    await editLead(user, "Acme");
+    await user.click(screen.getByTitle("Edit Lead Details"));
+
+    const stages = ["Lead", "Contacted", "Proposal to be Sent", "Proposal sent", "Negotiation", "Won", "Lost"];
+    expect(choices(tableStage("Acme"))).toEqual(stages);
+    expect(choices(windowStage())).toEqual(stages);
+    expect([tableStage("Acme").value, windowStage().value]).toEqual([shown, shown]);
+  });
+
+  it("shows and keeps a stage that isn't in the list", async () => {
+    const user = await openDashboard("active_leads", { "Active Leads": [lead({ Company: "Acme", Stage: "Pitch" })] });
+    await editLead(user, "Acme");
+    await user.click(screen.getByTitle("Edit Lead Details"));
+
+    expect([tableStage("Acme").value, windowStage().value]).toEqual(["Pitch", "Pitch"]);
+
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    expect(api.updateLead).toHaveBeenCalledTimes(1);
+    expect(api.updateLead).toHaveBeenCalledWith(2, expect.objectContaining({ Stage: "Pitch" }), "Active Leads");
+  });
+});
