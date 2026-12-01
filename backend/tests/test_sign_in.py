@@ -157,6 +157,7 @@ def test_connecting_sheets_while_signed_out_goes_to_the_login_page(browser):
 
 
 def assert_sent_to_login(response, origin="http://localhost:3000"):
+    assert response.status_code == 307
     location = urlsplit(response.headers["location"])
     assert f"{location.scheme}://{location.netloc}{location.path}" == f"{origin}/login"
     query = parse_qs(location.query)
@@ -280,3 +281,36 @@ def test_a_rejected_state_goes_to_the_production_login_page(browser, monkeypatch
     monkeypatch.setenv("GOOGLE_REDIRECT_URI", "https://crm.example.com/api/sheets/callback")
 
     assert_sent_to_login(finish(browser, "made-up"), "https://crm.example.com")
+
+
+@pytest.mark.parametrize("mode, page", [("login", DASHBOARD), ("sheets", ADMIN)])
+def test_cancelling_google_sign_in_returns_to_the_page_with_a_message(browser, mode, page):
+    finish(browser, start(browser))
+    state = start(browser, mode, f"{page}?tab=proposals")
+
+    response = browser.get("/api/sheets/callback", params={"error": "access_denied", "state": state})
+
+    assert response.status_code == 307
+    assert response.headers["location"] == (
+        f"{page}?tab=proposals&auth=failure&error=Google%20sign-in%20was%20cancelled.%20Please%20try%20again."
+    )
+    assert connected_account() is None
+
+
+@pytest.mark.parametrize("params", [
+    {"error": "access_denied", "state": "made-up"},
+    {"error": "access_denied"},
+    {},
+], ids=["cancelled with a made-up state", "cancelled without a state", "nothing sent"])
+def test_a_callback_without_a_code_or_valid_state_goes_to_the_login_page(browser, params):
+    assert_sent_to_login(browser.get("/api/sheets/callback", params=params))
+
+
+@pytest.mark.parametrize("params", [{"error": "<b>server_error</b>"}, {}], ids=["another error", "no code or error"])
+def test_other_google_errors_show_our_own_message(browser, params):
+    response = browser.get("/api/sheets/callback", params={**params, "state": start(browser)})
+
+    assert response.status_code == 307
+    assert response.headers["location"] == (
+        "http://localhost:3000/dashboard?auth=failure&error=Google%20sign-in%20failed.%20Please%20try%20again."
+    )

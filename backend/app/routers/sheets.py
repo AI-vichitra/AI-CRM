@@ -147,7 +147,12 @@ def oauth_auth(redirect_url: str = "", mode: Optional[str] = None, user_session:
     return RedirectResponse(authorization_url)
 
 @public_router.get("/callback")
-def oauth_callback(code: str, state: str, user_session: Optional[str] = Cookie(None)):
+def oauth_callback(
+    code: Optional[str] = None,
+    state: Optional[str] = None,
+    error: Optional[str] = None,
+    user_session: Optional[str] = Cookie(None)
+):
     if not settings.google_client_id or not settings.google_client_secret:
         raise HTTPException(
             status_code=400,
@@ -161,6 +166,11 @@ def oauth_callback(code: str, state: str, user_session: Optional[str] = Cookie(N
 
     frontend_url = state_data["redirect_url"]
     is_admin_setup = state_data["mode"] == "sheets"
+
+    # When someone cancels, Google sends error=access_denied and no code.
+    if not code:
+        outcome = "was cancelled" if error == "access_denied" else "failed"
+        return _sign_in_failed(frontend_url, f"Google sign-in {outcome}. Please try again.")
 
     if is_admin_setup:
         session = read_session(user_session)
