@@ -80,7 +80,7 @@ def test_when_two_columns_mean_the_same_thing(use_sheet, load):
     [row] = load("Active Leads")
 
     assert (row["Status"], row["Lead"], row["Stage"], row["Lead Status"]) == ("Hot", "Warm", "Won", "Contacted")
-    assert (row["Phone"], row["Contact No."]) == ("111", "111")
+    assert (row["Phone"], row["Contact No."]) == ("111", "222")
 
 
 def test_every_lead_on_pr_leads_shows_pr_as_its_requirement(use_sheet, load):

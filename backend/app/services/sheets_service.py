@@ -289,15 +289,6 @@ def _by_priority(fields: dict) -> list:
     """Edits in the order to apply them. If two change the same cell, text wins over a blank, then the earlier name."""
     return sorted(fields.items(), key=lambda edit: (bool(edit[1]), -_names_for(edit[0]).index(edit[0])))
 
-def _shown_changes(lead: dict, fields: dict) -> dict:
-    """The edits, and the same change to other names for each one that show the same value or a blank."""
-    return {
-        n: value
-        for name, value in _by_priority(fields)
-        for n in _names_for(name)
-        if n == name or (n in lead and lead[n] in ("", lead.get(name, "")))
-    }
-
 def _names_for(field: str) -> tuple:
     return _ALIASES.get(field, (field,))
 
@@ -368,30 +359,48 @@ def _changed_fields(lead: dict, submitted: dict) -> dict:
 
     return {name: value for name, value in changed.items() if not is_copy(name)}
 
-def _show_all_names(lead: dict):
+def _source(name: str, values: dict, is_sept: bool = False) -> str:
+    """The column a name is shown from: its own, or the first with a value that means the same thing."""
+    names = _names_for(name)
+    if is_sept and names[0] in ("Stage", "Status"):
+        order = reversed(names)  # September keeps these in Lead Status and Lead
+    else:
+        order = (name, *names, *(("Date (1)", "Unnamed") if names[0] == "Date" else ()))
+    return next((n for n in order if values.get(n)), "")
+
+def _for_screens(lead: dict) -> dict:
     """
-    Only use this for screens and saves. Reminder emails go to whoever is in the first email column, so
-    they must not see values under more names.
+    A copy of a loaded lead that shows its values under every name that means the same thing.
 
     Screens choose a name from both tabs' headings. If a value weren't shown under that name, the user
-    could replace it without seeing it, and clearing it wouldn't be noticed.
+    could replace it without seeing it, and clearing it wouldn't be noticed. Only use this for screens and
+    saves. Reminder emails go to whoever is in the first email column, so they must not see the extra names.
     """
-    for name in _ALIASES:
-        value = _group_value(lead, name)
+    shown = {name: value for name, value in lead.items() if name != "_values"}
+    values = lead.get("_values")
+    if values is None:  # Leads from the local database or a public link
+        return shown
+    for name, names in _ALIASES.items():
+        # Stages and statuses can be calculated, so they're copied from the lead.
+        value = _group_value(shown, name) if names[0] in ("Stage", "Status") else values.get(_source(name, values))
         if value:
-            lead[name] = value
+            shown[name] = value
+    return shown
 
-def _sources(columns: list, cells: list, is_sept: bool) -> dict:
-    """The column each name's value is shown from. This runs the display code on the column names themselves."""
-    sources = {name: name if str(cell).strip() else "" for name, cell in zip_longest(columns, cells[:len(columns)], fillvalue="")}
-    if is_sept:
-        sources.update(_sept_names(sources))
-    else:
-        _show_names(sources, "")
-    _show_all_names(sources)
-    return sources
+def _without_copies(changes: dict, columns: list) -> dict:
+    """
+    Local changes without the copies older versions saved under other names. Reminder emails must not read
+    those. A real column is never a copy, and neither is a different value.
+    """
+    def is_copy(name):
+        names = _names_for(name)
+        return name not in columns and any(
+            n in changes and changes[n] == changes[name] and (n in columns or names.index(n) < names.index(name))
+            for n in names if n != name
+        )
+    return {name: value for name, value in changes.items() if not name.startswith("_") and not is_copy(name)}
 
-def _lead_from_row(columns: list, cells: list, tab: str) -> Optional[dict]:
+def _lead_from_row(columns: list, cells: list, tab: str, changes: Optional[dict] = None) -> Optional[dict]:
     """The lead shown for a row of any tab but September's, or None if the row isn't a lead."""
     row_dict = {}
     row_has_data = False
@@ -415,7 +424,10 @@ def _lead_from_row(columns: list, cells: list, tab: str) -> Optional[dict]:
     if len(non_empty_cols) < 2:
         return None
 
+    row_dict.update(_without_copies(changes or {}, columns))
+    values = dict(row_dict)
     _show_names(row_dict, tab)
+    row_dict["_values"] = values
     return row_dict
 
 def _show_names(row_dict: dict, tab: str):
@@ -496,7 +508,7 @@ def _sept_names(row: dict) -> dict:
         **same("Retainer Cost", "Retainer cost"),
     }
 
-def _sept_lead_from_row(columns: list, cells: list, row_num: int) -> Optional[dict]:
+def _sept_lead_from_row(columns: list, cells: list, row_num: int, changes: Optional[dict] = None) -> Optional[dict]:
     """The lead shown for a row of 'Active Leads from Sept ', or None if the row isn't a lead."""
     s_dict = {}
     for c_idx, sh in enumerate(columns):
@@ -509,6 +521,8 @@ def _sept_lead_from_row(columns: list, cells: list, row_num: int) -> Optional[di
     if len(non_empty) < 1:
         return None
 
+    s_dict.update(_without_copies(changes or {}, columns))
+    values = dict(s_dict)
     s_dict.update(_sept_names(s_dict))
     remarks = s_dict["Remarks /Updates"]
     req = s_dict.get("Requirement") or ""
@@ -552,9 +566,14 @@ def _sept_lead_from_row(columns: list, cells: list, row_num: int) -> Optional[di
         "Stage": stage,
         "Lead": st,
         "Lead Status": stage,
-        "S. No.": s_dict.get("S. No.") or str(row_num - 1)
+        "S. No.": s_dict.get("S. No.") or str(row_num - 1),
+        "_values": values,
     })
     return s_dict
+
+def _copy_rows(data: dict) -> dict:
+    """Callers change the rows they get, and those changes must not reach the cached ones."""
+    return {**data, "rows": [dict(row) for row in data.get("rows", [])]}
 
 def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: bool = False) -> dict:
     """Returns { headers: [...], rows: [[...], ...], total: int }"""
@@ -564,7 +583,7 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
 
     cache_key = f"{sheet_url}:{range_name}"
     if not bypass_cache and cache_key in _cache:
-        return _cache[cache_key]
+        return _copy_rows(_cache[cache_key])
 
     # Try Google Sheets API v4 first
     try:
@@ -663,11 +682,13 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
             headers = [h for h in deduped_raw_headers if h != "Lead ID"]
             
             rows = values[1:]
+            local_updates = _load_overrides()["updated"]
             normalized = []
             for idx, row in enumerate(rows):
                 # Data row is at index idx + 1 in the spreadsheet grid (row 1 is headers)
                 grid_row_idx = idx + 1
-                row_dict = _lead_from_row(deduped_raw_headers, row, final_range)
+                changes = local_updates.get(_override_key(final_range, grid_row_idx + 1))
+                row_dict = _lead_from_row(deduped_raw_headers, row, final_range, changes)
                 if row_dict is None:
                     continue
                 row_dict["_row_num"] = grid_row_idx + 1
@@ -695,7 +716,8 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
                         sept_columns = _tab_columns(sept_vals[0])
                         sept_rows = []
                         for s_idx, s_row in enumerate(sept_vals[1:]):
-                            lead = _sept_lead_from_row(sept_columns, s_row, s_idx + 2)
+                            changes = local_updates.get(_override_key(sept_tab_title, s_idx + 2))
+                            lead = _sept_lead_from_row(sept_columns, s_row, s_idx + 2, changes)
                             if lead is None:
                                 continue
                             unified_row = {h: "" for h in headers}
@@ -730,14 +752,14 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
             }, shown_tabs)
 
         _cache[cache_key] = data
-        return data
+        return _copy_rows(data)
         
     except Exception as api_err:
         print(f"Sheets API fetch failed: {api_err}. Trying public CSV export fallback...")
         try:
             data = _apply_local_overrides(_fetch_public_csv(sheet_url))
             _cache[cache_key] = data
-            return data
+            return _copy_rows(data)
         except Exception as csv_err:
             print(f"Public CSV fallback failed: {csv_err}")
             raise RuntimeError(
@@ -746,14 +768,9 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
             )
 
 def fetch_leads_to_show(sheet_url: str, range_name: str, bypass_cache: bool = False) -> dict:
-    """The data for screens. Sheet leads show each value under every name that means the same thing."""
+    """The data for screens."""
     data = fetch_sheet_data(sheet_url, range_name, bypass_cache=bypass_cache)
-    # Copied, because the dashboard summary can use the same cached leads. Local database leads have no tab.
-    rows = [dict(row) for row in data.get("rows", [])]
-    for row in rows:
-        if row.get("_sheet_tab"):
-            _show_all_names(row)
-    return {**data, "rows": rows}
+    return {**data, "rows": [_for_screens(row) for row in data["rows"]]}
 
 import json as _json_mod
 
@@ -870,15 +887,11 @@ def _clean_lead_payload(lead_data: dict) -> dict:
 
 def _added_lead(added: dict) -> dict:
     """A lead that was added locally, as loading returns it."""
-    lead = dict(added)
-    _show_names(lead, lead.get("_sheet_tab", ""))
-    return lead
-
-def _shown_added_lead(added: dict) -> dict:
-    """A lead that was added locally, as the user is shown it."""
-    lead = _added_lead(added)
-    _show_all_names(lead)
-    return lead
+    values = _without_copies(added, [])
+    lead = dict(values)
+    _show_names(lead, added.get("_sheet_tab", ""))
+    details = {name: value for name, value in added.items() if name.startswith("_")}
+    return {**lead, **details, "_values": values}
 
 def _find_added_lead(overrides: dict, row_num: int) -> dict:
     added = next((lead for lead in overrides.get("added", []) if lead.get("_row_num") == row_num), None)
@@ -886,11 +899,11 @@ def _find_added_lead(overrides: dict, row_num: int) -> dict:
         raise LeadChangedError()
     return added
 
-def _apply_changes(lead: dict, changes: dict):
-    lead.update({k: v for k, v in changes.items() if not k.startswith("_")})
-
 def _apply_local_overrides(data: dict, tabs: tuple = ()) -> dict:
-    """Show local changes to these tabs' leads. Rows without a tab can't be matched, so they're left alone."""
+    """
+    Hide leads deleted locally, and add these tabs' locally added leads and any new headings. Edits are
+    already in the rows. Rows without a tab can't be matched, so they're left alone.
+    """
     overrides = _load_overrides()
     deleted = set(overrides["deleted"])
     titles = {_tab_key(tab): tab for tab in tabs}
@@ -904,16 +917,15 @@ def _apply_local_overrides(data: dict, tabs: tuple = ()) -> dict:
             key = _override_key(r["_sheet_tab"], r["_row_num"])
             if key in deleted:
                 continue
-            changes = overrides["updated"].get(key, {})
-            _apply_changes(row_copy, changes)
-            changed_names.extend(changes)
+            changed_names.extend(_without_copies(overrides["updated"].get(key, {}), headers))
         final_rows.append(row_copy)
 
     for added in overrides["added"]:
         title = titles.get(_tab_key(added["_sheet_tab"]))
         if title:
-            final_rows.append({**_added_lead(added), "_sheet_tab": title})
-            changed_names.extend(added)
+            lead = {**_added_lead(added), "_sheet_tab": title}
+            final_rows.append(lead)
+            changed_names.extend(lead["_values"])
 
     for name in changed_names:
         if not name.startswith("_") and not any(n in headers for n in _names_for(name)):
@@ -1001,13 +1013,12 @@ def _one_save_at_a_time(save):
             return save(*args, **kwargs)
     return locked
 
-def _shown_lead(columns: list, cells: list, tab: str, row_num: int, is_sept: bool) -> Optional[dict]:
-    """A row's lead as the user is shown it, including any local changes."""
-    lead = _sept_lead_from_row(columns, cells, row_num) if is_sept else _lead_from_row(columns, cells, tab)
-    if lead:
-        _apply_changes(lead, _load_overrides()["updated"].get(_override_key(tab, row_num), {}))
-        _show_all_names(lead)
-    return lead
+def _lead_in_row(columns: list, cells: list, tab: str, row_num: int, is_sept: bool) -> Optional[dict]:
+    """A row's lead as loading returns it, including any local changes."""
+    changes = _load_overrides()["updated"].get(_override_key(tab, row_num))
+    if is_sept:
+        return _sept_lead_from_row(columns, cells, row_num, changes)
+    return _lead_from_row(columns, cells, tab, changes)
 
 def _find_row(service, sheet_url: str, range_name: str, row_num: int, row_version: str, tab_required: bool) -> dict:
     """
@@ -1046,7 +1057,7 @@ def _find_row(service, sheet_url: str, range_name: str, row_num: int, row_versio
     if not cells or _row_version(cells) != row_version:
         raise LeadChangedError()
     columns = _tab_columns(values[0])
-    lead = _shown_lead(columns, cells, tab["title"], row_num, is_sept)
+    lead = _lead_in_row(columns, cells, tab["title"], row_num, is_sept)
     if not lead:
         raise LeadChangedError()
     return {
@@ -1058,8 +1069,7 @@ def _find_row(service, sheet_url: str, range_name: str, row_num: int, row_versio
         "is_sept": is_sept,
         "values": values,
         "cells": cells,
-        "sources": _sources(columns, cells, is_sept),
-        "lead": lead,  # As the user was shown it, including any local changes
+        "lead": lead,
     }
 
 def _read_row(service, found: dict, render_option: str = "FORMATTED_VALUE") -> list:
@@ -1099,6 +1109,14 @@ def _column_changes(edits: dict, old_values: dict, columns: list, values: dict, 
             group = [c for c in group if values.get(c) and _is_same(name, values[c], old_values[name], from_form=False)]
         changes.update(dict.fromkeys(group, value))
     return changes
+
+def _local_changes(values: dict, edits: dict, is_sept: bool = False) -> dict:
+    """What to save locally, using the same rules as the sheet. A field without a column uses its group's first name."""
+    columns = list(values)
+    new = {_names_for(name)[0]: value for name, value in _by_priority(edits) if not _columns_for(name, columns)}
+    old_values = {name: values.get(_source(name, values, is_sept), "") for name in edits}
+    one_value = {name: _has_one_value(name, columns, values) for name in edits}
+    return {**new, **_column_changes(edits, old_values, columns, values, one_value)}
 
 def _cells_to_write(row: dict, columns: list, edits: dict, old_values: dict, one_value: dict) -> dict:
     """{column number: new value}, without cells that already have it."""
@@ -1323,11 +1341,11 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
     if row_num < 0:
         overrides = _load_overrides(for_saving=True)
         added = _find_added_lead(overrides, row_num)
-        lead = _shown_added_lead(added)
-        added.update(_shown_changes(lead, _changed_fields(lead, submitted)))
+        lead = _added_lead(added)
+        added.update(_local_changes(lead["_values"], _changed_fields(_for_screens(lead), submitted)))
         _save_overrides(overrides)
         _cache.clear()
-        shown = {name: value for name, value in _shown_added_lead(added).items() if not name.startswith("_")}
+        shown = {name: value for name, value in _for_screens(_added_lead(added)).items() if not name.startswith("_")}
         return {"ok": True, "local_fallback": True, "lead": shown}
 
     row_version = lead_data.get("_row_version")
@@ -1338,10 +1356,10 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
     service = _get_service()
     found = _find_row(service, sheet_url, range_name, row_num, row_version, tab_required)
     lead = found["lead"]
-    fields = _changed_fields(lead, submitted)
+    fields = _changed_fields(_for_screens(lead), submitted)
     own_columns = _tab_columns(found["values"][0])
     own_values = {name: str(cell).strip() for name, cell in zip(own_columns, found["cells"])}
-    old_values = {name: own_values.get(found["sources"].get(name), "") for name in fields}
+    old_values = {name: own_values.get(_source(name, own_values, found["is_sept"]), "") for name in fields}
     one_value = {name: _has_one_value(name, own_columns, own_values) for name in fields}
     if found["tab"].strip().lower() == "pr leads" and old_values.get("Requirement", "").upper() not in ("", "PR"):
         raise HiddenValueError()
@@ -1370,26 +1388,33 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
 
         def forget_old_values(overrides):
             """The sheet now has the newer value, which an old local one would hide."""
-            local = overrides["updated"].get(_override_key(final_range, found["row"]), {})
-            for field, value in fields.items():
-                if _columns_for(field, columns) or not value:
-                    for name in _shown_changes(lead, {field: value}):
-                        local.pop(name, None)
+            key = _override_key(final_range, found["row"])
+            if key in overrides["updated"]:
+                changed = {
+                    **_local_changes(lead["_values"], fields, found["is_sept"]),
+                    **_column_changes(fields, old_values, columns, own_values, one_value),
+                }
+                stored = {name for name, value in changed.items() if _columns_for(name, columns) or not value}
+                local = _without_copies(overrides["updated"][key], own_columns)
+                overrides["updated"][key] = {name: value for name, value in local.items() if name not in stored}
 
         _update_overrides_after_save(forget_old_values)
         _cache.clear()
         headings = found["values"][0] + [name or "" for name in columns[len(found["values"][0]):]]
-        shown = _shown_lead(_tab_columns(headings), new_cells, final_range, found["row"], found["is_sept"])
-        return {"ok": True, "row_version": new_version, "lead": shown}
+        saved_lead = _lead_in_row(_tab_columns(headings), new_cells, final_range, found["row"], found["is_sept"])
+        return {"ok": True, "row_version": new_version, "lead": saved_lead and _for_screens(saved_lead)}
     except HttpError as e:
         if e.resp.status == 403:
             overrides = _load_overrides(for_saving=True)
-            local = overrides["updated"].setdefault(_override_key(final_range, found["row"]), {})
-            local.update(_shown_changes(lead, fields))
+            key = _override_key(final_range, found["row"])
+            overrides["updated"][key] = {
+                **_without_copies(overrides["updated"].get(key, {}), own_columns),
+                **_local_changes(lead["_values"], fields, found["is_sept"]),
+            }
             _save_overrides(overrides)
             _cache.clear()
-            shown = _shown_lead(_tab_columns(found["values"][0]), found["cells"], final_range, found["row"], found["is_sept"])
-            return {"ok": True, "local_fallback": True, "row_version": row_version, "lead": shown}
+            saved_lead = _lead_in_row(own_columns, found["cells"], final_range, found["row"], found["is_sept"])
+            return {"ok": True, "local_fallback": True, "row_version": row_version, "lead": _for_screens(saved_lead)}
         raise e
 
 @_one_save_at_a_time
