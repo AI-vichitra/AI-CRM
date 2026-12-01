@@ -904,6 +904,9 @@ export default function ActionConversationModal({
                     >
                       <option value="Retainer">Retainer</option>
                       <option value="Project">Project</option>
+                      {!["Retainer", "Project"].includes(editProjectType) && (
+                        <option value={editProjectType}>{editProjectType}</option>
+                      )}
                     </select>
                   </div>
 
@@ -987,6 +990,8 @@ export default function ActionConversationModal({
                           {st}
                         </option>
                       ))}
+                      {/* Otherwise, it would look like the first choice, and the user would replace a value they can't see. */}
+                      {!STATUS_OPTIONS.includes(editStatus) && <option value={editStatus}>{editStatus}</option>}
                     </select>
                   </div>
 

@@ -989,3 +989,29 @@ describe("the edit window after a save", () => {
     expect((await screen.findAllByText("Calculated by the server")).length).toBeGreaterThan(0);
   });
 });
+
+describe("dropdowns show the lead's own value, even if it isn't one of the choices", () => {
+  const fields = { Status: "Trial", "Type of Project": "Monthly retainer", "Follow up date": "20-11-2026" };
+
+  it.each(["Trial", "Monthly retainer"])("in the edit window, for %s", async (value) => {
+    const { user } = await open("followups", { "Active Leads": [lead({ Company: "Acme", ...fields })] });
+    await user.click(screen.getByTitle("Edit lead details"));
+    await user.click(screen.getByTitle("Edit Lead Details"));
+
+    const form = screen.getByRole("button", { name: "Save Changes" }).closest("form")!;
+    expect(within(form).getByDisplayValue(value)).toBeTruthy();
+  });
+
+  it.each(["Contacted", "Trial", "Limited"])("in the tender form, for %s", async (value) => {
+    const { user } = await open(
+      "tenders",
+      { "Active Leads": [lead({ Company: "City Council", Source: "Tender", Stage: "Contacted", "Tender Type": "Limited", ...fields })] },
+      ["Tender Type", ...HEADERS]
+    );
+    await user.click(await screen.findByTitle("Open Tender Detail Page"));
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+
+    const form = screen.getByRole("button", { name: "Save Tender" }).closest("form")!;
+    expect(within(form).getByDisplayValue(value)).toBeTruthy();
+  });
+});

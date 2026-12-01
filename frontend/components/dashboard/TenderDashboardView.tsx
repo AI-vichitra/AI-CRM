@@ -1205,6 +1205,14 @@ export default function TenderDashboardView({
   );
 }
 
+// A lead's own value might not be one of a dropdown's choices. Without it, the dropdown would show the first
+// choice, and the user would replace a value they can't see.
+function OwnValueOption({ value, choices }: { value: string | undefined; choices: readonly string[] }) {
+  return value && !choices.includes(value) ? <option value={value}>{value}</option> : null;
+}
+
+const STATUS_CHOICES = ["Active", "Hot", "Warm", "Cold", "Pending", "Won", "Lost"];
+
 // Standalone Modal Form for Tender Creation and Editing
 function TenderFormModal({
   isOpen,
@@ -1415,6 +1423,7 @@ function TenderFormModal({
                 {TENDER_STAGES.map(s => (
                   <option key={s} value={s}>{s}</option>
                 ))}
+                <OwnValueOption value={formData[fieldNames.stage]} choices={TENDER_STAGES} />
               </select>
             </div>
 
@@ -1435,6 +1444,7 @@ function TenderFormModal({
                 <option value="Pending">Pending</option>
                 <option value="Won">Won</option>
                 <option value="Lost">Lost</option>
+                <OwnValueOption value={formData[fieldNames.status]} choices={STATUS_CHOICES} />
               </select>
             </div>
 
@@ -1465,6 +1475,7 @@ function TenderFormModal({
                 {TENDER_TYPES.map(t => (
                   <option key={t} value={t}>{t}</option>
                 ))}
+                <OwnValueOption value={formData[fieldNames.type]} choices={TENDER_TYPES} />
               </select>
             </div>
 
