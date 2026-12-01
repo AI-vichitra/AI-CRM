@@ -41,12 +41,15 @@ export default function DashboardShell({ children }: DashboardShellProps) {
   // Google sign-in returns to this page, even when it fails, so the reason has to be passed on from here.
   const getLoginUrl = () => {
     const params = new URLSearchParams();
+    const pageParams = new URLSearchParams(searchParams.toString());
     for (const name of ["auth", "error"]) {
-      const value = searchParams.get(name);
+      const value = pageParams.get(name);
       if (value) params.set(name, value);
+      pageParams.delete(name);
     }
-    const query = params.toString();
-    return query ? `/login?${query}` : "/login";
+    const query = pageParams.toString();
+    params.set("next", query ? `${pathname}?${query}` : pathname);
+    return `/login?${params}`;
   };
 
   useEffect(() => {

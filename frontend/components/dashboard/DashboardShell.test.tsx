@@ -55,3 +55,15 @@ it("doesn't report a failed sign-in when there wasn't one", async () => {
   expect(url.searchParams.has("auth")).toBe(false);
   expect(url.searchParams.has("error")).toBe(false);
 });
+
+it.each([
+  { path: "/dashboard", search: "tab=proposals", next: "/dashboard?tab=proposals" },
+  { path: "/admin", search: "", next: "/admin" },
+  { path: "/dashboard", search: "tab=followups&auth=failure&error=Cancelled", next: "/dashboard?tab=followups" },
+  { path: "/dashboard", search: "auth=failure&error=Cancelled", next: "/dashboard" },
+])("remembers $next for after sign-in", async ({ path, search, next }) => {
+  const url = await redirectFrom(path, search);
+
+  expect(url.pathname).toBe("/login");
+  expect(url.searchParams.get("next")).toBe(next);
+});
