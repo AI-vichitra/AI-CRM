@@ -12,6 +12,7 @@ from email.mime.text import MIMEText
 from email.header import Header
 
 from app.config import settings
+from app.dates import parse_date_before_text
 from app.services import config_service, sheets_service
 from app.services.email_components import (
     render_preheader,
@@ -124,33 +125,6 @@ def get_email_recipients(override_recipient: Optional[str] = None) -> Tuple[List
 # ---------------------------------------------------------------------------
 # Formatting & Parsing Helpers
 # ---------------------------------------------------------------------------
-
-def robust_parse_date(date_val: Any) -> Optional[datetime.date]:
-    """Parse common CRM date formats into datetime.date."""
-    if not date_val:
-        return None
-    date_str = str(date_val).strip()
-    if not date_str or date_str in ["—", "-", "placeholder", "nan", "none"]:
-        return None
-
-    clean = re.sub(r'[\/\.]', '-', date_str.split()[0].strip())
-    for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d-%m-%y", "%m-%d-%Y", "%m-%d-%y"):
-        try:
-            return datetime.strptime(clean, fmt).date()
-        except ValueError:
-            pass
-
-    parts = clean.split("-")
-    if len(parts) == 3:
-        try:
-            p1, p2, p3 = int(parts[0]), int(parts[1]), int(parts[2])
-            if p3 < 100: p3 += 2000
-            if p1 > 1900: return datetime(p1, p2, p3).date()
-            if p3 > 1900: return datetime(p3, p2, p1).date()
-        except Exception:
-            pass
-    return None
-
 
 def parse_num(val: Any) -> float:
     """Parse currency/numeric string safely."""
@@ -268,7 +242,7 @@ def fetch_pipeline_digest_data() -> Dict[str, Any]:
         company = (r.get("Company") or "").strip()
         if not company or is_test_record(company):
             continue
-        d = robust_parse_date(r.get("Date"))
+        d = parse_date_before_text(r.get("Date"))
         if d:
             sorted_by_date.append((d, r))
             if d == yesterday:
@@ -300,7 +274,7 @@ def fetch_pipeline_digest_data() -> Dict[str, Any]:
             continue
 
         if "proposal to be sent" in stg or "portfolio to be sent" in stg:
-            dline = robust_parse_date(r.get("Deadline")) or robust_parse_date(r.get("Follow up date"))
+            dline = parse_date_before_text(r.get("Deadline")) or parse_date_before_text(r.get("Follow up date"))
             proposals_to_send_raw.append({"row": r, "target_date": dline})
 
     def proposal_sort_key(item):
@@ -332,7 +306,7 @@ def fetch_pipeline_digest_data() -> Dict[str, Any]:
             continue
 
         if "proposal sent" in stg or "portfolio sent" in stg:
-            sent_d = robust_parse_date(r.get("Date")) or robust_parse_date(r.get("Follow up date"))
+            sent_d = parse_date_before_text(r.get("Date")) or parse_date_before_text(r.get("Follow up date"))
             if sent_d:
                 days_ago = (today - sent_d).days
                 val = _val(r)

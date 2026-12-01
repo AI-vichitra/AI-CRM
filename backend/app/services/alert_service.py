@@ -1,41 +1,11 @@
 import re
 from datetime import datetime, timedelta
+from app.dates import parse_date_before_text
 from app.services import config_service, sheets_service, email_service, db_service
-
-def parse_date(date_str: str):
-    """Parse common date formats used in sheets into a datetime.date object."""
-    if not date_str or not date_str.strip():
-        return None
-    # Strip any time component if present
-    date_part = date_str.split()[0].strip()
-    # Normalize separators
-    date_part = date_part.replace("/", "-").replace(".", "-")
-    
-    # Try parsing patterns (strictly DD-MM-YYYY and YYYY-MM-DD)
-    for fmt in ("%Y-%m-%d", "%d-%m-%Y"):
-        try:
-            return datetime.strptime(date_part, fmt).date()
-        except ValueError:
-            continue
-            
-    # Try custom parts extraction in case of DD-MM-YYYY
-    parts = date_part.split("-")
-    if len(parts) == 3:
-        try:
-            p1, p2, p3 = int(parts[0]), int(parts[1]), int(parts[2])
-            # Check YYYY-MM-DD
-            if p1 > 1900:
-                return datetime(p1, p2, p3).date()
-            # Default strictly to DD-MM-YYYY
-            return datetime(p3, p2, p1).date()
-        except ValueError:
-            pass
-            
-    return None
 
 def is_date_tomorrow(date_str: str) -> bool:
     """Check if the given date is exactly tomorrow (1 day ahead of local time)."""
-    parsed = parse_date(date_str)
+    parsed = parse_date_before_text(date_str)
     if not parsed:
         return False
     # Check against local date offset (+05:30)

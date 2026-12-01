@@ -162,3 +162,15 @@ class TestLocalChanges:
         write_local_file({"updated": {"2": {"Company": "Acme", "Deadline": "09-12-2026", "Due": "01-12-2026"}}})
 
         assert (load()[0]["Deadline"], load()[0]["Due"]) == ("09-12-2026", "01-12-2026")
+
+
+def test_reminders_read_two_digit_years_and_dates_with_text_after_them(use_sheet, emailed):
+    short_date = f"{TOMORROW[:6]}{TOMORROW[-2:]}"  # Such as 02-12-26
+    use_sheet({"Active Leads": [
+        ["Company", "Stage", "Follow up date", "POC email"],
+        ["Acme", "Contacted", short_date, "short@cog"],
+        ["Globex", "Contacted", f"{TOMORROW} call after lunch", "text@cog"],
+        ["Initech", "Contacted", f"{short_date} call after lunch", "both@cog"],
+    ]})
+
+    assert emailed() == ["short@cog", "text@cog", "both@cog"]

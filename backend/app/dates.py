@@ -40,3 +40,9 @@ def parse_date(value: Any) -> Optional[datetime.date]:
         return datetime.date(year, month, day)
     except ValueError:
         return None
+
+def parse_date_before_text(value: Any) -> Optional[datetime.date]:
+    """Reads a date, even if there's other text after it."""
+    # Emails only need the day. Saving must use parse_date, because losing the text would lose someone's note.
+    text = str(value or "").strip()
+    return parse_date(text) or parse_date(re.sub(r"\s.*", "", text, flags=re.DOTALL))
