@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, Suspense } from "react";
+import React, { useState, useEffect, useRef, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import DashboardShell from "../../components/dashboard/DashboardShell";
@@ -217,6 +217,7 @@ function DashboardContent() {
   const tab = searchParams.get("tab") || "dashboard";
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [sheetData, setSheetData] = useState<SheetData | null>(null);
+  const hasLoaded = useRef(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [isBuilderOpen, setIsBuilderOpen] = useState(false);
@@ -253,6 +254,7 @@ function DashboardContent() {
         api.getSheetData(bypassCache, "Internal Leads").catch(() => null),
         api.getSheetData(bypassCache, "PR Leads").catch(() => null),
       ]);
+      hasLoaded.current = true;
       setSummary(sum);
       setSheetData(data);
       setInternalLeadsData(internalData);
@@ -283,8 +285,9 @@ function DashboardContent() {
         }
       }
     } catch (err: any) {
-      // Data loads before the shell's redirect to the login page finishes, so signed-out people get a 401 here.
-      if (err.status !== 401) {
+      // The shell only redirects signed-out people when the page opens. Once leads are showing, a hidden 401
+      // would make old leads look current. Loads can overlap, so this is a ref: state could be out of date.
+      if (err.status !== 401 || hasLoaded.current) {
         toast.error(err.message || "Failed to load CRM data");
       }
     } finally {
