@@ -8,5 +8,7 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./vitest.setup.ts"],
     restoreMocks: true,
+    // Tests that type into the full dashboard can take almost 5 seconds, which is the default limit.
+    testTimeout: 20000,
   },
 });
