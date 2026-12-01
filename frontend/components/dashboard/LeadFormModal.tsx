@@ -209,7 +209,8 @@ export default function LeadFormModal({
     if (!isOpen) return;
     setTimesFilled((times) => times + 1);
 
-    if (initialData && Object.keys(initialData).length > 0) {
+    // A new lead can start with values like Source, so only a lead with a row is an edit.
+    if (initialData?._row_num) {
       // Determine if lead is Retainer or Project
       const isRetainer =
         Boolean(initialData["Retainer Cost"] && String(initialData["Retainer Cost"]).trim()) ||
@@ -292,7 +293,7 @@ export default function LeadFormModal({
       setPocEmail("");
       setPocPhone("");
       setCogPoc(defaultCogPoc || "");
-      setSource("");
+      setSource(shownValue("source"));
       if (currentTab === "pr_leads") {
         setSelectedRequirements(["PR"]);
       } else {
@@ -305,7 +306,7 @@ export default function LeadFormModal({
 
       const emptyGeneric: Record<string, string> = {};
       genericHeaders.forEach((h) => {
-        emptyGeneric[h] = "";
+        emptyGeneric[h] = String(initialData?.[h] || "");
       });
       setGenericFormData(emptyGeneric);
     }

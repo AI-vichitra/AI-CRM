@@ -17,9 +17,13 @@ async function addLead(user: UserEvent, company: string) {
   await user.click(screen.getByRole("button", { name: "+ Add Lead" }));
   await user.type(screen.getByPlaceholderText("Enter Company or Brand Name..."), company);
   await user.type(screen.getByPlaceholderText("Enter Company POC Name..."), "Meera");
+  await user.clear(screen.getByPlaceholderText("Enter Cog POC Name..."));
   await user.type(screen.getByPlaceholderText("Enter Cog POC Name..."), "Asha");
-  await user.click(screen.getByText("Select requirements..."));
-  await user.click(screen.getByText("BRANDING"));
+  // The PR list starts with PR already chosen
+  if (screen.queryByText("Select requirements...")) {
+    await user.click(screen.getByText("Select requirements..."));
+    await user.click(screen.getByText("BRANDING"));
+  }
   await user.type(screen.getByPlaceholderText(/^Enter (Retainer Cost|Revenue Estimations)/), "50000");
   await user.click(screen.getByRole("button", { name: "Add Lead" }));
 }
@@ -296,5 +300,28 @@ describe("choosing a stage", () => {
 
     expect(api.updateLead).toHaveBeenCalledTimes(1);
     expect(api.updateLead).toHaveBeenCalledWith(2, expect.objectContaining({ Stage: "Pitch" }), "Active Leads");
+  });
+});
+
+describe("a new lead's form", () => {
+  it("starts with the normal defaults and the screen's source", async () => {
+    const user = await openDashboard("active_leads", { "Active Leads": [lead({ Company: "Acme" })] });
+
+    await user.click(screen.getByRole("button", { name: "+ Add Lead" }));
+
+    // The clock in these tests is 15 November 2026.
+    expect(document.querySelector<HTMLInputElement>("input[type=date]")!.value).toBe("2026-11-15");
+    expect((screen.getByPlaceholderText("Enter Cog POC Name...") as HTMLInputElement).value).toBe("Asha");
+    expect(screen.getByDisplayValue("Linkedin")).toBeTruthy();
+    expect(screen.getByPlaceholderText(/^Enter Retainer Cost/)).toBeTruthy();
+  });
+
+  it("has PR chosen on the PR list", async () => {
+    const user = await openDashboard("pr_leads", { "PR Leads": [lead({ Company: "Herald", _sheet_tab: "PR Leads" })] });
+
+    await user.click(screen.getByRole("button", { name: "+ Add Lead" }));
+
+    expect(screen.getByText("1 selected")).toBeTruthy();
+    expect(screen.queryByText("Select requirements...")).toBeNull();
   });
 });
