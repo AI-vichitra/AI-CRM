@@ -454,3 +454,31 @@ it("keeps what was typed in a new lead's form when a load finishes late", async 
 
   expect((screen.getByPlaceholderText("Enter Company or Brand Name...") as HTMLInputElement).value).toBe("Newco");
 });
+
+it("saves only the fields Inbound's form shows, even if it was opened before its headings loaded", async () => {
+  const user = await openDashboard("pr_leads", { "PR Leads": [lead({ Company: "Herald", _sheet_tab: "PR Leads" })] });
+  const rows = (headers: string[]) => ({
+    headers, rows: [], total: 0, hidden_count: 0, unhidden_count: 0, configured: true, is_mock: false,
+  });
+  const finishLoads: (() => void)[] = [];
+  vi.mocked(api.getSheetData).mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        const headers = ["Date", "Company", "Cog POC Name"];
+        finishLoads.push(() => resolve(rows(headers)));
+      })
+  );
+  await goToScreen("internal_leads");
+  await user.click(screen.getByRole("button", { name: "+ Add Lead" })); // Still showing the headings of the screen before
+  await user.type(screen.getByPlaceholderText("Enter Company..."), "Newco");
+  await user.type(screen.getByPlaceholderText("Enter Phone..."), "9800000000");
+  await act(async () => finishLoads.forEach((finish) => finish()));
+  await user.type(screen.getByPlaceholderText("Enter Cog POC Name..."), "Ravi");
+
+  await user.click(screen.getByRole("button", { name: "Save Changes" }));
+
+  expect(api.addLead).toHaveBeenCalledWith(
+    { Date: "2026-11-15", Company: "Newco", "Cog POC Name": "Ravi", "Lead Type": "" },
+    "Active Leads"
+  );
+});

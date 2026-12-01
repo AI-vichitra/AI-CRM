@@ -352,7 +352,8 @@ export default function LeadFormModal({
 
     try {
       if (!isActiveLeadsMode) {
-        await onSave(genericFormData);
+        // The form can still hold boxes from headings that were replaced by a load, and the user can't see them.
+        await onSave(Object.fromEntries(genericHeaders.map((h) => [h, genericFormData[h] || ""])));
         onClose();
         return;
       }
