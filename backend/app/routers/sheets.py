@@ -21,7 +21,6 @@ def get_sheet_data(bypass_cache: bool = False, sheet_range: Optional[str] = None
     sheet_url = cfg.get("sheet_url")
     range_name = sheet_range or cfg.get("sheet_range", "Active Leads")
     
-    # If not configured, we fetch mock data and flag configured as False
     is_configured = bool(sheet_url)
     
     try:
@@ -79,7 +78,6 @@ def oauth_auth(redirect_url: str = "", mode: Optional[str] = None, user_session:
             detail="Google Client ID and Client Secret are not configured in your backend/.env file."
         )
     
-    # Determine if this is an admin connecting Google Sheets or a regular user signing in
     is_sheets_connection = mode == "sheets"
     state_data = {"redirect_url": _site_url(redirect_url), "mode": "sheets" if is_sheets_connection else "login"}
 
@@ -200,12 +198,10 @@ def oauth_callback(
             "id_token": credentials.id_token
         }
 
-        # Save spreadsheet credentials only if admin sheets setup
         if is_admin_setup and credentials.refresh_token:
             with open(_get_token_path(), "w") as f:
                 _json.dump(creds_data, f)
             
-        # Parse user info from id_token
         user_info = {}
         id_token = creds_data.get("id_token", "")
         if id_token:
@@ -220,7 +216,6 @@ def oauth_callback(
         name = user_info.get("name", "")
         picture = user_info.get("picture", "")
 
-        # Save user to DB and get UUID
         user_uuid = db_service.upsert_user(email, name, picture) if email else ""
 
         session_data = {
@@ -349,7 +344,6 @@ async def import_leads_file(file: UploadFile = File(...)):
             wb = openpyxl.load_workbook(io.BytesIO(contents), data_only=True)
             sheet = wb.active
             if sheet:
-                # Iterate and filter only hidden/empty rows
                 for r_idx in range(1, sheet.max_row + 1):
                     if r_idx in sheet.row_dimensions and sheet.row_dimensions[r_idx].hidden:
                         continue
@@ -373,12 +367,10 @@ async def import_leads_file(file: UploadFile = File(...)):
     if not rows_list:
         raise HTTPException(status_code=400, detail="The uploaded file is empty.")
 
-    # Process headers
     from app.services.sheets_service import _deduplicate_headers
     raw_headers = rows_list[0]
     headers = _deduplicate_headers(raw_headers)
     
-    # Process data rows
     rows_data = rows_list[1:]
     normalized_rows = []
     

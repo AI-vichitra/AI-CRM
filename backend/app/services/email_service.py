@@ -29,9 +29,6 @@ from app.services.email_components import (
     TEXT_MUTED,
 )
 
-# ---------------------------------------------------------------------------
-# Core SMTP Dispatch
-# ---------------------------------------------------------------------------
 
 def send_email(
     to_email: Union[str, List[str]],
@@ -120,9 +117,6 @@ def get_email_recipients(override_recipient: Optional[str] = None) -> Tuple[List
         return valid_prod or ["kanishk@cogculture.agency"], valid_bcc, False
 
 
-# ---------------------------------------------------------------------------
-# Formatting & Parsing Helpers
-# ---------------------------------------------------------------------------
 
 def parse_num(val: Any) -> float:
     """Parse currency/numeric string safely."""
@@ -164,9 +158,6 @@ def is_test_record(company_name: str) -> bool:
     return clean in ["ldmckjvc r", "test", "test lead", "placeholder", "demo", "sample"]
 
 
-# ---------------------------------------------------------------------------
-# Data Collection & Dynamic Pipeline Analytics
-# ---------------------------------------------------------------------------
 
 def fetch_pipeline_digest_data() -> Dict[str, Any]:
     """Gathers, dedupes, and analyzes live CRM data across all tabs."""
@@ -190,7 +181,6 @@ def fetch_pipeline_digest_data() -> Dict[str, Any]:
     today = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()
     yesterday = today - timedelta(days=1)
 
-    # ── 1. Deduplicate & Clean Hot Leads ──────────────────────────────────
     hot_leads_map: Dict[str, Dict[str, Any]] = {}
     audit_deduped_hot: List[str] = []
     audit_filtered_test: List[str] = []
@@ -233,7 +223,6 @@ def fetch_pipeline_digest_data() -> Dict[str, Any]:
     hot_leads.sort(key=_val, reverse=True)
     hot_pipeline_value = sum(_val(r) for r in hot_leads)
 
-    # ── 2. Recent & New Intake Leads ──────────────────────────────────────
     leads_yesterday = []
     sorted_by_date = []
     for r in all_rows:
@@ -259,7 +248,6 @@ def fetch_pipeline_digest_data() -> Dict[str, Any]:
         src = (r.get("Lead Source") or r.get("Source") or "Direct / Inbound").strip()
         intake_source_counts[src] = intake_source_counts.get(src, 0) + 1
 
-    # ── 3. Proposals To Be Sent ───────────────────────────────────────────
     proposals_to_send_raw = []
     for r in all_rows:
         company = (r.get("Company") or "").strip()
@@ -288,7 +276,6 @@ def fetch_pipeline_digest_data() -> Dict[str, Any]:
         or (p["row"].get("Cog POC") or "").strip().lower() in ["unassigned", "none", "—"]
     )
 
-    # ── 4. Proposals Follow-ups (Cadence & Overdue) ───────────────────────
     followups_due = []
     followups_overdue_all = []
     deduped_followups_map: Dict[str, Dict[str, Any]] = {}
@@ -352,9 +339,6 @@ def fetch_pipeline_digest_data() -> Dict[str, Any]:
     }
 
 
-# ---------------------------------------------------------------------------
-# Helper: Build meta line for a lead row
-# ---------------------------------------------------------------------------
 
 def _meta(parts: List[str]) -> str:
     """Join non-empty parts with a middot separator."""
@@ -383,9 +367,6 @@ def _val_str(r: Dict[str, Any]) -> str:
     return format_inr_compact(v) if v > 0 else ""
 
 
-# ---------------------------------------------------------------------------
-# Template 1: Daily Leads & New Intake Digest
-# ---------------------------------------------------------------------------
 
 def build_daily_leads_digest_html(
     data: Dict[str, Any],
@@ -415,7 +396,6 @@ def build_daily_leads_digest_html(
         f"{format_inr_compact(hot_val)} pipeline"
     )
 
-    # ── KPI Strip (2×2 grid) ──────────────────────────────────────────────
     intake_label   = "New Leads" if is_yesterday else "Recent Leads"
     intake_subtext = "Added yesterday" if is_yesterday else "Top 6 recent"
     intake_val_sub = (
@@ -431,7 +411,6 @@ def build_daily_leads_digest_html(
                                      "subtext": intake_val_sub,                     "value_color": "#111827"},
     ]
 
-    # ── Executive Summary ─────────────────────────────────────────────────
     top_deal   = hot_leads[0] if hot_leads else None
     sec_deal   = hot_leads[1] if len(hot_leads) > 1 else None
     src_summary = ", ".join(f"{src} ({cnt})" for src, cnt in source_counts.items())
@@ -467,7 +446,6 @@ def build_daily_leads_digest_html(
         "text": f"Source — {src_summary}." if src_summary else "No source data available.",
     })
 
-    # ── Section 1: Hot Pipeline ───────────────────────────────────────────
     hot_cards = ""
     for idx, r in enumerate(hot_leads, 1):
         comp  = (r.get("Company") or "Lead").strip()
@@ -497,7 +475,6 @@ def build_daily_leads_digest_html(
             border_left_color="#dc2626" if idx == 1 else "",
         )
 
-    # ── Section 2: Intake / New Leads ────────────────────────────────────
     new_cards = ""
     for idx, r in enumerate(display_leads, 1):
         comp  = (r.get("Company") or "Lead").strip()
@@ -553,9 +530,6 @@ def build_daily_leads_digest_html(
     return subject, html
 
 
-# ---------------------------------------------------------------------------
-# Template 2: Daily Proposals & Follow-up Action Alert
-# ---------------------------------------------------------------------------
 
 def build_proposals_followup_alert_html(
     data: Dict[str, Any],
@@ -584,7 +558,6 @@ def build_proposals_followup_alert_html(
         f"{format_inr_compact(total_val_at_risk)} at risk"
     )
 
-    # ── KPI Strip ─────────────────────────────────────────────────────────
     kpis = [
         {
             "label": "Proposals to Send",
@@ -612,7 +585,6 @@ def build_proposals_followup_alert_html(
         },
     ]
 
-    # ── Executive Summary ─────────────────────────────────────────────────
     summary_items = []
     if unassigned_count > 0:
         summary_items.append({
@@ -643,7 +615,6 @@ def build_proposals_followup_alert_html(
         ),
     })
 
-    # ── Part 1: Proposals to Send ─────────────────────────────────────────
     to_send_cards = ""
     for idx, item in enumerate(proposals_to_send, 1):
         r    = item["row"]
@@ -688,7 +659,6 @@ def build_proposals_followup_alert_html(
             note=note,
         )
 
-    # ── Part 2: Top 10 Overdue Follow-ups ────────────────────────────────
     top_overdue_list = followups_overdue_all[:10]
     overdue_cards = ""
     for idx, item in enumerate(top_overdue_list, 1):
@@ -708,7 +678,6 @@ def build_proposals_followup_alert_html(
         if c_email:
             contact_parts.append(f'<a href="mailto:{c_email}" style="color:#2563eb; font-weight:600;">Email</a>')
 
-        # Days badge color
         if days_ago >= 21:
             badge = render_status_badge(f"{days_ago}d overdue", "overdue")
         elif days_ago >= 11:
@@ -776,9 +745,6 @@ def build_proposals_followup_alert_html(
     return subject, html
 
 
-# ---------------------------------------------------------------------------
-# Dispatch & Preview Operations
-# ---------------------------------------------------------------------------
 
 def dispatch_daily_leads_digest(override_recipient: Optional[str] = None) -> Dict[str, Any]:
     recipients, bcc_recipients, is_test_mode = get_email_recipients(override_recipient)

@@ -179,7 +179,6 @@ def _fetch_public_csv(sheet_url: str) -> dict:
     headers = _deduplicate_headers(rows_list[0])
     rows = rows_list[1:]
     
-    # Normalize rows to match header length and filter out empty rows/headers
     normalized = []
     for idx, row in enumerate(rows):
         row_dict = {}
@@ -607,13 +606,11 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
     if not bypass_cache and cache_key in _cache:
         return _copy_rows(_cache[cache_key])
 
-    # Try Google Sheets API v4 first
     try:
         sheet_id = _extract_sheet_id(sheet_url)
         gid = _extract_gid(sheet_url)
         service = _get_service()
 
-        # 1. Fetch spreadsheet metadata to discover sheet tabs
         sheet_title_map = {}
         first_sheet_title = range_name
         sept_tab_title = None
@@ -637,7 +634,6 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
                         sept_tab_title = s_title
                         break
             
-            # Match requested range_name against existing sheet titles
             if range_name and range_name.strip().lower() in sheet_title_map:
                 actual_title = sheet_title_map[range_name.strip().lower()]
                 for s in sheets:
@@ -661,7 +657,6 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
             print(f"Failed to fetch sheet metadata (falling back to range '{range_name}'): {meta_err}")
             final_range = range_name
 
-        # 2. Fetch row visibility metadata (hiddenByUser, hiddenByFilter)
         row_metadata_list = []
         try:
             meta_res = service.spreadsheets().get(
@@ -717,7 +712,6 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
                 row_dict["_sheet_tab"] = final_range
                 row_dict["_row_version"] = _row_version(row)
 
-                # Detect if row is hidden or collapsed in Google Sheet
                 meta_info = row_metadata_list[grid_row_idx] if grid_row_idx < len(row_metadata_list) else {}
                 is_hidden = bool(meta_info.get("hiddenByUser", False) or meta_info.get("hiddenByFilter", False))
                 row_dict["_is_hidden"] = is_hidden
@@ -1287,14 +1281,12 @@ def append_lead_row(sheet_url: str, range_name: str, lead_data: dict) -> dict:
         return leads_service.add_lead(lead_data)
     
     clean_data = _clean_lead_payload(lead_data)
-    # Remove Lead ID if present
     clean_data.pop("Lead ID", None)
 
     service = _get_service()
     sheet_id = _extract_sheet_id(sheet_url)
     gid = _extract_gid(sheet_url)
 
-    # 1. Fetch spreadsheet metadata to map gid to title or match range_name
     metadata = service.spreadsheets().get(spreadsheetId=sheet_id).execute()
     sheets = metadata.get("sheets", [])
     target_title = None
@@ -1314,7 +1306,6 @@ def append_lead_row(sheet_url: str, range_name: str, lead_data: dict) -> dict:
         target_title = sheets[0].get("properties", {}).get("title")
     final_range = target_title if target_title else (range_name or "Active Leads")
 
-    # 2. Read the tab to order cell values correctly
     values = service.spreadsheets().values().get(spreadsheetId=sheet_id, range=f"'{final_range}'").execute().get("values", [])
     if not values:
         raise ValueError("Target sheet headers could not be found.")
@@ -1329,7 +1320,6 @@ def append_lead_row(sheet_url: str, range_name: str, lead_data: dict) -> dict:
     next_row_num = max(len(existing_rows) + 1, 2)
 
     try:
-        # 4. Add columns for new fields, and format row data to match header ordering
         columns, _ = _add_missing_columns(service, sheet_id, final_range, values, _merge_aliases(clean_data))
         row_values = _row_values(columns, clean_data)
 

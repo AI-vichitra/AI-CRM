@@ -3,7 +3,6 @@ from dotenv import load_dotenv
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Optional, List
 
-# Explicitly load .env from the backend root folder using absolute path
 base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 data_dir = os.environ.get("DATA_DIR", base_dir)
 try:
@@ -14,7 +13,6 @@ except Exception:
 env_path = os.path.join(base_dir, ".env")
 load_dotenv(dotenv_path=env_path, override=False)
 
-# Seed config_store.json to data_dir if needed
 if data_dir != base_dir:
     target_cfg = os.path.join(data_dir, "config_store.json")
     if not os.path.exists(target_cfg):
@@ -36,7 +34,6 @@ class Settings(BaseSettings):
     cors_origins: List[str] = ["http://localhost:3000"]
     cache_ttl_seconds: int = 60
     
-    # SMTP Settings
     smtp_host: str = "smtp.gmail.com"
     smtp_port: int = 587
     smtp_user: str = "aryan@cogculture.agency"
@@ -45,4 +42,3 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 settings = Settings()
-# Reload trigger

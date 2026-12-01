@@ -83,7 +83,6 @@ def render_kpi_strip(kpis: List[Dict[str, str]]) -> str:
             </div>
         </td>"""
 
-    # Build row 1 (first 2 KPIs)
     row1 = ""
     row2 = ""
     for i, kpi in enumerate(kpis[:4]):

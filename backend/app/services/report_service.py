@@ -10,7 +10,6 @@ def send_daily_metrics_report(bypass_duplicate_check: bool = False) -> int:
         print("No report recipients configured. Skipping daily metrics report.")
         return 0
 
-    # Retrieve current metrics from dashboard summary logic
     from app.routers.dashboard import get_summary
     try:
         summary = get_summary(bypass_cache=True)
@@ -23,7 +22,6 @@ def send_daily_metrics_report(bypass_duplicate_check: bool = False) -> int:
         print("No metrics available to send. Skipping daily report.")
         return 0
 
-    # Fetch raw row data to get status counts
     sheet_url = cfg.get("sheet_url")
     range_name = cfg.get("sheet_range", "Sheet1")
     hot_count = 0
@@ -59,7 +57,6 @@ def send_daily_metrics_report(bypass_duplicate_check: bool = False) -> int:
         print(f"Daily metrics report already sent for today: {today_str}")
         return 0
 
-    # 2. Build premium styled HTML email
     subject = f"Daily CRM Leads Snapshot — {datetime.utcnow().strftime('%B %d, %Y')}"
     
     kpis_html = ""
@@ -68,7 +65,6 @@ def send_daily_metrics_report(bypass_duplicate_check: bool = False) -> int:
         val = kpi.get("value", "")
         delta = kpi.get("delta", "")
         
-        # Color delta conditionally
         delta_color = "#10b981" if "+" in delta else "#ef4444"
         if delta == "+0%" or delta == "0%":
             delta_color = "#64748b"
@@ -229,7 +225,6 @@ def send_daily_metrics_report(bypass_duplicate_check: bool = False) -> int:
 </html>
 """
 
-    # 3. Dispatch to all recipients
     sent_emails = 0
     for email in recipients:
         email = email.strip()

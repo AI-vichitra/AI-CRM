@@ -48,7 +48,6 @@ def _send_alerts() -> int:
     headers = data.get("headers", [])
     rows = data.get("rows", [])
     
-    # Locate column headers (case-insensitive matches)
     deadline_header = next((h for h in headers if "deadline" in h.lower() or "due" in h.lower()), "")
     followup_header = next((h for h in headers if "follow" in h.lower() or "followup" in h.lower() or "follow up" in h.lower()), "")
     stage_header = next((h for h in headers if h.lower() == "stage" or "stage" in h.lower()), "")
@@ -62,7 +61,6 @@ def _send_alerts() -> int:
         
         stage_val = str(row.get(stage_header, "")).lower().strip()
         
-        # Decide checking logic based on stage
         is_deadline_stage = stage_val in ["proposal to be sent", "portfolio to be sent"]
         
         if is_deadline_stage:
@@ -96,7 +94,6 @@ def _send_alerts() -> int:
                 print(f"Reminder already sent for {company} {alert_type}: {date_val}")
                 continue
                 
-            # Send the email alert
             stage_raw = row.get(stage_header, "") or "Unknown"
             if alert_type == "deadline":
                 success = email_service.send_deadline_reminder(
@@ -116,7 +113,6 @@ def _send_alerts() -> int:
                 )
                 
             if success:
-                # Mark as sent
                 db_service.mark_reminder_sent(company, reminder_key)
                 sent_count += 1
                 

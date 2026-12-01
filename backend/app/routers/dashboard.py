@@ -55,7 +55,6 @@ def get_summary(bypass_cache: bool = False):
         data = sheets_service.local_leads(range_name)
     total_rows = data["total"]
 
-    # Dynamic columns scan
     visitor_col = None
     contact_col = None
     value_col = None
@@ -78,7 +77,6 @@ def get_summary(bypass_cache: bool = False):
         if "company" in h_low:
             company_col = h
 
-    # Initialize aggregators
     total_visitors = 0.0
     total_contacts = 0.0
     total_value = 0.0
@@ -107,13 +105,11 @@ def get_summary(bypass_cache: bool = False):
             if comp_name:
                 unique_companies.add(comp_name)
 
-        # Stage and Status check
         stg_vals = []
         if stage_col:
             stg_vals.append(str(row.get(stage_col, "")).lower())
         if status_col:
             # Note: headers could have multiple 'Status' columns (like in user's sheet: Status, Lead Type, Status)
-            # Fetch all matching keys for 'Status' to be safe
             for k, v in row.items():
                 if k.lower() == "status":
                     stg_vals.append(str(v).lower())
@@ -138,10 +134,8 @@ def get_summary(bypass_cache: bool = False):
         kpis.append({"label": "Attributable Deals", "value": "57.0", "delta": "+12.6%"})
         kpis.append({"label": "Revenue", "value": "$10,622.21", "delta": "+15.2%"})
     else:
-        # First KPI: Total Leads/Rows
         kpis.append({"label": "Total Leads", "value": f"{total_rows:,}", "delta": "+12%"})
         
-        # Second KPI: Pipeline Value or Unique Companies
         if value_col:
             kpis.append({"label": "Pipeline Value", "value": format_indian_currency(total_value), "delta": "+8%"})
         elif company_col:
@@ -149,10 +143,8 @@ def get_summary(bypass_cache: bool = False):
         else:
             kpis.append({"label": "Pipeline Value", "value": "₹0", "delta": "+0%"})
             
-        # Third KPI: Active Leads
         kpis.append({"label": "Active Leads", "value": f"{active_count:,}", "delta": "+4%"})
             
-        # Fourth KPI: Closed Won, Contacts or Visitors
         if closed_won_count > 0:
             kpis.append({"label": "Closed Won", "value": f"{closed_won_count:,}", "delta": "+15%"})
         elif contact_col:

@@ -36,7 +36,6 @@ def init_conversations_table():
     conn.commit()
     conn.close()
 
-# Auto-initialize table on module import
 init_conversations_table()
 
 def add_conversation(
@@ -107,7 +106,6 @@ def get_conversations(
     if conditions:
         query += " WHERE " + " AND ".join(conditions)
 
-    # Order newest first
     query += " ORDER BY date DESC, id DESC"
 
     cursor.execute(query, params)

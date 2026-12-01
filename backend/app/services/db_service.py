@@ -3,7 +3,6 @@ import os
 import httpx
 from datetime import datetime
 
-# Local SQLite DB fallback path
 base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DATA_DIR = os.environ.get("DATA_DIR", base_dir)
 try:
@@ -23,7 +22,6 @@ if DATA_DIR != base_dir and not os.path.exists(DB_PATH):
         except Exception:
             pass
 
-# Supabase Credentials from Environment Variables
 SUPABASE_URL = os.environ.get("SUPABASE_URL")
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY")
 
@@ -137,7 +135,6 @@ def mark_reminder_sent(company: str, deadline: str):
         except Exception as e:
             print(f"Error recording to Supabase: {e}. Recording locally.")
 
-    # SQLite fallback
     init_db()
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
@@ -158,7 +155,6 @@ def upsert_user(email: str, name: str, picture: str) -> str:
     email_clean = email.strip().lower()
     now_str = datetime.utcnow().isoformat()
     
-    # Check if user already exists
     user_id = None
     
     if is_supabase_enabled():
@@ -183,7 +179,6 @@ def upsert_user(email: str, name: str, picture: str) -> str:
             print(f"Error querying user from Supabase: {e}")
 
     if not user_id:
-        # SQLite fallback check or if Supabase check returned nothing
         init_db()
         conn = sqlite3.connect(DB_PATH)
         cursor = conn.cursor()
@@ -193,11 +188,9 @@ def upsert_user(email: str, name: str, picture: str) -> str:
         if row:
             user_id = row[0]
     
-    # If user still doesn't have a UUID, generate one
     if not user_id:
         user_id = str(uuid.uuid4())
 
-    # Upsert into Supabase
     if is_supabase_enabled():
         url = f"{SUPABASE_URL.rstrip('/')}/rest/v1/users"
         headers = {
@@ -215,7 +208,6 @@ def upsert_user(email: str, name: str, picture: str) -> str:
         }
         try:
             with httpx.Client(timeout=8.0) as client:
-                # Upsert using POST with on_conflict parameter
                 upsert_url = f"{url}?on_conflict=email"
                 res = client.post(upsert_url, headers=headers, json=body)
                 if res.status_code in [200, 201]:
@@ -225,7 +217,6 @@ def upsert_user(email: str, name: str, picture: str) -> str:
         except Exception as e:
             print(f"Error upserting user to Supabase: {e}. Falling back to SQLite.")
 
-    # SQLite fallback upsert
     init_db()
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
