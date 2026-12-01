@@ -8,6 +8,12 @@ import DashboardPage from "./page";
 // The real API module and its save queue run. Only the server's replies are replaced.
 vi.mock("@/lib/api", { spy: true });
 
+// Tenders has charts, and jsdom can't give them a size, so they'd fill the output with warnings.
+vi.mock("recharts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("recharts")>()),
+  ResponsiveContainer: () => null,
+}));
+
 type Row = Record<string, any>;
 
 const HEADERS = [
