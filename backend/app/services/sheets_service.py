@@ -391,7 +391,7 @@ def _for_screens(lead: dict) -> dict:
 
     Screens choose a name from both tabs' headings. If a value weren't shown under that name, the user
     could replace it without seeing it, and clearing it wouldn't be noticed. Only use this for screens and
-    saves. Reminder emails go to whoever is in the first email column, so they must not see the extra names.
+    saves. Emails decide which leads to include from their own columns, so they must not see the extra names.
     """
     shown = {name: value for name, value in lead.items() if name != "_values"}
     values = lead.get("_values")

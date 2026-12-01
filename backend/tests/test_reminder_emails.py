@@ -1,49 +1,34 @@
-"""Reminder emails go to whoever is in the first email column, so showing a value under more names could email clients."""
+"""Reminder emails only go to the Cog owner. They use each lead's own columns, not the extra names values are shown under."""
 import json
 import os
 from datetime import datetime, timedelta
 
 import pytest
 
-from app.config import settings
-
 SEPTEMBER = "Active Leads from Sept "
 
 
 @pytest.fixture
-def emailed(api, monkeypatch):
+def emailed(api, outbox):
     """Send the reminders and return who they went to."""
-    recipients = []
-
-    class FakeSMTP:
-        def __init__(self, *args, **kwargs):
-            pass
-
-        def __getattr__(self, name):
-            return lambda *args, **kwargs: None
-
-        def sendmail(self, sender, to, message):
-            recipients.extend(to)
-
-    monkeypatch.setattr("smtplib.SMTP", FakeSMTP)
-    monkeypatch.setattr(settings, "smtp_password", "test-password")
 
     def send():
-        recipients.clear()
+        outbox.clear()
         assert api.post("/api/dashboard/trigger-reminders").status_code == 200
-        return recipients
+        return [address for recipients, _ in outbox for address in recipients]
 
     return send
 
 
-@pytest.mark.parametrize("active_headings, september_headings, stage", [
-    (["Deadline", "Company POC Email ID"], ["Deadline", "Email Id"], "Proposal to be Sent"),
-    (["Deadline", "POC email"], ["Deadline", "Cog POC Email"], "Proposal to be Sent"),
-    (["Deadline", "POC email"], ["Due Date", "POC email"], "Proposal to be Sent"),
-    (["Follow up date", "POC email"], ["Follow Up Date (Latest )", "POC email"], "Contacted"),
+@pytest.mark.parametrize("active_headings, september_headings, stage, recipients", [
+    (["Deadline", "Company POC Email ID"], ["Deadline", "Email Id"], "Proposal to be Sent", []),
+    (["Deadline", "POC email"], ["Deadline", "Cog POC Email"], "Proposal to be Sent",
+     ["globex@example.com", "acme@example.com"]),  # Each owner's email is in its own tab's column.
+    (["Deadline", "POC email"], ["Due Date", "POC email"], "Proposal to be Sent", ["acme@example.com"]),
+    (["Follow up date", "POC email"], ["Follow Up Date (Latest )", "POC email"], "Contacted", ["acme@example.com"]),
 ])
 def test_a_value_under_another_name_does_not_send_an_email(
-    use_sheet, load, emailed, active_headings, september_headings, stage
+    use_sheet, load, emailed, active_headings, september_headings, stage, recipients
 ):
     tomorrow = (datetime.utcnow() + timedelta(days=1, hours=5, minutes=30)).strftime("%d-%m-%Y")
     use_sheet({
@@ -54,7 +39,7 @@ def test_a_value_under_another_name_does_not_send_an_email(
     globex = next(lead for lead in load() if lead["Company"] == "Globex")
     assert [globex[name] for name in active_headings] == [tomorrow, "globex@example.com"]
 
-    assert emailed() == ["acme@example.com"]
+    assert emailed() == recipients
 
 
 def test_an_address_under_a_later_heading_does_not_send_an_email(use_sheet, load, emailed):
@@ -68,7 +53,7 @@ def test_an_address_under_a_later_heading_does_not_send_an_email(use_sheet, load
     })
     assert [lead["Company POC Email ID"] for lead in load()] == ["acme@example.com", "globex@example.com"]
 
-    assert emailed() == ["acme@example.com"]
+    assert emailed() == []
 
 
 TOMORROW = (datetime.utcnow() + timedelta(days=1, hours=5, minutes=30)).strftime("%d-%m-%Y")
@@ -87,7 +72,7 @@ def write_local_file(changes):
 
 
 class TestLocalChanges:
-    """The first email column is for a client, and it's only on Active Leads."""
+    """The only email columns are for clients, and each tab has a different one."""
 
     def tabs(self):
         return {
@@ -101,11 +86,11 @@ class TestLocalChanges:
     @pytest.mark.parametrize("edited", EMAIL_NAMES)
     def test_editing_an_email_saves_only_its_column_and_emails_no_one_new(self, use_sheet, load, save, emailed, edited):
         sheets = use_sheet(self.tabs(), read_only=True)
-        assert emailed() == ["acme@x"]
+        assert emailed() == []
 
         assert save(self.lead(load, "Globex"), **{edited: "new@globex"}).json()["local_fallback"] is True
 
-        assert emailed() == []  # Each reminder is only sent once, so anyone here would be new.
+        assert emailed() == []
         assert local_file()["updated"] == {"active leads from sept!2": {"Email Id": "new@globex"}}
         assert [self.lead(load, "Globex")[name] for name in EMAIL_NAMES] == ["new@globex"] * 3
         assert sheets.tabs == self.tabs()
@@ -114,7 +99,7 @@ class TestLocalChanges:
         use_sheet(self.tabs(), read_only=True)
         added = {"Company": "Local", "Stage": STAGE, "Deadline": TOMORROW, "Email Id": "local@x"}
         api.post("/api/sheets/lead", params={"sheet_range": "Active Leads"}, json=added)
-        assert emailed() == ["acme@x"]
+        assert emailed() == []
         assert self.lead(load, "Local")["Company POC Email ID"] == "local@x"
 
         save(self.lead(load, "Local"), **{"Company POC Email ID": "new@x"})
@@ -135,7 +120,7 @@ class TestLocalChanges:
         use_sheet(self.tabs(), read_only=True)
         write_local_file(saved)
 
-        assert emailed() == ["acme@x"]
+        assert emailed() == []
         assert [self.lead(load, company)[name] for name in EMAIL_NAMES] == [address] * 3
 
     @pytest.mark.parametrize("active, september, stage", [
@@ -174,3 +159,25 @@ def test_reminders_read_two_digit_years_and_dates_with_text_after_them(use_sheet
     ]})
 
     assert emailed() == ["short@cog", "text@cog", "both@cog"]
+
+
+def test_reminders_only_go_to_the_cog_owner(use_sheet, emailed, outbox, capsys):
+    use_sheet({
+        "Active Leads": [
+            ["Company", "POC Name", "Email Id", "Company POC Email ID", "Email", "Cog POC", "POC email", "Stage", "Deadline"],
+            ["Acme", "Ravi", "ravi@acme", "ravi@acme", "ravi@acme", "Asha", "asha@cog", STAGE, TOMORROW],
+            ["Globex", "Meena", "meena@globex", "meena@globex", "meena@globex", "Kiran", "", STAGE, TOMORROW],
+        ],
+        SEPTEMBER: [
+            ["Company", "POC Name", "Email", "Cog POC Name", " cog poc  EMAIL", "POC email", "Lead Status", "Deadline"],
+            ["Initech", "Ravi", "ravi@initech", "Divya", "divya@cog", "other@cog", STAGE, TOMORROW],
+            ["Umbrella", "Meena", "meena@umbrella", "", "TBD", "farah@cog", STAGE, TOMORROW],
+        ],
+    })
+
+    assert emailed() == ["divya@cog", "farah@cog", "asha@cog"]
+    greetings = [message.get_body().get_content().split(",")[0] for _, message in outbox]
+    assert greetings == ["<p>Hi Divya", "<p>Hi Lead Owner", "<p>Hi Asha"]
+    log = capsys.readouterr().out
+    assert "lead 3 in Active Leads has no Cog POC email" in log
+    assert "meena@globex" not in log

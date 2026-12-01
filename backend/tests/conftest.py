@@ -22,11 +22,14 @@ os.environ.update({
 })
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import email
+import email.policy
 import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.config import settings
 from app.main import app
 from app.services import config_service, db_service, sheets_service
 from app.session import SESSION, SESSION_SECONDS, sign
@@ -69,6 +72,32 @@ def use_sheet(monkeypatch):
         return sheets
 
     return link
+
+
+@pytest.fixture
+def outbox(monkeypatch):
+    """Turn email on, and collect what's sent instead of sending it, as [(recipients, message), ...]."""
+    sent = []
+
+    class FakeSMTP:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def starttls(self):
+            pass
+
+        def login(self, user, password):
+            pass
+
+        def sendmail(self, sender, to, message):
+            sent.append((to, email.message_from_string(message, policy=email.policy.default)))
+
+        def quit(self):
+            pass
+
+    monkeypatch.setattr("smtplib.SMTP", FakeSMTP)
+    monkeypatch.setattr(settings, "smtp_password", "test-password")
+    return sent
 
 
 @pytest.fixture
