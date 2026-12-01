@@ -1070,7 +1070,7 @@ function DashboardContent() {
       ) : !isConfigured ? (
         <EmptyState onLoadMock={handleLoadMock} />
       ) : tab === "data" && sheetData ? (
-        <DataPlatformView sheetData={sheetData} onRefresh={() => loadData(false, true)} />
+        <DataPlatformView sheetData={sheetData} onRefresh={() => loadData(false, true).then(() => {})} />
       ) : tab === "followups" && sheetData ? (
         <>
           <FollowUpDashboardView
