@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import {
   X,
   Plus,
@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { api } from "../../lib/api";
 import { changeShown, withChanges } from "../../lib/shown-lead";
+import { useTouchedFields } from "../../lib/use-touched-fields";
 import { STAGE_OPTIONS } from "../../lib/stages";
 import { Conversation } from "../../lib/types";
 import { toast } from "sonner";
@@ -180,6 +181,28 @@ const formatDateForInput = (val: any): string => {
   return str;
 };
 
+// Date boxes can't show text like "TBD", so it's a blank here. Then clearing the box doesn't clear the text.
+const dateForInput = (val: any): string => {
+  const date = formatDateForInput(val);
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : "";
+};
+
+// The lead's own values, as the form shows them, without the defaults it fills in
+const readForm = (lead: Record<string, any>): Record<FormField, string> => {
+  const form = Object.fromEntries(
+    Object.keys(FORM_NAMES).map((field) => [field, String(lead[shownName(lead, field as FormField)] || "")])
+  ) as Record<FormField, string>;
+  return {
+    ...form,
+    date: dateForInput(form.date),
+    followUpDate: dateForInput(form.followUpDate),
+    deadline: dateForInput(form.deadline),
+    requirement: form.requirement.split(/[,;/]+/).map((s) => s.trim()).filter(Boolean).join(", "),
+    retainerCost: form.retainerCost.replace(/^[₹$,\s]+/, ""),
+    revenue: form.revenue.replace(/^[₹$,\s]+/, ""),
+  };
+};
+
 // Helper to parse string dates into Date
 const parseDateSafe = (val: any): Date => {
   if (!val) return new Date();
@@ -269,7 +292,6 @@ export default function ActionConversationModal({
   const [editFollowUp2, setEditFollowUp2] = useState("");
   const [editLinkedinAdLink, setEditLinkedinAdLink] = useState("");
   const [timesFilled, setTimesFilled] = useState(0);
-  const openedForm = useRef<Record<string, string>>({});
 
   const getForm = (): Record<FormField, string> => ({
     company: editCompany,
@@ -296,10 +318,7 @@ export default function ActionConversationModal({
     adLink: editLinkedinAdLink,
   });
 
-  // Each time a lead is put into the form, the next render has its values.
-  useEffect(() => {
-    openedForm.current = getForm();
-  }, [timesFilled]);
+  const { touched } = useTouchedFields(getForm(), timesFilled);
 
   // Resolve lead identifier
   const leadId = useMemo(() => {
@@ -327,37 +346,36 @@ export default function ActionConversationModal({
       loadConversations();
 
       // Populate lead edit fields
-      const shown = (field: FormField) => lead[shownName(lead, field)] || "";
-      setEditCompany(shown("company"));
-      setEditDate(formatDateForInput(shown("date") || formatDateStr(new Date())));
-      setEditCogPoc(shown("cogPoc") || currentUser?.name || "");
-      setEditCogPocEmail(shown("cogPocEmail") || currentUser?.email || "");
-      setEditSource(shown("source"));
-      setEditPocName(shown("pocName"));
-      setEditPhone(shown("phone"));
-      setEditEmail(shown("email"));
+      const form = readForm(lead);
+      setEditCompany(form.company);
+      setEditDate(lead[shownName(lead, "date")] ? form.date : formatDateStr(new Date()));
+      setEditCogPoc(form.cogPoc || currentUser?.name || "");
+      setEditCogPocEmail(form.cogPocEmail || currentUser?.email || "");
+      setEditSource(form.source);
+      setEditPocName(form.pocName);
+      setEditPhone(form.phone);
+      setEditEmail(form.email);
 
       // Requirements
-      const rawReq = String(shown("requirement"));
-      setEditRequirements(rawReq.split(/[,;/]+/).map((s) => s.trim()).filter(Boolean));
+      setEditRequirements(form.requirement ? form.requirement.split(", ") : []);
       setOtherReqInput("");
 
       // Commercials
-      setEditProjectType(shown("projectType") || (lead["Retainer Cost"] ? "Retainer" : "Project"));
-      setEditRetainerCost(String(shown("retainerCost")).replace(/^[₹$,\s]+/, ""));
-      setEditRevenueEst(String(shown("revenue")).replace(/^[₹$,\s]+/, ""));
+      setEditProjectType(form.projectType || (lead["Retainer Cost"] ? "Retainer" : "Project"));
+      setEditRetainerCost(form.retainerCost);
+      setEditRevenueEst(form.revenue);
 
       // Advanced Pipeline
-      setEditStage(shown("stage") || "Lead");
-      setEditStatus(shown("status") || "Hot");
-      setEditFollowUpDate(formatDateForInput(shown("followUpDate")));
-      setEditDeadline(formatDateForInput(shown("deadline")));
-      setEditRemarks(shown("remarks"));
-      setEditMessageFromProspect(shown("messageFromProspect"));
-      setEditIntroCall(shown("introCall"));
-      setEditFollowUp1(shown("followUp1"));
-      setEditFollowUp2(shown("followUp2"));
-      setEditLinkedinAdLink(shown("adLink"));
+      setEditStage(form.stage || "Lead");
+      setEditStatus(form.status || "Hot");
+      setEditFollowUpDate(form.followUpDate);
+      setEditDeadline(form.deadline);
+      setEditRemarks(form.remarks);
+      setEditMessageFromProspect(form.messageFromProspect);
+      setEditIntroCall(form.introCall);
+      setEditFollowUp1(form.followUp1);
+      setEditFollowUp2(form.followUp2);
+      setEditLinkedinAdLink(form.adLink);
       setTimesFilled((times) => times + 1);
     }
   }, [isOpen, lead, currentUser]);
@@ -535,11 +553,11 @@ export default function ActionConversationModal({
 
     try {
       setSavingLead(true);
-      // The form fills in blanks, like today's date and your name, and reformats values. Only save fields
-      // that were changed, or those would replace what's in the sheet.
+      // The form fills in blanks, like today's date and your name. Those are only saved if the user chose them.
       const form = getForm();
+      const real = readForm(lead);
       const changes = (Object.keys(form) as FormField[])
-        .filter((field) => form[field] !== openedForm.current[field])
+        .filter((field) => touched.current.has(field) && form[field] !== real[field])
         .map((field) => changeShown(lead, shownName(lead, field), form[field], FORM_COPIES[field]));
       await onSaveLead(withChanges(lead, Object.assign({}, ...changes)));
       setActiveTab("new");

@@ -62,7 +62,7 @@ function startServer(tabs: Record<string, Row[]>, headers: string[]) {
     if (url.pathname === "/api/dashboard/summary") {
       return Response.json({ configured: true, kpis: [], headers: [], visible_columns: [], column_order: [], graphs: [] });
     }
-    if (url.pathname === "/api/sheets/auth-status") return Response.json({ authenticated: true, name: "Asha" });
+    if (url.pathname === "/api/sheets/auth-status") return Response.json({ authenticated: true, name: "Asha", email: "asha@cog.in" });
     if (init.method === "PUT") {
       const { _row_version, ...fields } = JSON.parse(String(init.body));
       saves.push(fields);
@@ -748,6 +748,102 @@ describe("Data Platform's Quick Edit", () => {
       await saveQuickEdit(user);
 
       expect(saves).toEqual([{}]);
+    });
+  });
+});
+
+describe("a pre-filled value the user chose", () => {
+  const blank = {
+    Company: "Acme", Date: "", Stage: "", Status: "", "Cog POC": "", "Type of Project": "", "Follow up date": "20-11-2026",
+  };
+
+  async function openBlankLead(fields: Row = {}) {
+    const opened = await open("followups", { "Active Leads": [lead({ ...blank, ...fields })] });
+    await opened.user.click(screen.getByTitle("Edit lead details"));
+    await opened.user.click(screen.getByTitle("Edit Lead Details"));
+    const form = screen.getByRole("button", { name: "Save Changes" }).closest("form")!;
+    const set = (from: string, to: string) =>
+      fireEvent.change(within(form).getByDisplayValue(from), { target: { value: to } });
+    return { ...opened, set };
+  }
+
+  it.each([
+    { shown: "Hot", other: "Warm", saved: { Status: "Hot", Lead: "Hot" } },
+    { shown: "Lead", other: "Won", saved: { Stage: "Lead", "Lead Status": "Lead" } },
+    { shown: "Project", other: "Retainer", saved: { "Type of Project": "Project" } },
+    { shown: "Asha", other: "Kiran", saved: { "Cog POC": "Asha" } },
+    { shown: "asha@cog.in", other: "kiran@cog.in", saved: { "POC email": "asha@cog.in" } },
+    { shown: "2026-11-15", other: "2026-11-10", saved: { Date: "2026-11-15" } },
+  ])("is saved in the edit window after changing $shown to $other and back", async ({ shown, other, saved }) => {
+    const { saves, user, set } = await openBlankLead();
+    set(shown, other);
+    set(other, shown);
+
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() => expect(saves).toEqual([saved]));
+  });
+
+  it.each([
+    { name: "a phone number", shown: "98", other: "99", fields: { Phone: "98", "Contact No.": "98" } },
+    { name: "a cost with a currency sign", shown: "5,000", other: "6000", fields: { "Retainer Cost": "₹5,000" } },
+    { name: "a date", shown: "2026-12-01", other: "2026-12-05", fields: { Deadline: "1/12/26" } },
+  ])("isn't saved if it's put back to the real value: $name", async ({ shown, other, fields }) => {
+    const { saves, user, set } = await openBlankLead(fields as Row);
+    set(shown, other);
+    set(other, shown);
+
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() => expect(saves).toEqual([{}]));
+  });
+
+  it("doesn't clear text that a date box can't show", async () => {
+    const { saves, user } = await openBlankLead({ Deadline: "TBD" });
+    const deadline = screen.getByText("Deadline Date", { selector: "label" }).parentElement!.querySelector("input")!;
+    fireEvent.change(deadline, { target: { value: "2026-12-05" } });
+    fireEvent.change(deadline, { target: { value: "" } });
+
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() => expect(saves).toEqual([{}]));
+  });
+
+  describe("on Quick Edit", () => {
+    async function openQuickEdit(fields: Row = {}) {
+      const opened = await open("data", {
+        "Active Leads": [lead({ ...blank, "Cog POC": "Asha", Requirement: "BRANDING", ...fields })],
+      });
+      await opened.user.click(screen.getByRole("button", { name: "Quick Edit" }));
+      return opened;
+    }
+
+    async function expectSaved(user: UserEvent, saves: Row[], saved: Row) {
+      await user.click(screen.getByRole("button", { name: "Save Changes" }));
+      expect(await screen.findByText("Lead updated successfully")).toBeTruthy();
+      expect(saves).toEqual([saved]);
+    }
+
+    it("saves the date", async () => {
+      const { saves, user } = await openQuickEdit();
+      fireEvent.change(screen.getByDisplayValue("2026-11-15"), { target: { value: "2026-11-10" } });
+      fireEvent.change(screen.getByDisplayValue("2026-11-10"), { target: { value: "2026-11-15" } });
+
+      await expectSaved(user, saves, { Date: "2026-11-15" });
+    });
+
+    it("saves the project type, even if it was already selected", async () => {
+      const { saves, user } = await openQuickEdit();
+      await user.click(screen.getByRole("button", { name: /Project/ }));
+
+      await expectSaved(user, saves, { "Type of Project": "Project" });
+    });
+
+    it("keeps the sheet's own wording for the same project type", async () => {
+      const { saves, user } = await openQuickEdit({ "Type of Project": "Monthly retainer", "Retainer Cost": "500" });
+      await user.click(screen.getByRole("button", { name: /Retainer/ }));
+
+      await expectSaved(user, saves, {});
     });
   });
 });

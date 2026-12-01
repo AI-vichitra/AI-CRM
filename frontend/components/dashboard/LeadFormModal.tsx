@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { X, Save, Check, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import { changeShown, withChanges } from "../../lib/shown-lead";
+import { useTouchedFields } from "../../lib/use-touched-fields";
 
 const REVENUE = "Revenue Estimation (In INR) (Oct 26 - Mar 27)";
 
@@ -148,7 +149,6 @@ export default function LeadFormModal({
   const reqDropdownRef = useRef<HTMLDivElement>(null);
   const [costValue, setCostValue] = useState("");
   const [timesFilled, setTimesFilled] = useState(0);
-  const openedForm = useRef<Record<string, string>>({});
 
   const getForm = () => ({
     date,
@@ -164,16 +164,20 @@ export default function LeadFormModal({
 
   const shownValue = (field: FormField) => String(initialData?.[shownName(initialData, field)] || "").trim();
 
+  const { opened, touched } = useTouchedFields(getForm(), timesFilled);
+
+  // Date boxes can't show text like "TBD", so it's a blank here. Then clearing the box doesn't clear the text.
+  const shownDate = () => {
+    const shown = formatDateForInput(shownValue("date"));
+    return /^\d{4}-\d{2}-\d{2}$/.test(shown) ? shown : "";
+  };
+
   // Switching type shows that type's own cost. Otherwise, the cost box would replace one the user can't see.
   const chooseLeadType = (type: "Retainer" | "Project") => {
     setLeadType(type);
+    touched.current.add("leadType");
     if (initialData?._row_num && shownValue(type)) setCostValue(shownValue(type));
   };
-
-  // Each time a lead is put into the form, the next render has its values.
-  useEffect(() => {
-    openedForm.current = getForm();
-  }, [timesFilled]);
 
   // Generic fallback state for internal leads tab
   const [genericFormData, setGenericFormData] = useState<Record<string, string>>({});
@@ -213,7 +217,7 @@ export default function LeadFormModal({
       const category = isRetainer ? "Retainer" : "Project";
       setLeadType(category);
 
-      setDate(formatDateForInput(shownValue("date")) || getTodayInputDate());
+      setDate(shownValue("date") ? shownDate() : getTodayInputDate());
       setCompany(shownValue("company"));
       setPocName(shownValue("pocName"));
       setPocEmail(shownValue("pocEmail"));
@@ -316,12 +320,17 @@ export default function LeadFormModal({
       return changeShown(lead, shownName(lead, field), value, copies);
     };
     const { leadType: type, ...fields } = form;
+    // The date and type can be filled in for the user, so compare them with the lead's own values.
+    const real: Record<string, string> = { ...opened.current, date: shownDate() };
     const changes = (Object.keys(fields) as (keyof typeof fields)[])
-      .filter((field) => fields[field] !== openedForm.current[field])
+      .filter((field) => touched.current.has(field) && fields[field] !== real[field])
       .map((field) => change(field, fields[field]));
 
-    const typeChanged = type !== openedForm.current.leadType;
-    if (typeChanged) changes.push({ "Type of Project": type });
+    const ownType = String(lead["Type of Project"] || "").toLowerCase();
+    if (touched.current.has("leadType") && !ownType.includes(type.toLowerCase())) {
+      changes.push({ "Type of Project": type });
+    }
+    const typeChanged = type !== opened.current.leadType;
     if (costValue !== shownValue(type)) {
       // Switching type moves the cost that was shown, unless the new type already has its own.
       if (typeChanged && !shownValue(type)) changes.push(change(type === "Retainer" ? "Project" : "Retainer", ""));
