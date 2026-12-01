@@ -1192,6 +1192,8 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
             raise columns_error
         new_version = row_version
         if cells:
+            if len(columns) > len(found["values"][0]):
+                _check_row_again(service, found)
             saved = _write_cells(service, found, cells)
             new_version = _version_after_save(service, found, list(cells), saved)
             if same_lead:

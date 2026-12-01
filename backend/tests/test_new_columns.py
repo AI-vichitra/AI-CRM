@@ -1,7 +1,7 @@
 """Which saves add columns to the sheet. Each test checks the whole sheet, so extra writes are caught."""
 import pytest
 
-from tests.fake_sheets import Formula
+from tests.fake_sheets import Formula, http_error
 from tests.test_alias_groups import REVENUE, edit_window
 
 SEPTEMBER = "Active Leads from Sept "
@@ -165,3 +165,32 @@ class TestWhenAColumnCannotBeAdded:
         assert response.json()["local_fallback"] is True
         assert load()[0]["Tender ID"] == "GEM/1"
         assert sheets.tabs == {"Active Leads": [self.HEADINGS, ["Acme", "Warm"]]}
+
+
+class TestWhenTheRowMovesWhileAColumnIsAdded:
+    HEADINGS = ["Company", "Status"]
+
+    def start(self, use_sheet):
+        sheets = use_sheet({"Active Leads": [self.HEADINGS, ["Acme", "Warm"]]})
+        sheets.after_write = lambda: sheets.tabs["Active Leads"].insert(1, ["Globex", "Cold"])
+        return sheets
+
+    def test_no_lead_is_changed(self, use_sheet, load, save):
+        sheets = self.start(use_sheet)
+
+        assert save(load()[0], Status="Hot", **{"Tender ID": "GEM/1"}).status_code == 409
+
+        assert sheets.tabs == {
+            "Active Leads": [[*self.HEADINGS, "Tender ID"], ["Globex", "Cold"], ["Acme", "Warm"]]
+        }
+
+    @pytest.mark.parametrize("status", [403, 503])
+    def test_an_error_reading_the_row_again_saves_nothing_locally(self, use_sheet, load, save, status):
+        sheets = use_sheet({"Active Leads": [self.HEADINGS, ["Acme", "Warm"]]})
+        [acme] = load()
+        sheets.after_write = lambda: setattr(sheets, "read_error", http_error(status, "No permission"))
+
+        assert save(acme, Status="Hot", **{"Tender ID": "GEM/1"}).status_code >= 400
+
+        sheets.read_error = None
+        assert load() == [{**acme, "Tender ID": ""}]
