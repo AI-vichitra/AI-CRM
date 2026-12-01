@@ -178,7 +178,7 @@ def test_a_lead_must_be_pr_before_and_after_the_edit(use_sheet, save, lead_on, b
 
 
 def test_pr_leads_requirement_is_not_copied_to_active_leads(use_sheet, save, lead_on):
-    sheets = use_sheet(tabs([active(requirement="PR, SEO")], [pr()]))
+    sheets = use_sheet(tabs([active(requirement="PR, SEO")], [pr(requirement="PR")]))
 
     save(lead_on(PR, 2), Requirement="SEO", Status="Hot")
 

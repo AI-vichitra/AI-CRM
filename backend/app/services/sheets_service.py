@@ -243,6 +243,14 @@ class TabNotFoundError(Exception):
     def __init__(self, tab: str):
         super().__init__(f'The Google Sheet doesn\'t have a tab called "{tab}", so nothing was saved.')
 
+class HiddenValueError(Exception):
+    """An edit would replace a value that PR Leads doesn't show."""
+    def __init__(self):
+        super().__init__(
+            "PR Leads always shows PR as the requirement, so it can't be changed here. Nothing was saved. "
+            "Change it in the Google Sheet instead."
+        )
+
 def _without_trailing_blanks(cells: list) -> list:
     end = len(cells)
     while end and cells[end - 1] == "":
@@ -1333,6 +1341,9 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
     found = _find_row(service, sheet_url, range_name, row_num, row_version, tab_required)
     lead = found["lead"]
     fields = _changed_fields(lead, submitted)
+    old_values = _old_values(found, fields)
+    if found["tab"].strip().lower() == "pr leads" and old_values.get("Requirement", "").upper() not in ("", "PR"):
+        raise HiddenValueError()
 
     same_lead = None
     if _can_sync(found, fields):
@@ -1344,7 +1355,6 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
         final_range = found["tab"]
         columns, columns_error = _add_missing_columns(service, sheet_id, final_range, found["values"], fields)
 
-        old_values = _old_values(found, fields)
         cells = _cells_to_write(found, columns, fields, old_values)
         if columns_error and not cells:
             raise columns_error

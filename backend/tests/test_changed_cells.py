@@ -291,3 +291,33 @@ def test_matching_days_in_different_formats_stay_in_sync(use_sheet, load, save):
     save(load()[0], Deadline="2026-07-20")
 
     assert sheets.tabs == {"Active Leads": [headings, ["Acme", "2026-07-20", "2026-07-20"]]}
+
+
+class TestPrLeadsRequirement:
+    """PR Leads always shows PR as the requirement, whatever the sheet says."""
+
+    HEADINGS = ["Company", "Requirement", "Status"]
+
+    @pytest.mark.parametrize("read_only", [False, True])
+    @pytest.mark.parametrize("value", ["PR, SEO", ""])
+    def test_a_different_value_that_is_not_shown_is_never_replaced(self, use_sheet, load, save, read_only, value):
+        sheets = use_sheet({"PR Leads": [self.HEADINGS, ["Acme", "Media plan", "Warm"]]}, read_only=read_only)
+        before = load("PR Leads")
+
+        response = save(before[0], Requirement=value, Status="Hot")
+
+        assert response.status_code == 400
+        assert response.json()["detail"] == (
+            "PR Leads always shows PR as the requirement, so it can't be changed here. Nothing was saved. "
+            "Change it in the Google Sheet instead."
+        )
+        assert sheets.tabs == {"PR Leads": [self.HEADINGS, ["Acme", "Media plan", "Warm"]]}
+        assert load("PR Leads") == before
+
+    @pytest.mark.parametrize("in_sheet", ["PR", " pr ", ""])
+    def test_it_can_be_changed_if_nothing_different_is_hidden(self, use_sheet, load, save, in_sheet):
+        sheets = use_sheet({"PR Leads": [self.HEADINGS, ["Acme", in_sheet, "Warm"]]})
+
+        assert save(load("PR Leads")[0], Requirement="PR, SEO").status_code == 200
+
+        assert sheets.tabs == {"PR Leads": [self.HEADINGS, ["Acme", "PR, SEO", "Warm"]]}
