@@ -236,10 +236,10 @@ def test_a_session_and_a_state_cannot_replace_each_other(browser):
 OUTSIDE_ADDRESSES = [
     "https://evil.example/",
     "//evil.example/",
-    "/\evil.example/",
+    "/\\evil.example/",
     "http://localhost:3000.evil.example/",
-    "http://localhost:3000\@evil.example/",
-    "http://localhost:3000\@evil.example/",
+    "http://localhost:3000@evil.example/",
+    "http://localhost:3000\\@evil.example/",
     "https://crm.example.com.evil.example/",
     "https://crm.example.com@evil.example/",
     "javascript:alert(1)",
