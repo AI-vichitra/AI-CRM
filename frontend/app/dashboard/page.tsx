@@ -805,7 +805,6 @@ function DashboardContent() {
 
     let isWon = false;
     let isLost = false;
-    let isActive = false;
 
     stgVals.forEach(({ stg, isStage }) => {
       if (["won", "closed won", "converted", "completed", "hired", "success"].some(x => stg.includes(x))) {
@@ -814,15 +813,34 @@ function DashboardContent() {
       if (["lost", "closed lost", "dead", "dropped", "not qualified", "spam"].some(x => stg.includes(x)) || (isStage && stg.includes("cold"))) {
         isLost = true;
       }
-      if (["proposal", "negotiation", "active", "discovery", "follow-up", "warm", "hot", "contacted", "lead", "meeting", "portfolio"].some(x => stg.includes(x))) {
-        isActive = true;
-      }
     });
 
     if (isWon) return "won";
     if (isLost) return "lost";
-    if (isActive) return "active";
     return "active";
+  };
+
+  // The four total cards for a list of leads
+  const totalCards = (rows: Record<string, any>[]) => {
+    const totalRows = rows.length;
+
+    let activeCount = 0;
+    let closedWonCount = 0;
+    let closedLostCount = 0;
+
+    rows.forEach(row => {
+      const cat = getLeadCategory(row);
+      if (cat === "won") closedWonCount++;
+      else if (cat === "lost") closedLostCount++;
+      else activeCount++;
+    });
+
+    return [
+      { label: "Total Leads", value: totalRows.toLocaleString("en-IN") },
+      { label: "Active Leads", value: activeCount.toLocaleString("en-IN") },
+      { label: "Won", value: closedWonCount.toLocaleString("en-IN") },
+      { label: "Lost", value: closedLostCount.toLocaleString("en-IN") },
+    ];
   };
 
   // Dashboard "Leads" trend: Inbound / Outbound / PR / Government estimated revenue for the selected duration
@@ -893,52 +911,14 @@ function DashboardContent() {
   // Calculate display KPIs dynamically based on filtered rows (strictly 4 tabs: Total Leads, Active Leads, Closed Won, Closed Lost)
   const displayKpis = React.useMemo(() => {
     if (!sheetData) return [];
-    const rows = filteredRows;
-    const totalRows = rows.length;
-
-    let activeCount = 0;
-    let closedWonCount = 0;
-    let closedLostCount = 0;
-
-    rows.forEach(row => {
-      const cat = getLeadCategory(row);
-      if (cat === "won") closedWonCount++;
-      else if (cat === "lost") closedLostCount++;
-      else activeCount++;
-    });
-
-    return [
-      { label: "Total Leads", value: totalRows.toLocaleString("en-IN")},
-      { label: "Active Leads", value: activeCount.toLocaleString("en-IN")},
-      { label: "Won", value: closedWonCount.toLocaleString("en-IN")},
-      { label: "Lost", value: closedLostCount.toLocaleString("en-IN") }
-    ];
+    return totalCards(filteredRows);
   }, [filteredRows, sheetData]);
 
   // Dashboard "Lead Overview" KPIs: Total/Active/Won/Lost combined across all 4 channels
   // (Inbound + Outbound + PR + Government), reusing the same combined dataset as the Revenue chart
   const dashboardOverviewKpis = React.useMemo(() => {
     if (!dashboardRevenueSheetData) return [];
-    const rows = dashboardRevenueSheetData.rows;
-    const totalRows = rows.length;
-
-    let activeCount = 0;
-    let closedWonCount = 0;
-    let closedLostCount = 0;
-
-    rows.forEach(row => {
-      const cat = getLeadCategory(row);
-      if (cat === "won") closedWonCount++;
-      else if (cat === "lost") closedLostCount++;
-      else activeCount++;
-    });
-
-    return [
-      { label: "Total Leads", value: totalRows.toLocaleString("en-IN") },
-      { label: "Active Leads", value: activeCount.toLocaleString("en-IN") },
-      { label: "Won", value: closedWonCount.toLocaleString("en-IN") },
-      { label: "Lost", value: closedLostCount.toLocaleString("en-IN") },
-    ];
+    return totalCards(dashboardRevenueSheetData.rows);
   }, [dashboardRevenueSheetData]);
 
   // Table rows filtered by the selected KPI tab
@@ -946,7 +926,7 @@ function DashboardContent() {
     if (selectedKpiTab === "Active Leads") {
       return filteredRows.filter(r => getLeadCategory(r) === "active");
     }
-    // These must match the card labels in displayKpis, because clicking a card selects its label.
+    // These must match the card labels in totalCards, because clicking a card selects its label.
     if (selectedKpiTab === "Won") {
       return filteredRows.filter(r => getLeadCategory(r) === "won");
     }
