@@ -264,6 +264,17 @@ function DashboardContent() {
         api.getSheetData(bypassCache, "PR Leads").catch(() => null),
       ]);
       hasLoaded.current = true;
+      // The server answers with saved local leads and an error when the sheet can't be read. A fixed id
+      // keeps one warning on screen however many loads fail.
+      const loadError = data.error || internalData?.error || prData?.error;
+      if (loadError) {
+        toast.warning(
+          data.rows.length > 0 ? `Showing saved local leads: ${loadError}` : `No leads could be loaded: ${loadError}`,
+          { id: "load-error", duration: Infinity }
+        );
+      } else {
+        toast.dismiss("load-error");
+      }
       setSummary(sum);
       setSheetData(data);
       setInternalLeadsData(internalData);

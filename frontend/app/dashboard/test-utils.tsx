@@ -73,7 +73,7 @@ export function lead(fields: Row): Row {
   };
 }
 
-function sheet(rows: Row[]): SheetData {
+export function sheet(rows: Row[], extra: Partial<SheetData> = {}): SheetData {
   const hidden = rows.filter((row) => row._is_hidden).length;
   return {
     headers: HEADERS,
@@ -83,6 +83,7 @@ function sheet(rows: Row[]): SheetData {
     unhidden_count: rows.length - hidden,
     configured: true,
     is_mock: false,
+    ...extra,
   };
 }
 
@@ -104,8 +105,9 @@ export function setSheets(tabs: Record<string, Row[]>) {
 }
 
 /** Opens a screen, such as "active_leads" (Outbound), and waits for it to load. */
-export async function openDashboard(tab: string, tabs: Record<string, Row[]>) {
+export async function openDashboard(tab: string, tabs: Record<string, Row[]>, replies?: () => void) {
   setSheets(tabs);
+  replies?.(); // Replaces what the server returns, before the page loads
   vi.mocked(api.getDashboardSummary).mockResolvedValue(SUMMARY);
   vi.mocked(api.getAuthStatus).mockResolvedValue({
     authenticated: true,
