@@ -440,6 +440,30 @@ describe("a change that wasn't saved", () => {
     await waitFor(() => expect(server["Active Leads"]).toMatchObject([{ Stage: "Won" }]));
   });
 
+  // If one name still had the failed value, the server would save that instead of the user's choice.
+  it.each([
+    { field: "Stage", copy: "Lead Status", dropdown: 0, old: "Contacted", failed: "Won", chosen: "Contacted" },
+    { field: "Stage", copy: "Lead Status", dropdown: 0, old: "Contacted", failed: "Won", chosen: "Lost" },
+    { field: "Status", copy: "Lead", dropdown: 1, old: "Warm", failed: "Hot", chosen: "Warm" },
+    { field: "Status", copy: "Lead", dropdown: 1, old: "Warm", failed: "Hot", chosen: "Cold" },
+  ])("is replaced under both names when $field is set to $chosen in the edit window", async (test) => {
+    const { saves, setOnline, user } = await open("active_leads", {
+      "Active Leads": [lead({ Company: "Acme", [test.field]: test.old })],
+    });
+    setOnline(false);
+    await user.selectOptions(within(rowFor("Acme")).getAllByRole("combobox")[test.dropdown], test.failed);
+    await saveFailed();
+    setOnline(true);
+    await user.click(within(rowFor("Acme")).getByTitle("Edit Lead"));
+    await user.click(screen.getByTitle("Edit Lead Details"));
+
+    const saveButton = screen.getByRole("button", { name: "Save Changes" });
+    await user.selectOptions(within(saveButton.closest("form")!).getByDisplayValue(test.failed), test.chosen);
+    await user.click(saveButton);
+
+    await waitFor(() => expect(saves).toEqual([{ [test.field]: test.chosen, [test.copy]: test.chosen }]));
+  });
+
   it("is sent again from the same edit window", async () => {
     const { saves, failedSaves, setOnline, user } = await open("active_leads", {
       "Active Leads": [lead({ Company: "Acme" })],
@@ -526,7 +550,7 @@ describe("choosing the old value again while the first change is still being sav
     releaseSaves();
 
     await waitFor(() => expect(saves).toHaveLength(2));
-    expect(saves[1]).toMatchObject({ Stage: "Contacted" });
+    expect(saves[1]).toEqual({ Stage: "Contacted", "Lead Status": "Contacted" });
     await waitFor(() => expect(server["Active Leads"]).toMatchObject([{ Stage: "Contacted" }]));
   });
 });

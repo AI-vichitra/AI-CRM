@@ -244,8 +244,11 @@ export default function ActionConversationModal({
     "Retainer Cost": editRetainerCost,
     "Revenue Estimation (In INR) (Oct 26 - Mar 27)": editRevenueEst,
     "Revenue Estimation": editRevenueEst,
+    // A failed quick change can leave its value under both names. If only one is replaced, the other wins.
     "Stage": editStage,
+    "Lead Status": editStage,
     "Status": editStatus,
+    "Lead": editStatus,
     "Follow up date": editFollowUpDate,
     "Deadline": editDeadline,
     "Due Date": editDeadline,
