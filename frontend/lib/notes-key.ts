@@ -6,5 +6,5 @@ export function notesKey(lead: Record<string, any>): string {
   const company = [lead["Company"], lead["Company/Brand Name"], lead["Company Name"]]
     .map((name) => String(name ?? "").trim())
     .find(Boolean);
-  return company || `${lead._sheet_tab}:${lead._row_num}`;
+  return company || `${lead._sheet_tab ?? ""}:${lead._row_num}`;
 }

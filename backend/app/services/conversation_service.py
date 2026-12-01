@@ -139,15 +139,31 @@ def delete_conversation(conversation_id: int) -> bool:
     conn.close()
     return affected > 0
 
-def move_notes(old_company: str, new_company: str) -> None:
-    """Notes are found by company name, so a renamed company takes its notes with it."""
+def carry_notes(old_key: str, new_key: str, move: bool) -> None:
+    """
+    Copy the notes filed under old_key to new_key. Another lead may still use the old company name, so
+    its notes stay. A tab and row identifies nobody once the lead has a company, so those notes move.
+    """
     conn = get_connection()
     try:
-        conn.execute(
-            "UPDATE conversations SET lead_id = CASE WHEN lead_id = ? THEN ? ELSE lead_id END, lead_key = ? "
-            "WHERE lead_key = ? OR lead_id = ?",
-            (old_company, new_company, new_company, old_company, old_company),
-        )
+        old = conn.execute(
+            "SELECT id, lead_id, lead_key, date, conversation_type, message, created_at, author "
+            "FROM conversations WHERE lead_key = ? OR lead_id = ? ORDER BY id", (old_key, old_key)
+        ).fetchall()
+        for note in old:
+            if move:
+                conn.execute("UPDATE conversations SET lead_id = ?, lead_key = ? WHERE id = ?", (new_key, new_key, note["id"]))
+                continue
+            same = (new_key, new_key, note["date"], note["conversation_type"], note["message"], note["created_at"], note["author"] or "")
+            if not conn.execute(
+                "SELECT 1 FROM conversations WHERE (lead_key = ? OR lead_id = ?) AND date = ? AND conversation_type = ? "
+                "AND message = ? AND created_at = ? AND COALESCE(author, '') = ?", same
+            ).fetchone():
+                conn.execute(
+                    "INSERT INTO conversations (lead_id, lead_key, date, conversation_type, message, created_at, author) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (new_key, new_key, note["date"], note["conversation_type"], note["message"], note["created_at"], note["author"]),
+                )
         conn.commit()
     finally:
         conn.close()

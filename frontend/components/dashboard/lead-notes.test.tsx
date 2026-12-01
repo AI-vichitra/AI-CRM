@@ -59,6 +59,11 @@ describe("a lead's conversation notes in the conversation window", () => {
     await waitFor(() => expect(lookup()).toEqual([["PR Leads:5", undefined, "PR Leads:5"]]));
   });
 
+  it("are filed under an empty tab name, never undefined, for a lead with no company or tab", async () => {
+    render(modal({ Stage: "Lead", _row_num: 5 }));
+    await waitFor(() => expect(lookup()).toEqual([[":5", undefined, ":5"]]));
+  });
+
   it("are not shared by companies on the same row of different tabs", async () => {
     const { unmount } = render(modal(lead({ Company: "Acme", _row_num: 5 })));
     await waitFor(() => expect(lookup()).toEqual([["Acme", undefined, "Acme"]]));
