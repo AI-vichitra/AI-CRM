@@ -839,75 +839,6 @@ def _sync_lead_append(service, sheet_id: str, target_tab: str, clean_data: dict)
     except Exception as err:
         print(f"Warning: Failed to sync append to '{target_tab}': {err}")
 
-def _sync_lead_update(service, sheet_id: str, source_tab: str, target_tab: str, clean_data: dict):
-    """Syncs updated lead fields between Active Leads and PR Leads based on matching Company name."""
-    try:
-        comp_name = (clean_data.get("Company") or clean_data.get("Company Name") or "").strip().lower()
-        if not comp_name:
-            return
-
-        target_res = service.spreadsheets().values().get(
-            spreadsheetId=sheet_id,
-            range=f"'{target_tab}'!A:ZZ"
-        ).execute()
-        target_rows = target_res.get("values", [])
-        if len(target_rows) < 2:
-            return
-
-        raw_headers = [h.strip() for h in target_rows[0]]
-        if len(raw_headers) > 1 and raw_headers[0] == "" and raw_headers[1].lower() == "company":
-            raw_headers[0] = "Date"
-        deduped = _deduplicate_headers(raw_headers)
-
-        comp_idx = -1
-        req_idx = -1
-        for idx, h in enumerate(raw_headers):
-            hl = h.lower().strip()
-            if hl in ["company", "company name", "company/brand name"]:
-                comp_idx = idx
-            elif hl == "requirement":
-                req_idx = idx
-
-        if comp_idx == -1:
-            return
-
-        matching_row = -1
-        for r_num, row_vals in enumerate(target_rows[1:], start=2):
-            if len(row_vals) > comp_idx and row_vals[comp_idx].strip().lower() == comp_name:
-                matching_row = r_num
-                break
-
-        if matching_row == -1:
-            return
-
-        sync_payload = dict(clean_data)
-        if target_tab.strip().lower() == "pr leads":
-            sync_payload["Requirement"] = "PR"
-        elif target_tab.strip().lower() == "active leads":
-            # Preserve existing rich requirement in Active Leads if not explicitly changed
-            existing_row_vals = target_rows[matching_row - 1]
-            if req_idx != -1 and len(existing_row_vals) > req_idx:
-                existing_req = existing_row_vals[req_idx].strip()
-                if existing_req:
-                    sync_payload["Requirement"] = existing_req
-
-        row_vals = []
-        for dh in deduped:
-            val = str(sync_payload.get(dh, "")).strip()
-            if (dh == "" or dh.startswith("Unnamed")) and sync_payload.get("Date"):
-                val = str(sync_payload.get("Date")).strip()
-            row_vals.append(val)
-
-        last_col = _get_column_letter(len(row_vals))
-        service.spreadsheets().values().update(
-            spreadsheetId=sheet_id,
-            range=f"'{target_tab}'!A{matching_row}:{last_col}{matching_row}",
-            valueInputOption="USER_ENTERED",
-            body={"values": [row_vals]}
-        ).execute()
-    except Exception as err:
-        print(f"Warning: Failed to sync update to '{target_tab}': {err}")
-
 def _add_missing_columns(service, sheet_id: str, tab: str, values: list, fields: dict) -> tuple:
     """
     Add headings for new fields, like tender details. Returns the tab's columns, and the error if that failed.
@@ -990,11 +921,41 @@ def _find_row(service, sheet_url: str, range_name: str, row_num: int, row_versio
         "sheet_id": sheet_id,
         "tab": tab["title"],
         "tab_id": tab.get("sheetId", 0),
+        "tabs": [t.get("title", "") for t in tabs],
         "row": row_num,
         "values": values,
         "cells": cells,
         "lead": lead,  # As the user was shown it, including any local changes
     }
+
+def _read_row(service, found: dict, render_option: str = "FORMATTED_VALUE") -> list:
+    return service.spreadsheets().values().get(
+        spreadsheetId=found["sheet_id"],
+        range=f"'{found['tab']}'!A{found['row']}:ZZ{found['row']}",
+        valueRenderOption=render_option
+    ).execute().get("values", [[]])[0]
+
+def _check_row_again(service, found: dict):
+    """Use this if another request was made after the row was checked, because that gave the row time to move."""
+    try:
+        cells = _read_row(service, found)
+    except HttpError as err:
+        # Only a refused write means view-only access. If the row can't be read, nothing can be saved, even locally.
+        raise RuntimeError(str(err)) from err
+    if _row_version(cells) != _row_version(found["cells"]):
+        raise LeadChangedError()
+
+def _cells_to_write(found: dict, columns: list, fields: dict) -> dict:
+    """{column number: value} for the cells that don't already have their field's new value."""
+    # If two columns have the same name, the lead shows the last one.
+    numbers = {name: number for number, name in enumerate(columns)}
+    cells = {}
+    for field, value in fields.items():
+        for name in _columns_for(field, columns):
+            number = numbers[name]
+            if not _is_same(name, value, found["cells"][number] if number < len(found["cells"]) else ""):
+                cells[number] = value
+    return cells
 
 def _write_cells(service, found: dict, values: dict) -> dict:
     """
@@ -1024,27 +985,90 @@ def _version_after_save(service, found: dict, columns: list, saved: dict) -> Opt
     A later save can use this version without the user seeing the row again. If it included someone
     else's change, or another lead that had moved into this row, that save could overwrite it.
     """
-    def read_row(render_option):
-        return service.spreadsheets().values().get(
-            spreadsheetId=found["sheet_id"],
-            range=f"'{found['tab']}'!A{found['row']}:ZZ{found['row']}",
-            valueRenderOption=render_option
-        ).execute().get("values", [[]])[0]
-
     try:
         expected = list(found["cells"])
         for column, reply in zip(columns, saved["responses"]):
             expected += [""] * (column + 1 - len(expected))
             expected[column] = reply["updatedData"].get("values", [[""]])[0][0]
-        cells = read_row("FORMATTED_VALUE")
+        cells = _read_row(service, found)
         if _row_version(cells) != _row_version(expected):
-            row = zip_longest(cells, expected, read_row("FORMULA"), fillvalue="")
+            row = zip_longest(cells, expected, _read_row(service, found, "FORMULA"), fillvalue="")
             if any(cell != old and not str(formula).startswith("=") for cell, old, formula in row):
                 return None
         return _row_version(cells)
     except Exception as err:
         print(f"Saved, but failed to read the row's new version: {err}")
         return None
+
+def _is_pr(requirement: str) -> bool:
+    return bool(re.search(r'\bPR\b', requirement, re.IGNORECASE))
+
+def _pr_leads(values: list, tab: str) -> dict:
+    """A tab's PR leads as {row number: lead}, from the sheet only. Every lead on PR Leads is shown as PR."""
+    columns = _tab_columns(values[0]) if values else []
+    leads = {number: _lead_from_row(columns, cells, tab) for number, cells in enumerate(values[1:], start=2)}
+    return {number: lead for number, lead in leads.items() if lead and _is_pr(lead.get("Requirement", ""))}
+
+def _can_sync(found: dict, fields: dict) -> bool:
+    """Whether this is a PR lead, before and after the save, with changes to copy to the other tab."""
+    tab = found["tab"].strip().lower()
+    stays_pr = tab == "pr leads" or _is_pr(fields.get("Requirement", "PR"))
+    return (
+        tab in ("active leads", "pr leads") and stays_pr and bool(set(fields) - {"Requirement"})
+        and found["row"] in _pr_leads(found["values"], found["tab"])
+    )
+
+def _find_same_pr_lead(service, found: dict) -> Optional[dict]:
+    """
+    The row for this PR lead on the other tab, Active Leads or PR Leads, or None if that isn't certain.
+
+    Nothing links the two rows, and a company can have several deals, some not for PR. So the company must
+    match, and if either tab has more than one such PR lead, the date must also match exactly one on each tab.
+    Call this before saving, because the save can change the company or date.
+    """
+    try:
+        other_name = {"active leads": "pr leads", "pr leads": "active leads"}.get(found["tab"].strip().lower())
+        tab = next((title for title in found["tabs"] if title.strip().lower() == other_name), None)
+        own = _pr_leads(found["values"], found["tab"])
+        if not tab:
+            return None
+        company = _group_value(own[found["row"]], "Company").lower()
+        date = parse_date(own[found["row"]]["Date"])
+        if not company:
+            return None
+
+        values = service.spreadsheets().values().get(
+            spreadsheetId=found["sheet_id"],
+            range=f"'{tab}'",
+            valueRenderOption="FORMATTED_VALUE"
+        ).execute().get("values", [])
+        matches = [
+            {number: lead for number, lead in leads.items() if _group_value(lead, "Company").lower() == company}
+            for leads in (own, _pr_leads(values, tab))
+        ]
+        if any(len(leads) > 1 for leads in matches):
+            matches = [
+                [number for number, lead in leads.items() if date and parse_date(lead["Date"]) == date]
+                for leads in matches
+            ]
+        if any(len(rows) != 1 for rows in matches):
+            return None
+        [row] = matches[1]
+        return {"sheet_id": found["sheet_id"], "tab": tab, "row": row, "values": values, "cells": values[row - 1]}
+    except Exception as err:
+        print(f"Warning: Failed to find the same PR lead on the other tab: {err}")
+        return None
+
+def _sync_pr_lead(service, other: dict, fields: dict):
+    """Copy the user's changes to the same PR lead on the other tab. The main save is already done."""
+    try:
+        # Each tab describes the work in its own way.
+        fields = {field: value for field, value in fields.items() if field != "Requirement"}
+        cells = _cells_to_write(other, _tab_columns(other["values"][0]), fields)
+        if cells and _row_version(_read_row(service, other)) == _row_version(other["cells"]):
+            _write_cells(service, other, cells)
+    except Exception as err:
+        print(f"Warning: Failed to sync update to '{other['tab']}': {err}")
 
 @_one_save_at_a_time
 def append_lead_row(sheet_url: str, range_name: str, lead_data: dict) -> dict:
@@ -1109,8 +1133,7 @@ def append_lead_row(sheet_url: str, range_name: str, lead_data: dict) -> dict:
         ).execute()
 
         # Dual-entry sync between Active Leads and PR Leads
-        req_text = str(clean_data.get("Requirement", "")).strip()
-        is_pr_req = bool(re.search(r'\bPR\b', req_text, re.IGNORECASE))
+        is_pr_req = _is_pr(clean_data.get("Requirement", ""))
         
         if final_range.strip().lower() == "active leads" and is_pr_req:
             pr_payload = dict(clean_data)
@@ -1154,31 +1177,25 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
     changes = {n: v for field, v in fields.items() for n in _names_for(field) if n in lead or n == field}
     full_data = {**lead, **changes}
 
+    same_lead = None
+    if _can_sync(found, fields):
+        same_lead = _find_same_pr_lead(service, found)
+        _check_row_again(service, found)
+
     try:
         sheet_id = found["sheet_id"]
         final_range = found["tab"]
         columns, columns_error = _add_missing_columns(service, sheet_id, final_range, found["values"], fields)
 
-        # If two columns have the same name, the lead shows the last one.
-        column_numbers = {name: number for number, name in enumerate(columns)}
-        cells = {}
-        for field, value in fields.items():
-            for name in _columns_for(field, columns):
-                number = column_numbers[name]
-                if not _is_same(name, value, found["cells"][number] if number < len(found["cells"]) else ""):
-                    cells[number] = value
+        cells = _cells_to_write(found, columns, fields)
         if columns_error and not cells:
             raise columns_error
         new_version = row_version
         if cells:
             saved = _write_cells(service, found, cells)
             new_version = _version_after_save(service, found, list(cells), saved)
-
-        # Sync updates between Active Leads and PR Leads
-        if final_range.strip().lower() == "active leads":
-            _sync_lead_update(service, sheet_id, "Active Leads", "PR Leads", full_data)
-        elif final_range.strip().lower() == "pr leads":
-            _sync_lead_update(service, sheet_id, "PR Leads", "Active Leads", full_data)
+            if same_lead:
+                _sync_pr_lead(service, same_lead, fields)
 
         _cache.clear()
         return {"ok": True, "row_version": new_version}

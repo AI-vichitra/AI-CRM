@@ -51,6 +51,7 @@ class FakeSheets:
         self.date_format = date_format  # How date cells look. Sheets recognises YYYY-MM-DD when it's typed in.
         self.max_columns = max_columns  # How many columns each tab has. Sheets refuses to write outside them.
         self.read_error = None  # An exception for reads to raise, such as http_error(503, "Try again")
+        self.on_read = lambda tab: None  # Called before a tab's cells are read, so a test can change them or fail
         self.write_error = None
         self.after_write = None  # Called once after a write request: someone else's change in the same sheet
 
@@ -170,6 +171,7 @@ class _Values:
         def run():
             self.sheets._require_read()
             title, cells = self.sheets._parse(a1)
+            self.sheets.on_read(title)
             if re.fullmatch(r"[A-Z]+\d+", cells):
                 cells = f"{cells}:{cells}"
             match = re.fullmatch(r"([A-Z]+)(\d*):([A-Z]+)(\d*)", cells) if cells else None
