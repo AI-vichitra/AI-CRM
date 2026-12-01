@@ -84,7 +84,11 @@ def send_email(
         server.starttls()
         server.login(settings.smtp_user, settings.smtp_password)
         server.sendmail(settings.smtp_user, all_envelope_recipients, msg.as_string())
-        server.quit()
+        try:
+            server.quit()
+        except Exception as e:
+            # The email has already been accepted. Reporting a failure here would send it again later.
+            print(f"Failed to close the email connection ({type(e).__name__})")
         safe_sub = clean_subject.encode("ascii", "replace").decode("ascii")
         bcc_info = f" (BCC: {', '.join(bcc_list)})" if bcc_list else ""
         print(f"Sent '{safe_sub}' to {to_header}{bcc_info}")

@@ -81,7 +81,12 @@ def check_and_send_alerts() -> int:
 
             # Check database to see if we already sent an reminder for this date/type
             reminder_key = f"{alert_type}:{date_val}"
-            if db_service.has_sent_reminder(company, reminder_key):
+            try:
+                already_sent = db_service.has_sent_reminder(company, reminder_key)
+            except Exception as e:
+                print(f"Reminder not sent because checking whether it was already sent failed ({type(e).__name__})")
+                continue
+            if already_sent:
                 print(f"Reminder already sent for {company} {alert_type}: {date_val}")
                 continue
                 

@@ -69,8 +69,9 @@ def get_lead_key(company: str, deadline: str) -> str:
     return f"{comp_clean}:{dead_clean}"
 
 def has_sent_reminder(company: str, deadline: str) -> bool:
-    """Check if a reminder has already been sent."""
+    """Check if a reminder has already been sent. Raises an error if that can't be checked."""
     lead_key = get_lead_key(company, deadline)
+    supabase_failed = False
     
     if is_supabase_enabled():
         url = f"{SUPABASE_URL.rstrip('/')}/rest/v1/sent_alerts"
@@ -88,19 +89,25 @@ def has_sent_reminder(company: str, deadline: str) -> bool:
                 res = client.get(url, headers=headers, params=params)
                 if res.status_code == 200:
                     rows = res.json()
-                    return len(rows) > 0
+                    if len(rows) > 0:
+                        return True
                 else:
-                    print(f"Supabase check failed ({res.status_code}): {res.text}. Falling back to SQLite.")
+                    supabase_failed = True
+                    print(f"Supabase check failed ({res.status_code}): {res.text}. Checking SQLite.")
         except Exception as e:
-            print(f"Error querying Supabase: {e}. Falling back to SQLite.")
+            supabase_failed = True
+            print(f"Error querying Supabase: {e}. Checking SQLite.")
 
-    # SQLite fallback
+    # SQLite has what couldn't be saved to Supabase
     init_db()
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
     cursor.execute("SELECT 1 FROM sent_alerts WHERE lead_key = ?", (lead_key,))
     row = cursor.fetchone()
     conn.close()
+    if row is None and supabase_failed:
+        # SQLite doesn't have what was saved to Supabase, so it can't show that this wasn't sent.
+        raise RuntimeError("Couldn't check what was already sent")
     return row is not None
 
 def mark_reminder_sent(company: str, deadline: str):

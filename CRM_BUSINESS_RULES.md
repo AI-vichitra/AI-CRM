@@ -149,7 +149,7 @@ To avoid mixing public/corporate tenders with standard sales accounts:
 
 ---
 
-## 8. Daily Automated Email Alerts (11:30 AM IST)
+## 8. Daily Automated Email Alerts (10:00 AM IST)
 
 ### Template 1: Daily Leads Digest
 * **Hot Pipeline Table**:
