@@ -790,6 +790,29 @@ describe("Data Platform's Quick Edit", () => {
       expect(saves).toEqual([{ "Revenue Estimations": "500", "Retainer Cost": "", "Type of Project": "Project" }]);
     });
 
+    it.each(["", "  "])("clears a moved cost (%j)", async (cleared) => {
+      const { saves, user } = await openQuickEdit({ ...costs, ...none });
+      await user.click(screen.getByRole("button", { name: /Project/ }));
+      const box = screen.getByDisplayValue("500");
+      fireEvent.change(box, { target: { value: cleared } });
+      // The box is required, so the browser would block an empty one. Spaces get past that check.
+      fireEvent.submit(box.closest("form")!);
+
+      expect(await screen.findByText("Lead updated successfully")).toBeTruthy();
+      expect(saves).toEqual([{ "Retainer Cost": "", "Type of Project": "Project" }]);
+    });
+
+    it("keeps the first cost when the new type's own cost is cleared", async () => {
+      const { saves, user } = await openQuickEdit(costs);
+      await user.click(screen.getByRole("button", { name: /Project/ }));
+      const box = screen.getByDisplayValue("900");
+      fireEvent.change(box, { target: { value: "" } });
+      fireEvent.submit(box.closest("form")!);
+
+      expect(await screen.findByText("Lead updated successfully")).toBeTruthy();
+      expect(saves).toEqual([{ "Revenue Estimations": "", "Type of Project": "Project" }]);
+    });
+
     it("changes nothing after switching type and back", async () => {
       const { saves, user } = await openQuickEdit({ ...costs, ...none, "Type of Project": "Retainer" });
       await user.click(screen.getByRole("button", { name: /Project/ }));

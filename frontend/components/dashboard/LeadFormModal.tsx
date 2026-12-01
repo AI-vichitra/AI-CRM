@@ -329,11 +329,11 @@ export default function LeadFormModal({
       changes.push({ "Type of Project": type });
     }
     const typeChanged = type !== opened.current.leadType;
-    if (costValue !== shownValue(type)) {
-      // Switching type moves the cost that was shown, unless the new type already has its own.
-      if (typeChanged && !shownValue(type)) changes.push(change(type === "Retainer" ? "Project" : "Retainer", ""));
-      changes.push(change(type, costValue));
-    }
+    // Switching type moves the cost that was shown, unless the new type already has its own. The old one is
+    // cleared even if the moved cost was too. Otherwise, the cost the user cleared would stay.
+    const oldType = type === "Retainer" ? "Project" : "Retainer";
+    if (typeChanged && !shownValue(type) && shownValue(oldType)) changes.push(change(oldType, ""));
+    if (costValue.trim() !== shownValue(type)) changes.push(change(type, costValue));
     return Object.assign({}, ...changes);
   };
 
