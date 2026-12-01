@@ -312,3 +312,44 @@ def test_syncing_never_replaces_a_different_value_in_the_other_tab(use_sheet, sa
         save(lead_on(ACTIVE, 2), Phone="99", Status="Hot", Lead="Hot")
 
         assert sheets.tabs == {ACTIVE: [ACTIVE_HEADINGS, active(phone="99", status="Hot")], PR: [two_phones, synced]}
+
+
+@pytest.mark.parametrize("edited, value, main_row, synced", [
+    ("Company POC Phone Number", "333", ["Acme Ltd", "RoadRunner", "111", "333"], ["Acme Ltd", "111"]),
+    ("Company POC Phone Number", "", ["Acme Ltd", "RoadRunner", "111", ""], ["Acme Ltd", "111"]),
+    ("Company/Brand Name", "Road Runner 2", ["Acme Ltd", "Road Runner 2", "111", "222"], ["Acme Ltd", "111"]),
+    ("Company/Brand Name", "", ["Acme Ltd", "", "111", "222"], ["Acme Ltd", "111"]),
+    ("Phone", "333", ["Acme Ltd", "RoadRunner", "333", "222"], ["Acme Ltd", "333"]),
+    ("Phone", "", ["Acme Ltd", "RoadRunner", "", "222"], ["Acme Ltd", ""]),
+    ("Company", "Acme India", ["Acme India", "RoadRunner", "111", "222"], ["Acme India", "111"]),
+])
+@BOTH_WAYS
+def test_if_the_main_rows_values_differ_only_the_edited_ones_old_value_is_synced(
+    use_sheet, lead_on, api, tab, other, edited, value, main_row, synced
+):
+    main = ["Date", "Requirement", "Company", "Company/Brand Name", "Phone", "Company POC Phone Number"]
+    short = ["Date", "Requirement", "Company", "Phone"]
+    start = ["01-11-2026", "PR"]
+    sheets = use_sheet({
+        tab: [main, [*start, "Acme Ltd", "RoadRunner", "111", "222"]],
+        other: [short, [*start, "Acme Ltd", "111"]],
+    })
+    lead = lead_on(tab, 2)
+
+    response = api.put(
+        "/api/sheets/lead/2", params={"sheet_range": tab}, json={edited: value, "_row_version": lead["_row_version"]}
+    )
+
+    assert response.status_code == 200
+    assert sheets.tabs == {tab: [main, [*start, *main_row]], other: [short, [*start, *synced]]}
+
+
+def test_a_blank_cell_on_the_other_tab_stays_blank_if_the_main_rows_values_differ(use_sheet, lead_on, api):
+    headings = ["Company", "Requirement", "Phone", "Company POC Phone Number"]
+    other = [["Company", "Requirement", "Phone"], ["Acme", "PR", ""]]
+    sheets = use_sheet({ACTIVE: [headings, ["Acme", "PR", "111", "222"]], PR: other})
+
+    body = {"Phone": "333", "_row_version": lead_on(ACTIVE, 2)["_row_version"]}
+    api.put("/api/sheets/lead/2", params={"sheet_range": ACTIVE}, json=body)
+
+    assert sheets.tabs == {ACTIVE: [headings, ["Acme", "PR", "333", "222"]], PR: other}

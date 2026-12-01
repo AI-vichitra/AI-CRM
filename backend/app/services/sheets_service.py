@@ -1079,36 +1079,34 @@ def _check_row_again(service, found: dict):
     if _row_version(cells) != _row_version(found["cells"]):
         raise LeadChangedError()
 
-def _old_values(found: dict, fields: dict) -> dict:
-    """What the sheet held for each edited name, from the column it was shown from."""
-    cells = dict(zip(_tab_columns(found["values"][0]), found["cells"]))
-    return {name: str(cells.get(found["sources"].get(name), "")).strip() for name in fields}
+def _has_one_value(name: str, columns: list, values: dict) -> bool:
+    """Whether none of a group's columns hold different values."""
+    held = [values[column] for column in _columns_for(name, columns) if values.get(column)]
+    return all(_is_same(name, value, held[0], from_form=False) for value in held)
 
-def _cells_to_write(found: dict, columns: list, fields: dict, old_values: dict) -> dict:
+def _column_changes(edits: dict, old_values: dict, columns: list, values: dict, one_value: dict) -> dict:
     """
-    {column number: value} for the cells to change.
+    {column: new value} for a row that holds these values.
 
-    Names in a group can hold different values, and the user only saw one. If they do, only cells with
-    that value change. Otherwise, every column in the group gets the new value.
+    The user only sees one value in a group. If the group holds different values, only columns with the old
+    value change. `one_value` is from the row the user edited. Syncing uses it too, because another tab can
+    hold a value from a column they didn't edit.
     """
+    changes = {}
+    for name, value in _by_priority(edits):
+        group = _columns_for(name, columns)
+        if not (one_value[name] and _has_one_value(name, columns, values)):
+            group = [c for c in group if values.get(c) and _is_same(name, values[c], old_values[name], from_form=False)]
+        changes.update(dict.fromkeys(group, value))
+    return changes
+
+def _cells_to_write(row: dict, columns: list, edits: dict, old_values: dict, one_value: dict) -> dict:
+    """{column number: new value}, without cells that already have it."""
     # If two columns have the same name, the lead shows the last one.
     numbers = {name: number for number, name in enumerate(columns)}
-
-    def held(column):
-        number = numbers[column]
-        return str(found["cells"][number]).strip() if number < len(found["cells"]) else ""
-
-    cells = {}
-    for name, value in _by_priority(fields):
-        group = _columns_for(name, columns)
-        values = [held(column) for column in group if held(column)]
-        differ = any(not _is_same(name, v, values[0], from_form=False) for v in values)
-        for column in group:
-            if differ and not (held(column) and _is_same(name, held(column), old_values[name], from_form=False)):
-                continue
-            cells[numbers[column]] = value
-    names = {numbers[name]: name for name in numbers}
-    return {number: value for number, value in cells.items() if not _is_same(names[number] or "", value, held(names[number]))}
+    values = {name: str(cell).strip() for name, cell in zip(columns, row["cells"])}
+    changes = _column_changes(edits, old_values, columns, values, one_value)
+    return {numbers[name]: value for name, value in changes.items() if not _is_same(name, value, values.get(name, ""))}
 
 def _write_cells(service, found: dict, values: dict) -> dict:
     """
@@ -1215,12 +1213,12 @@ def _find_same_pr_lead(service, found: dict) -> Optional[dict]:
         print(f"Warning: Failed to find the same PR lead on the other tab: {err}")
         return None
 
-def _sync_pr_lead(service, other: dict, fields: dict, old_values: dict):
+def _sync_pr_lead(service, other: dict, fields: dict, old_values: dict, one_value: dict):
     """Copy the user's changes to the same PR lead on the other tab. The main save is already done."""
     try:
         # Each tab describes the work in its own way.
         fields = {field: value for field, value in fields.items() if field != "Requirement"}
-        cells = _cells_to_write(other, _tab_columns(other["values"][0]), fields, old_values)
+        cells = _cells_to_write(other, _tab_columns(other["values"][0]), fields, old_values, one_value)
         if cells and _row_version(_read_row(service, other)) == _row_version(other["cells"]):
             _write_cells(service, other, cells)
     except Exception as err:
@@ -1341,7 +1339,10 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
     found = _find_row(service, sheet_url, range_name, row_num, row_version, tab_required)
     lead = found["lead"]
     fields = _changed_fields(lead, submitted)
-    old_values = _old_values(found, fields)
+    own_columns = _tab_columns(found["values"][0])
+    own_values = {name: str(cell).strip() for name, cell in zip(own_columns, found["cells"])}
+    old_values = {name: own_values.get(found["sources"].get(name), "") for name in fields}
+    one_value = {name: _has_one_value(name, own_columns, own_values) for name in fields}
     if found["tab"].strip().lower() == "pr leads" and old_values.get("Requirement", "").upper() not in ("", "PR"):
         raise HiddenValueError()
 
@@ -1355,7 +1356,7 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
         final_range = found["tab"]
         columns, columns_error = _add_missing_columns(service, sheet_id, final_range, found["values"], fields)
 
-        cells = _cells_to_write(found, columns, fields, old_values)
+        cells = _cells_to_write(found, columns, fields, old_values, one_value)
         if columns_error and not cells:
             raise columns_error
         new_version, new_cells = row_version, found["cells"]
@@ -1365,7 +1366,7 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
             saved = _write_cells(service, found, cells)
             new_version, new_cells = _after_save(service, found, cells, saved)
             if same_lead:
-                _sync_pr_lead(service, same_lead, fields, old_values)
+                _sync_pr_lead(service, same_lead, fields, old_values, one_value)
 
         def forget_old_values(overrides):
             """The sheet now has the newer value, which an old local one would hide."""
