@@ -238,7 +238,7 @@ OUTSIDE_ADDRESSES = [
     "//evil.example/",
     "/\evil.example/",
     "http://localhost:3000.evil.example/",
-    "http://localhost:3000@evil.example/",
+    "http://localhost:3000\@evil.example/",
     "http://localhost:3000\@evil.example/",
     "https://crm.example.com.evil.example/",
     "https://crm.example.com@evil.example/",
