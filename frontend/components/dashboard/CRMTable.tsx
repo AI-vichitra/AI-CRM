@@ -19,7 +19,7 @@ import {
 import ColumnManager from "./ColumnManager";
 import { api } from "../../lib/api";
 import { notesKey } from "../../lib/notes-key";
-import { STAGE_OPTIONS } from "../../lib/stages";
+import { STAGE_OPTIONS } from "../../lib/lead-options";
 import { Conversation } from "../../lib/types";
 
 interface CRMTableProps {

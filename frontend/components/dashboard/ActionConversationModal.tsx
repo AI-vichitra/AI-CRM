@@ -30,7 +30,7 @@ import { api } from "../../lib/api";
 import { changeShown, withChanges } from "../../lib/shown-lead";
 import { notesKey } from "../../lib/notes-key";
 import { useTouchedFields } from "../../lib/use-touched-fields";
-import { STAGE_OPTIONS } from "../../lib/stages";
+import { STAGE_OPTIONS, SOURCE_OPTIONS, REQUIREMENT_OPTIONS } from "../../lib/lead-options";
 import { Conversation } from "../../lib/types";
 import { toast } from "sonner";
 
@@ -57,28 +57,6 @@ const MONTH_NAMES = [
 ];
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
-const SOURCE_OPTIONS = [
-  "Referral",
-  "LinkedIn",
-  "Website",
-  "Inbound",
-  "Internal",
-  "Direct",
-  "Direct mail",
-  "Outbound",
-  "Tender",
-];
-
-const REQUIREMENT_OPTIONS = [
-  "SOCIAL MEDIA",
-  "PERORMANCE MRKT",
-  "WEBSITE",
-  "SEO/GEO/AEO",
-  "BRANDING",
-  "PR",
-  "VIDEO SHOOTS",
-];
 
 const STATUS_OPTIONS = ["Hot", "Warm", "Cold"];
 

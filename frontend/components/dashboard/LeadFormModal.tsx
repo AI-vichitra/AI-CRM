@@ -5,6 +5,7 @@ import { X, Save, Check, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import { withChanges } from "../../lib/shown-lead";
 import { useTouchedFields } from "../../lib/use-touched-fields";
+import { SOURCE_OPTIONS, REQUIREMENT_OPTIONS } from "../../lib/lead-options";
 
 const REVENUE = "Revenue Estimation (In INR) (Oct 26 - Mar 27)";
 
@@ -93,28 +94,6 @@ const getTodayInputDate = (): string => {
   const dd = String(now.getDate()).padStart(2, "0");
   return `${yyyy}-${mm}-${dd}`;
 };
-
-const SOURCE_OPTIONS = [
-  "Referral",
-  "LinkedIn",
-  "Website",
-  "Inbound",
-  "Internal",
-  "Direct",
-  "Direct mail",
-  "Outbound",
-  "Tender",
-];
-
-const REQUIREMENT_OPTIONS = [
-  "SOCIAL MEDIA",
-  "PERORMANCE MRKT",
-  "WEBSITE",
-  "SEO/GEO/AEO",
-  "BRANDING",
-  "PR",
-  "VIDEO SHOOTS",
-];
 
 export default function LeadFormModal({
   isOpen,
