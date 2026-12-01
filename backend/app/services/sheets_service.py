@@ -4,6 +4,7 @@ import datetime
 import functools
 import hashlib
 import threading
+from itertools import zip_longest
 from typing import Optional
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
@@ -12,6 +13,7 @@ from google.oauth2.credentials import Credentials as OAuthCredentials
 from google.auth.transport.requests import Request
 from cachetools import TTLCache
 from app.config import settings
+from app.dates import parse_date
 
 _cache = TTLCache(maxsize=10, ttl=settings.cache_ttl_seconds)
 
@@ -115,6 +117,13 @@ def _deduplicate_headers(headers: list) -> list:
             seen[h] = 0
             deduped.append(h)
     return deduped
+
+def _tab_columns(headings: list) -> list:
+    """The CRM's names for a tab's columns, in sheet order. Loading and saving must use the same names."""
+    columns = [h.strip() for h in headings]
+    if len(columns) > 1 and columns[0] == "" and columns[1].lower() == "company":
+        columns[0] = "Date"
+    return _deduplicate_headers(columns)
 
 def _get_column_letter(col_num: int) -> str:
     """Convert a 1-based column number to a Google Sheets column letter (e.g. 1 -> A, 27 -> AA)."""
@@ -243,6 +252,18 @@ def _without_trailing_blanks(cells: list) -> list:
 def _row_version(cells: list) -> str:
     """Identifies what a row's cells say. Sheets may or may not send blanks at the end of a row."""
     return hashlib.sha256(_json_mod.dumps(_without_trailing_blanks(cells)).encode()).hexdigest()
+
+def _is_changed(name: str, value: str, lead: dict) -> bool:
+    """Whether a saved value is different from what the user was shown."""
+    shown = lead.get(name, "")
+    if value == shown:
+        return False
+    heading = name.lower()
+    # "Updates" contains "date", but those columns are for notes.
+    is_date = any(word in heading for word in ("date", "deadline", "due", "follow up", "follow-up")) and "update" not in heading
+    # Forms send dates as YYYY-MM-DD and leave out the time.
+    same_day = is_date and parse_date(value) is not None and parse_date(value) == parse_date(shown)
+    return not same_day or (":" in value and ":" in shown)
 
 def _lead_from_row(columns: list, cells: list, tab: str) -> Optional[dict]:
     """The lead shown for a row of any tab but September's, or None if the row isn't a lead."""
@@ -518,11 +539,7 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
         if not values:
             data = {"headers": [], "rows": [], "total": 0, "is_mock": False}
         else:
-            raw_headers = [h.strip() for h in values[0]]
-            if len(raw_headers) > 1 and raw_headers[0] == "" and raw_headers[1].lower() == "company":
-                raw_headers[0] = "Date"
-
-            deduped_raw_headers = _deduplicate_headers(raw_headers)
+            deduped_raw_headers = _tab_columns(values[0])
             headers = [h for h in deduped_raw_headers if h != "Lead ID"]
             
             rows = values[1:]
@@ -555,10 +572,10 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
                     )
                     sept_vals = sept_res.get("values", [])
                     if sept_vals and len(sept_vals) > 1:
-                        sept_raw_headers = [h.strip() for h in sept_vals[0]]
+                        sept_columns = _tab_columns(sept_vals[0])
                         sept_rows = []
                         for s_idx, s_row in enumerate(sept_vals[1:]):
-                            lead = _sept_lead_from_row(sept_raw_headers, s_row, s_idx + 2)
+                            lead = _sept_lead_from_row(sept_columns, s_row, s_idx + 2)
                             if lead is None:
                                 continue
                             unified_row = {h: "" for h in headers}
@@ -571,8 +588,8 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
                             })
                             sept_rows.append(unified_row)
 
-                        for extra_h in sept_raw_headers:
-                            if extra_h and extra_h not in headers:
+                        for heading, extra_h in zip(sept_vals[0], sept_columns):
+                            if heading.strip() and extra_h not in headers:
                                 headers.append(extra_h)
 
                         # Prepend September leads so newest maintained leads appear first
@@ -836,7 +853,8 @@ def _find_row(service, sheet_url: str, range_name: str, row_num: int, row_versio
     tab = next((t for t in tabs if range_name and t.get("title", "").strip().lower() == range_name.strip().lower()), None)
     if not tab and tab_required:
         raise TabNotFoundError(range_name)
-    if row_num >= 10000:
+    is_sept = row_num >= 10000
+    if is_sept:
         tab = next((t for t in tabs if "active leads from sept" in t.get("title", "").lower()), None)
         row_num -= 10000
     elif not tab:
@@ -854,29 +872,68 @@ def _find_row(service, sheet_url: str, range_name: str, row_num: int, row_versio
     cells = values[row_num - 1] if 2 <= row_num <= len(values) else []
     if not cells or _row_version(cells) != row_version:
         raise LeadChangedError()
+    columns = _tab_columns(values[0])
+    lead = _sept_lead_from_row(columns, cells, row_num) if is_sept else _lead_from_row(columns, cells, tab["title"])
+    if not lead:
+        raise LeadChangedError()
+    lead.update(_load_overrides().get("updated", {}).get(str(row_num + 10000 if is_sept else row_num), {}))
     return {
         "sheet_id": sheet_id,
         "tab": tab["title"],
         "tab_id": tab.get("sheetId", 0),
         "row": row_num,
         "headings": values[0],
+        "columns": columns,
         "cells": cells,
+        "lead": lead,  # As the user was shown it, including any local changes
     }
 
-def _version_after_save(service, found: dict, expected: list) -> Optional[str]:
+def _write_cells(service, found: dict, values: dict) -> dict:
     """
-    The row's version after a save, or None if anything but the save changed the row.
+    Write {column number: value} to the lead's row, and nothing else.
+
+    A lead has values that aren't in its row, like calculated stages and text in place of formulas.
+    Writing cells the user didn't change would save those over the real ones.
+    """
+    return service.spreadsheets().values().batchUpdate(
+        spreadsheetId=found["sheet_id"],
+        body={
+            "valueInputOption": "USER_ENTERED",
+            "includeValuesInResponse": True,
+            "responseValueRenderOption": "FORMATTED_VALUE",
+            "data": [
+                {"range": f"'{found['tab']}'!{_get_column_letter(column + 1)}{found['row']}", "values": [[value]]}
+                for column, value in values.items()
+            ],
+        }
+    ).execute()
+
+def _version_after_save(service, found: dict, columns: list, saved: dict) -> Optional[str]:
+    """
+    The row's version after a save, or None if anything but the save and its formulas changed the row.
+    `saved` is Google's reply, which has each written cell as Sheets now shows it.
 
     A later save can use this version without the user seeing the row again. If it included someone
     else's change, or another lead that had moved into this row, that save could overwrite it.
     """
-    try:
-        cells = service.spreadsheets().values().get(
+    def read_row(render_option):
+        return service.spreadsheets().values().get(
             spreadsheetId=found["sheet_id"],
             range=f"'{found['tab']}'!A{found['row']}:ZZ{found['row']}",
-            valueRenderOption="FORMATTED_VALUE"
+            valueRenderOption=render_option
         ).execute().get("values", [[]])[0]
-        return _row_version(cells) if _row_version(cells) == _row_version(expected) else None
+
+    try:
+        expected = list(found["cells"])
+        for column, reply in zip(columns, saved["responses"]):
+            expected += [""] * (column + 1 - len(expected))
+            expected[column] = reply["updatedData"].get("values", [[""]])[0][0]
+        cells = read_row("FORMATTED_VALUE")
+        if _row_version(cells) != _row_version(expected):
+            row = zip_longest(cells, expected, read_row("FORMULA"), fillvalue="")
+            if any(cell != old and not str(formula).startswith("=") for cell, old, formula in row):
+                return None
+        return _row_version(cells)
     except Exception as err:
         print(f"Saved, but failed to read the row's new version: {err}")
         return None
@@ -1093,17 +1150,17 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
     if not row_version:
         raise LeadChangedError()
 
-    clean_data = _clean_lead_payload(lead_data)
     service = _get_service()
     found = _find_row(service, sheet_url, range_name, row_num, row_version, tab_required)
+    lead = found["lead"]
+    clean_data = {k: v for k, v in _clean_lead_payload(lead_data).items() if _is_changed(k, v, lead)}
+    full_data = {**lead, **clean_data}
 
     try:
         sheet_id = found["sheet_id"]
         final_range = found["tab"]
         headers = [h.strip() for h in found["headings"]]
-        if len(headers) > 1 and headers[0] == "" and headers[1].lower() == "company":
-            headers[0] = "Date"
-        deduped_headers = _deduplicate_headers(headers)
+        deduped_headers = list(found["columns"])
 
         # Explicitly synchronize core alias pairs to prevent stale values from overwriting updates
         if "Stage" in clean_data and clean_data["Stage"]:
@@ -1203,31 +1260,31 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
             except Exception as header_err:
                 print(f"Failed to append new headers on update: {header_err}")
 
-        row_values = []
-        for dh in deduped_headers:
-            val = str(clean_data.get(dh, "")).strip()
-            if (dh == "" or dh.startswith("Unnamed")) and clean_data.get("Date"):
-                val = str(clean_data.get("Date")).strip()
-            row_values.append(val)
-            
-        last_col = _get_column_letter(len(row_values))
-        saved = service.spreadsheets().values().update(
-            spreadsheetId=sheet_id,
-            range=f"'{final_range}'!A{found['row']}:{last_col}{found['row']}",
-            valueInputOption="USER_ENTERED",
-            includeValuesInResponse=True,
-            responseValueRenderOption="FORMATTED_VALUE",
-            body={"values": [row_values]}
-        ).execute()
-        written = saved.get("updatedData", {}).get("values", [[]])[0]
-        written += [""] * (len(row_values) - len(written))
-        new_version = _version_after_save(service, found, written + found["cells"][len(row_values):])
+        # The date can come from a column without a heading.
+        if "Date" in clean_data and "Date" not in deduped_headers:
+            for name in ("Date (1)", "Unnamed"):
+                if name in deduped_headers:
+                    clean_data[name] = clean_data["Date"]
+                    break
+
+        # If two columns have the same name, the lead shows the last one.
+        column_numbers = {name: number for number, name in enumerate(deduped_headers)}
+        cells = {}
+        for name, number in column_numbers.items():
+            in_sheet = {name: found["cells"][number] if number < len(found["cells"]) else ""}
+            if name in clean_data and _is_changed(name, clean_data[name], lead) and _is_changed(name, clean_data[name], in_sheet):
+                cells[number] = clean_data[name]
+        new_version = row_version
+        if cells:
+            saved = _write_cells(service, found, cells)
+            new_version = _version_after_save(service, found, list(cells), saved)
+        full_data = {**lead, **clean_data}
 
         # Sync updates between Active Leads and PR Leads
         if final_range.strip().lower() == "active leads":
-            _sync_lead_update(service, sheet_id, "Active Leads", "PR Leads", clean_data)
+            _sync_lead_update(service, sheet_id, "Active Leads", "PR Leads", full_data)
         elif final_range.strip().lower() == "pr leads":
-            _sync_lead_update(service, sheet_id, "PR Leads", "Active Leads", clean_data)
+            _sync_lead_update(service, sheet_id, "PR Leads", "Active Leads", full_data)
 
         _cache.clear()
         return {"ok": True, "row_version": new_version}
@@ -1235,7 +1292,7 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
         if e.resp.status == 403:
             overrides = _load_overrides()
             existing = overrides.setdefault("updated", {}).get(str(row_num), {})
-            existing.update(clean_data)
+            existing.update(full_data)
             overrides["updated"][str(row_num)] = existing
             _save_overrides(overrides)
             _cache.clear()

@@ -20,6 +20,7 @@ import ProposalTrackerView from "../../components/dashboard/ProposalTrackerView"
 import FollowUpDashboardView from "../../components/dashboard/FollowUpDashboardView";
 import TenderDashboardView from "../../components/dashboard/TenderDashboardView";
 import { api } from "../../lib/api";
+import { markAsShown, withChanges } from "../../lib/shown-lead";
 import { SheetData, DashboardSummary, GraphConfig } from "../../lib/types";
 import { toast } from "sonner";
 import { RefreshCw, Search, Bell, X, AlertCircle, Eye, EyeOff } from "lucide-react";
@@ -411,7 +412,9 @@ function DashboardContent() {
         await api.updateLead(targetRowNum, leadDataInput, targetTabRange);
         toast.success("Lead updated successfully");
         setSelectedActionLead(prev =>
-          prev && prev._row_num === targetRowNum && prev._sheet_tab === leadDataInput._sheet_tab ? leadDataInput : prev
+          prev && prev._row_num === targetRowNum && prev._sheet_tab === leadDataInput._sheet_tab
+            ? markAsShown(leadDataInput)
+            : prev
         );
       } else {
         await api.addLead(leadDataInput, targetTabRange);
@@ -439,18 +442,18 @@ function DashboardContent() {
         return;
       }
       const targetTabRange = row._sheet_tab || (tab === "pr_leads" ? "PR Leads" : "Active Leads");
-      const updatedRow = { ...row, Stage: newStage, "Lead Status": newStage };
+      const changes = { Stage: newStage, "Lead Status": newStage };
 
       // Optimistic update in local state for instantaneous feedback
       setSheetData((prev) => {
         if (!prev) return prev;
         const newRows = prev.rows.map((r) =>
-          r._row_num === rowNum && r._sheet_tab === row._sheet_tab ? { ...r, Stage: newStage, "Lead Status": newStage } : r
+          r._row_num === rowNum && r._sheet_tab === row._sheet_tab ? { ...r, ...changes } : r
         );
         return { ...prev, rows: newRows };
       });
 
-      await api.updateLead(rowNum, updatedRow, targetTabRange);
+      await api.updateLead(rowNum, withChanges(row, changes), targetTabRange);
       toast.success(`Proposal stage moved to "${newStage}"`);
       await loadData(false, true);
     } catch (err: any) {
@@ -468,15 +471,15 @@ function DashboardContent() {
         toast.error("Invalid lead row index");
         return;
       }
-      const updatedRow: Record<string, any> = { ...row, [col]: newValue };
+      const changes: Record<string, any> = { [col]: newValue };
       if (col === "Stage") {
-        updatedRow["Lead Status"] = newValue;
+        changes["Lead Status"] = newValue;
       } else if (col === "Lead Status") {
-        updatedRow["Stage"] = newValue;
+        changes["Stage"] = newValue;
       } else if (col === "Status") {
-        updatedRow["Lead"] = newValue;
+        changes["Lead"] = newValue;
       } else if (col === "Lead") {
-        updatedRow["Status"] = newValue;
+        changes["Status"] = newValue;
       }
       const targetTabRange = row._sheet_tab || (tab === "pr_leads" ? "PR Leads" : "Active Leads");
 
@@ -484,12 +487,12 @@ function DashboardContent() {
       setSheetData((prev) => {
         if (!prev) return prev;
         const newRows = prev.rows.map((r) =>
-          r._row_num === rowNum && r._sheet_tab === row._sheet_tab ? { ...r, ...updatedRow } : r
+          r._row_num === rowNum && r._sheet_tab === row._sheet_tab ? { ...r, ...changes } : r
         );
         return { ...prev, rows: newRows };
       });
 
-      await api.updateLead(rowNum, updatedRow, targetTabRange);
+      await api.updateLead(rowNum, withChanges(row, changes), targetTabRange);
       toast.success(`${col} updated to "${newValue || "None"}"`);
       await loadData(false, true);
     } catch (err: any) {

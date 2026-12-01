@@ -1,0 +1,32 @@
+type Lead = Record<string, any>;
+
+// Every screen saves a whole copy of a lead, and some of its values may be older than the user's last save or
+// calculated by the server. Only a comparison with what the user was shown says which ones they changed.
+// This is a symbol so it's copied with {...lead}, but never saved, searched or shown as a column.
+const SHOWN = Symbol("shown");
+
+/**
+ * Remembers the lead as what the user was shown. Only use it for values that came from the server or were
+ * saved. If an unsaved value counted as shown, it would never be sent, even if the user chose it again.
+ */
+export function markAsShown<T extends Lead>(lead: T): T {
+  return { ...lead, [SHOWN]: lead };
+}
+
+/**
+ * A copy of the lead to save with the user's changes. They're always sent, even if they match what was shown,
+ * because an earlier change to the same field may still be saving.
+ */
+export function withChanges(lead: Lead, changes: Lead): Lead {
+  const shown = (lead as any)[SHOWN];
+  const notShown = Object.fromEntries(Object.keys(changes).map((name) => [name, undefined]));
+  return { ...lead, ...changes, ...(shown && { [SHOWN]: { ...shown, ...notShown } }) };
+}
+
+/** The fields to send. If there's nothing to compare with, that's all of them, so no change is lost. */
+export function changedFields(lead: Lead): Lead {
+  const shown: Lead = (lead as any)[SHOWN] ?? {};
+  return Object.fromEntries(
+    Object.entries(lead).filter(([name, value]) => !name.startsWith("_") && value !== shown[name])
+  );
+}

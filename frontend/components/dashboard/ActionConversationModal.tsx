@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   X,
   Plus,
@@ -27,6 +27,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { api } from "../../lib/api";
+import { withChanges } from "../../lib/shown-lead";
 import { STAGE_OPTIONS } from "../../lib/stages";
 import { Conversation } from "../../lib/types";
 import { toast } from "sonner";
@@ -223,6 +224,43 @@ export default function ActionConversationModal({
   const [editFollowUp1, setEditFollowUp1] = useState("");
   const [editFollowUp2, setEditFollowUp2] = useState("");
   const [editLinkedinAdLink, setEditLinkedinAdLink] = useState("");
+  const [timesFilled, setTimesFilled] = useState(0);
+  const openedForm = useRef<Record<string, string>>({});
+
+  // The form's values, under the names they're saved with
+  const getFormFields = (): Record<string, string> => ({
+    "Company": editCompany,
+    "Company Name": editCompany,
+    "Date": editDate,
+    "Cog POC": editCogPoc,
+    "POC email": editCogPocEmail,
+    "Lead Source": editSource,
+    "Source": editSource,
+    "Requirement": editRequirements.join(", "),
+    "POC Name": editPocName,
+    "Contact No.": editPhone,
+    "Email Id": editEmail,
+    "Type of Project": editProjectType,
+    "Retainer Cost": editRetainerCost,
+    "Revenue Estimation (In INR) (Oct 26 - Mar 27)": editRevenueEst,
+    "Revenue Estimation": editRevenueEst,
+    "Stage": editStage,
+    "Status": editStatus,
+    "Follow up date": editFollowUpDate,
+    "Deadline": editDeadline,
+    "Due Date": editDeadline,
+    "Remarks /Updates": editRemarks,
+    "Message from Prospect": editMessageFromProspect,
+    "Intro Call": editIntroCall,
+    "Follow-up 1": editFollowUp1,
+    "Follow-up 2": editFollowUp2,
+    "Linkedin Ad Link": editLinkedinAdLink,
+  });
+
+  // Each time a lead is put into the form, the next render has its values.
+  useEffect(() => {
+    openedForm.current = getFormFields();
+  }, [timesFilled]);
 
   // Resolve lead identifier
   const leadId = useMemo(() => {
@@ -295,6 +333,7 @@ export default function ActionConversationModal({
       setEditFollowUp1(lead["Follow-up 1"] || "");
       setEditFollowUp2(lead["Follow-up 2"] || "");
       setEditLinkedinAdLink(lead["Linkedin Ad Link"] || lead["Lead Source Link"] || "");
+      setTimesFilled((times) => times + 1);
     }
   }, [isOpen, lead, currentUser]);
 
@@ -471,37 +510,12 @@ export default function ActionConversationModal({
 
     try {
       setSavingLead(true);
-      const updatedPayload: Record<string, any> = {
-        ...lead,
-        "Company": editCompany,
-        "Company Name": editCompany,
-        "Date": editDate,
-        "Cog POC": editCogPoc,
-        "POC email": editCogPocEmail,
-        "Lead Source": editSource,
-        "Source": editSource,
-        "Requirement": editRequirements.join(", "),
-        "POC Name": editPocName,
-        "Contact No.": editPhone,
-        "Email Id": editEmail,
-        "Type of Project": editProjectType,
-        "Retainer Cost": editRetainerCost,
-        "Revenue Estimation (In INR) (Oct 26 - Mar 27)": editRevenueEst,
-        "Revenue Estimation": editRevenueEst,
-        "Stage": editStage,
-        "Status": editStatus,
-        "Follow up date": editFollowUpDate,
-        "Deadline": editDeadline,
-        "Due Date": editDeadline,
-        "Remarks /Updates": editRemarks,
-        "Message from Prospect": editMessageFromProspect,
-        "Intro Call": editIntroCall,
-        "Follow-up 1": editFollowUp1,
-        "Follow-up 2": editFollowUp2,
-        "Linkedin Ad Link": editLinkedinAdLink,
-      };
-
-      await onSaveLead(updatedPayload);
+      // The form fills in blanks, like today's date and your name, and reformats values. Only save fields
+      // that were changed, or those would replace what's in the sheet.
+      const changes = Object.fromEntries(
+        Object.entries(getFormFields()).filter(([name, value]) => value !== openedForm.current[name])
+      );
+      await onSaveLead(withChanges(lead, changes));
       setActiveTab("new");
     } catch (err: any) {
       console.error("Failed to update lead details:", err);

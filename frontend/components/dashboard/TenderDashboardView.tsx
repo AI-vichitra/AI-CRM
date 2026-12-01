@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo } from "react";
 import { SheetData, GraphConfig } from "../../lib/types";
+import { markAsShown, withChanges } from "../../lib/shown-lead";
 import TenderVisualsWidget from "./TenderVisualsWidget";
 import { 
   FileText, 
@@ -387,16 +388,11 @@ export default function TenderDashboardView({
 
     setUpdatingId(rowNum);
     try {
-      const updated = {
-        ...tender,
-        [stageCol]: newStage,
-        Source: tender["Source"] || "Tender",
-        [typeCol]: tender[typeCol] || "Tender",
-      };
+      const updated = withChanges(tender, { [stageCol]: newStage });
       await onSaveLead(updated);
       toast.success(`Tender stage updated to "${newStage}"`);
       if (detailTender && detailTender._row_num === rowNum) {
-        setDetailTender({ ...detailTender, ...updated, _normStage: newStage });
+        setDetailTender(markAsShown({ ...detailTender, ...updated, _normStage: newStage }));
       }
     } catch (err: any) {
       toast.error(err.message || "Failed to update stage");
@@ -416,15 +412,11 @@ export default function TenderDashboardView({
 
     setUpdatingId(rowNum);
     try {
-      const updated = {
-        ...tender,
-        [statusCol]: newStatus,
-        Source: tender["Source"] || "Tender",
-      };
+      const updated = withChanges(tender, { [statusCol]: newStatus });
       await onSaveLead(updated);
       toast.success(`Tender status updated to "${newStatus}"`);
       if (detailTender && detailTender._row_num === rowNum) {
-        setDetailTender({ ...detailTender, ...updated });
+        setDetailTender(markAsShown({ ...detailTender, ...updated }));
       }
     } catch (err: any) {
       toast.error(err.message || "Failed to update status");
@@ -437,17 +429,18 @@ export default function TenderDashboardView({
   const handleSaveTenderDetails = async (formData: Record<string, any>) => {
     if (!onSaveLead) return;
     try {
-      await onSaveLead({
-        ...formData,
+      // Only a new tender needs these. On an edit, they'd save values the user didn't change.
+      const newTenderFields = formData._row_num ? {} : {
         Source: formData["Source"] || "Tender",
         [typeCol]: formData[typeCol] || formData["Tender Type"] || "Open",
-      });
+      };
+      await onSaveLead({ ...formData, ...newTenderFields });
       toast.success("Tender saved successfully");
       setIsEditModalOpen(false);
       setIsAddModalOpen(false);
       setEditingTender(null);
       if (detailTender && formData._row_num === detailTender._row_num) {
-        setDetailTender(formData);
+        setDetailTender(markAsShown(formData));
       }
     } catch (err: any) {
       toast.error(err.message || "Failed to save tender");
@@ -1255,7 +1248,14 @@ function TenderFormModal({
     e.preventDefault();
     setSaving(true);
     try {
-      await onSave(formData);
+      const data = { ...formData };
+      if (initialData) {
+        // The date inputs can't show text like "TBD", so they show a blank. Don't save that over the text.
+        [fieldNames.dateOfEntry || fieldNames.publishDate, fieldNames.submissionDate, fieldNames.bidOpeningDate]
+          .filter((field) => formData[field] === formatDateForInput(initialData[field]))
+          .forEach((field) => { data[field] = initialData[field]; });
+      }
+      await onSave(data);
     } finally {
       setSaving(false);
     }

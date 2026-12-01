@@ -1,4 +1,5 @@
 import { SheetData, Config, DashboardSummary, Conversation } from "./types";
+import { changedFields, markAsShown } from "./shown-lead";
 
 const BASE = "";
 
@@ -64,7 +65,7 @@ export const api = {
         if (ownVersions.get(key)?.slice(-1)[0] !== row._row_version) ownVersions.delete(key);
       });
     }
-    return data;
+    return { ...data, rows: data.rows.map(markAsShown) };
   },
   getDashboardSummary: (bypassCache = false) => apiFetch<DashboardSummary>(`/api/dashboard/summary${bypassCache ? "?bypass_cache=true" : ""}`),
   getConfig: () => apiFetch<Config>("/api/config/"),
@@ -91,9 +92,11 @@ export const api = {
     saveInTurn(async () => {
       const row = rowKey(sheetRange, rowNum);
       const version = currentVersion(row, leadData._row_version);
+      // The local database replaces the whole lead, so it needs every field. Its leads have no version.
+      const body = version ? { ...changedFields(leadData), _row_version: version } : leadData;
       const result = await apiFetch<SaveResult>(
         `/api/sheets/lead/${rowNum}${sheetRange ? `?sheet_range=${encodeURIComponent(sheetRange)}` : ""}`,
-        { method: "PUT", body: JSON.stringify({ ...leadData, _row_version: version }) }
+        { method: "PUT", body: JSON.stringify(body) }
       );
       rememberSave(row, version, result.row_version);
       return result;

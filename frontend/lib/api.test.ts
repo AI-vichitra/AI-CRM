@@ -206,6 +206,20 @@ describe("saving and deleting leads", () => {
     await second;
   });
 
+  it("sends every field of a lead that doesn't say what was shown", async () => {
+    const bodies: string[] = [];
+    const answer = fetch;
+    vi.stubGlobal("fetch", (address: string, init: RequestInit) => {
+      bodies.push(String(init.body));
+      return answer(address, init);
+    });
+    const saved = save(acme({ Status: "Hot" }));
+    await finishSave(1, "v2");
+    await saved;
+
+    expect(JSON.parse(bodies[0])).toEqual({ Company: "Acme", Status: "Hot", _row_version: "v1" });
+  });
+
   it("sends local database leads without a version", async () => {
     const all = Promise.all([
       api.updateLead(5, { Company: "Acme", _row_num: 5 }, "Active Leads"),

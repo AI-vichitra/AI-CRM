@@ -7,11 +7,17 @@ from httplib2 import Response
 
 
 class Formula:
-    """A formula cell. Sheets returns `shown` for FORMATTED_VALUE reads."""
+    """
+    A formula cell. Sheets returns `shown` for FORMATTED_VALUE reads. If the formula uses other cells
+    in its row, `shown` can be a function of the row, because Sheets recalculates it when they change.
+    """
 
     def __init__(self, formula, shown):
         self.formula = formula
-        self.shown = shown
+        self._shown = shown
+
+    def shown(self, row):
+        return self._shown(row) if callable(self._shown) else self._shown
 
     def __eq__(self, other):
         return isinstance(other, Formula) and other.formula == self.formula
@@ -166,13 +172,16 @@ class _Values:
                 first_row = int(match.group(2) or 1)
                 last_row = int(match.group(4) or len(rows))
                 first_column, last_column = _column_number(match.group(1)), _column_number(match.group(3))
-                rows = [row[first_column - 1:last_column] for row in rows[first_row - 1:last_row]]
+                rows = rows[first_row - 1:last_row]
+            else:
+                first_column, last_column = 1, None
             result = []
             for row in rows:
                 if valueRenderOption == "FORMULA":
                     shown = [c.formula if isinstance(c, Formula) else c for c in row]
                 else:
-                    shown = [c.shown if isinstance(c, Formula) else str(c) for c in row]
+                    shown = [c.shown(row) if isinstance(c, Formula) else str(c) for c in row]
+                shown = shown[first_column - 1:last_column]
                 while shown and shown[-1] == "":
                     shown.pop()
                 result.append(shown)

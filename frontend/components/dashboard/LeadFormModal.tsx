@@ -126,6 +126,20 @@ export default function LeadFormModal({
   const [isReqDropdownOpen, setIsReqDropdownOpen] = useState(false);
   const reqDropdownRef = useRef<HTMLDivElement>(null);
   const [costValue, setCostValue] = useState("");
+  const [timesFilled, setTimesFilled] = useState(0);
+  const openedForm = useRef<Record<string, string>>({});
+
+  // These fill in blanks, reformat values or clear another field, so an edit only saves them if they were changed.
+  const getCalculatedFields = (): Record<string, string> => ({
+    date,
+    requirement: [...selectedRequirements, hasOtherReq ? customRequirement : ""].join(),
+    cost: `${leadType} ${costValue}`,
+  });
+
+  // Each time a lead is put into the form, the next render has its values.
+  useEffect(() => {
+    openedForm.current = getCalculatedFields();
+  }, [timesFilled]);
 
   // Generic fallback state for internal leads tab
   const [genericFormData, setGenericFormData] = useState<Record<string, string>>({});
@@ -153,6 +167,7 @@ export default function LeadFormModal({
 
   useEffect(() => {
     if (!isOpen) return;
+    setTimesFilled((times) => times + 1);
 
     if (initialData && Object.keys(initialData).length > 0) {
       // Determine if lead is Retainer or Project
@@ -333,8 +348,11 @@ export default function LeadFormModal({
         ...(initialData || {}),
       };
 
+      const calculated = getCalculatedFields();
+      const shouldSave = (field: string) => !initialData?._row_num || calculated[field] !== openedForm.current[field];
+
       // 1. Date
-      payload["Date"] = date;
+      if (shouldSave("date")) payload["Date"] = date;
 
       // 2. Company / Brand Name -> map to Company and Company/Brand Name
       payload["Company"] = company;
@@ -400,10 +418,12 @@ export default function LeadFormModal({
         setLoading(false);
         return;
       }
-      payload["Requirement"] = finalParts.join(", ");
+      if (shouldSave("requirement")) payload["Requirement"] = finalParts.join(", ");
 
       // 9. Cost field based on Toggle: Retainer vs Project
-      if (leadType === "Retainer") {
+      if (!shouldSave("cost")) {
+        // Leave the cost fields as they are
+      } else if (leadType === "Retainer") {
         payload["Retainer cost"] = costValue;
         payload["Retainer Cost"] = costValue;
         payload["Revenue Estimations"] = "";

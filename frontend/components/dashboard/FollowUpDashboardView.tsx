@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo } from "react";
 import { SheetData } from "../../lib/types";
+import { withChanges } from "../../lib/shown-lead";
 import { 
   Calendar as CalendarIcon, 
   Phone, 
@@ -469,7 +470,7 @@ export default function FollowUpDashboardView({
 
     setUpdatingId(rowNum);
     try {
-      const updated = { ...lead, [followUpCol]: newDateStr };
+      const updated = withChanges(lead, { [followUpCol]: newDateStr });
       await onSaveLead(updated);
       toast.success(`Follow-up rescheduled to ${newDateStr}`);
     } catch (err: any) {
@@ -496,7 +497,7 @@ export default function FollowUpDashboardView({
 
     setUpdatingId(rowNum);
     try {
-      const updated: Record<string, any> = { ...lead, [followUpCol]: "" };
+      const updated = withChanges(lead, { [followUpCol]: "" });
       await onSaveLead(updated);
       toast.success(`Follow-up cleared for ${company}`);
     } catch (err: any) {
