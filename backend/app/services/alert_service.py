@@ -1,4 +1,5 @@
 import re
+import threading
 from datetime import datetime, timedelta
 from app.dates import parse_date_before_text
 from app.services import config_service, sheets_service, email_service, db_service
@@ -21,8 +22,16 @@ def _own_values(row: dict, *headings: str) -> list:
         if " ".join(heading.lower().split()) in headings
     ]
 
+_send_lock = threading.Lock()
+
 def check_and_send_alerts() -> int:
     """Scan all sheet rows, find approaching deadlines/follow-ups, and send email reminders."""
+    # The schedule and the manual trigger can run at the same time. Without the lock, both could send the
+    # same reminder before either has recorded it.
+    with _send_lock:
+        return _send_alerts()
+
+def _send_alerts() -> int:
     cfg = config_service.load_config()
     sheet_url = cfg.get("sheet_url")
     range_name = cfg.get("sheet_range", "Sheet1")

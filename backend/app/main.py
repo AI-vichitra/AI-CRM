@@ -75,7 +75,8 @@ async def run_daily_jobs(now: datetime, started: dict):
             # Saved before the job starts, because a slow or failed job would otherwise start again every minute.
             started[name] = today
             try:
-                job()
+                # Reading the sheet and sending email would stop the server responding if they ran on the event loop.
+                await asyncio.to_thread(job)
             except Exception as e:
                 # One failure mustn't stop the other jobs. The error's text could include lead details, so it isn't logged.
                 print(f"[Scheduler] {name} failed ({type(e).__name__})")

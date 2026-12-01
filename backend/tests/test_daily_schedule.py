@@ -1,7 +1,9 @@
 """What the daily schedule sends, and when. Its times are in IST."""
 import asyncio
+import contextlib
 import json
 import smtplib
+import threading
 from datetime import datetime, timedelta
 
 import httpx
@@ -9,6 +11,7 @@ import pytest
 
 from app.main import run_daily_jobs
 from app.services import config_service, db_service, email_service
+from app.services.alert_service import check_and_send_alerts
 
 LEADS = "Leads Report"
 PROPOSALS = "Proposals & Follow-ups"
@@ -191,3 +194,37 @@ def test_an_email_that_could_only_be_recorded_locally_is_not_sent_again(sheet, s
     supabase.broken_method = None
     start_server()("2026-12-01 10:05")
     assert sent() == []
+
+
+def test_the_server_keeps_responding_while_an_email_is_sent(sent, monkeypatch):
+    responded = threading.Event()
+    in_time = []
+    monkeypatch.setattr(smtplib.SMTP, "login", lambda *args: in_time.append(responded.wait(timeout=2)))
+
+    async def check():
+        # This only runs when the event loop is free, like a request would.
+        asyncio.get_running_loop().call_soon(responded.set)
+        await run_daily_jobs(datetime(2026, 12, 1, 10, 0), {})
+
+    asyncio.run(check())
+
+    assert in_time == [True, True]
+    assert sent() == [LEADS, PROPOSALS]
+
+
+def test_two_runs_at_the_same_time_send_a_reminder_once(sheet, sent, monkeypatch):
+    sheet.tabs["Active Leads"].append(due_lead("Acme"))
+    both_sending = threading.Barrier(2)
+
+    def wait_for_the_other_run(*args):
+        with contextlib.suppress(threading.BrokenBarrierError):
+            both_sending.wait(timeout=1)
+
+    monkeypatch.setattr(smtplib.SMTP, "login", wait_for_the_other_run)
+    runs = [threading.Thread(target=check_and_send_alerts) for _ in range(2)]
+    for run in runs:
+        run.start()
+    for run in runs:
+        run.join()
+
+    assert sent() == ["Follow-up Scheduled: Acme"]
