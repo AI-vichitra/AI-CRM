@@ -222,7 +222,6 @@ export default function SheetConfigurator() {
 
   // Automated Daily Email Center States
   const [emailTestMode, setEmailTestMode] = useState<boolean>(true);
-  const modeChosenRef = useRef(false);
   const [testRecipientInput, setTestRecipientInput] = useState<string>("kanishk@cogculture.agency");
   const [prodRecipients, setProdRecipients] = useState<string[]>([
     "kanika@cogculture.agency",
@@ -324,7 +323,6 @@ export default function SheetConfigurator() {
   const handleToggleTestMode = async (mode: boolean) => {
     try {
       await api.updateConfig({ email_test_mode: mode });
-      modeChosenRef.current = true;
       setEmailTestMode(mode);
       setConfig(prev => ({ ...prev, email_test_mode: mode }));
       toast.success(mode ? "Testing Mode Active (Single Test Recipient)" : "Production Mode Active (Team & BCC)");
@@ -445,7 +443,7 @@ export default function SheetConfigurator() {
       setConfig(cfg);
       // The backend sends to production unless test mode was saved, so an unsaved mode shows as Production.
       // Test stays the starting value so a send before this loads uses the test address.
-      if (!modeChosenRef.current) setEmailTestMode(cfg.email_test_mode ?? false);
+      setEmailTestMode(cfg.email_test_mode ?? false);
       if (cfg.email_test_recipient) setTestRecipientInput(cfg.email_test_recipient);
       if (cfg.email_prod_recipients && cfg.email_prod_recipients.length > 0) {
         setProdRecipients(cfg.email_prod_recipients);

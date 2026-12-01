@@ -56,16 +56,3 @@ it("shows Test, and sends to the test address, before the settings load and when
   expect(api.triggerDailyLeadsDigest).toHaveBeenCalledWith("manishjuneja@cogculture.agency");
   expect(api.updateConfig).not.toHaveBeenCalled();
 });
-
-it("keeps the mode the user just chose when the settings finish loading afterwards", async () => {
-  let finishLoad: (c: Config) => void = () => {};
-  vi.mocked(api.getConfig).mockReturnValue(new Promise<Config>((r) => (finishLoad = r)));
-  render(<SheetConfigurator />);
-
-  await userEvent.click(screen.getByRole("button", { name: /Production Mode/ }));
-  await waitFor(() => expect(prodBanner()).toBeTruthy());
-
-  finishLoad({ ...baseConfig, email_test_mode: true });
-  await waitFor(() => expect(api.getSheetData).toHaveBeenCalled());
-  expect(prodBanner()).toBeTruthy();
-});
