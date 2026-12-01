@@ -3,6 +3,7 @@ from typing import Optional
 from fastapi.responses import RedirectResponse
 from app.services import config_service, sheets_service, db_service
 from app.config import settings
+from app.session import SESSION, SESSION_SECONDS, read_session, sign
 from google_auth_oauthlib.flow import Flow
 import os
 import re
@@ -198,8 +199,7 @@ def oauth_callback(code: str, state: str):
             "name": name,
             "picture": picture
         }
-        session_json = _json.dumps(session_data)
-        session_cookie = base64.b64encode(session_json.encode("utf-8")).decode("utf-8")
+        session_cookie = sign(SESSION, session_data, SESSION_SECONDS)
 
         # Clean _mode from frontend redirect url
         frontend_url = state if state else "http://localhost:3000/dashboard"
@@ -210,10 +210,10 @@ def oauth_callback(code: str, state: str):
         response.set_cookie(
             key="user_session",
             value=session_cookie,
-            max_age=30 * 24 * 60 * 60,  # 30 days
+            max_age=SESSION_SECONDS,
             httponly=True,
             samesite="lax",
-            secure=False
+            secure=os.environ.get("GOOGLE_REDIRECT_URI", "").startswith("https")
         )
         return response
     except Exception as e:
@@ -240,24 +240,16 @@ def disconnect_sheets():
 
 @router.get("/auth-status")
 def auth_status(user_session: Optional[str] = Cookie(None)):
-    if not user_session:
+    session_data = read_session(user_session)
+    if not session_data:
         return {"authenticated": False}
-    try:
-        import base64
-        import json as _json
-        decoded_cookie = base64.b64decode(user_session.encode("utf-8")).decode("utf-8")
-        session_data = _json.loads(decoded_cookie)
-        if not session_data.get("email"):
-            return {"authenticated": False}
-        return {
-            "authenticated": True,
-            "id": session_data.get("id", ""),
-            "email": session_data.get("email", ""),
-            "name": session_data.get("name", ""),
-            "picture": session_data.get("picture", "")
-        }
-    except Exception:
-        return {"authenticated": False}
+    return {
+        "authenticated": True,
+        "id": session_data.get("id", ""),
+        "email": session_data.get("email", ""),
+        "name": session_data.get("name", ""),
+        "picture": session_data.get("picture", "")
+    }
 
 def _format_sheets_error(e: Exception) -> HTTPException:
     err_str = str(e)
