@@ -121,3 +121,23 @@ describe("saving leads", () => {
     expect(screen.getByRole("heading", { name: "Globex" })).toBeTruthy();
   });
 });
+
+describe("total cards", () => {
+  it.each([
+    { card: "Won", company: "Winco" },
+    { card: "Lost", company: "Losco" },
+  ])("shows only $card leads in the table after clicking the $card card", async ({ card, company }) => {
+    const user = await openDashboard("active_leads", {
+      "Active Leads": [
+        lead({ Company: "Winco", Stage: "Won", Status: "Hot", _row_num: 2 }),
+        lead({ Company: "Losco", Stage: "Lost", Status: "Hot", _row_num: 3 }),
+        lead({ Company: "Openco", Stage: "Contacted", Status: "Hot", _row_num: 4 }),
+      ],
+    });
+
+    await user.click(screen.getByTitle(`Click to filter table by ${card}`));
+
+    expect(screen.getAllByTitle("Edit Lead")).toHaveLength(1);
+    expect(rowFor(company)).toBeTruthy();
+  });
+});

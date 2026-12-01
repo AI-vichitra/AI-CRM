@@ -886,10 +886,11 @@ function DashboardContent() {
     if (selectedKpiTab === "Active Leads") {
       return filteredRows.filter(r => getLeadCategory(r) === "active");
     }
-    if (selectedKpiTab === "Closed Won") {
+    // These must match the card labels in displayKpis, because clicking a card selects its label.
+    if (selectedKpiTab === "Won") {
       return filteredRows.filter(r => getLeadCategory(r) === "won");
     }
-    if (selectedKpiTab === "Closed Lost") {
+    if (selectedKpiTab === "Lost") {
       return filteredRows.filter(r => getLeadCategory(r) === "lost");
     }
     return filteredRows;
