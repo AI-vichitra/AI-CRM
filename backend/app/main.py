@@ -1,10 +1,11 @@
 import socket
 socket.setdefaulttimeout(15.0) # Prevent Google API from hanging the threadpool
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.routers import sheets, config_router, dashboard, conversations
+from app.session import require_session
 
 app = FastAPI(title="CRM Dashboard API", version="1.0.0")
 
@@ -16,10 +17,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(sheets.router,        prefix="/api/sheets",        tags=["Sheets"])
-app.include_router(config_router.router, prefix="/api/config",        tags=["Config"])
-app.include_router(dashboard.router,     prefix="/api/dashboard",     tags=["Dashboard"])
-app.include_router(conversations.router, prefix="/api/conversations", tags=["Conversations"])
+# The API is open to the internet, and hiding the pages behind a login doesn't protect it.
+signed_in = [Depends(require_session)]
+app.include_router(sheets.router,        prefix="/api/sheets",        tags=["Sheets"],        dependencies=signed_in)
+app.include_router(config_router.router, prefix="/api/config",        tags=["Config"],        dependencies=signed_in)
+app.include_router(dashboard.router,     prefix="/api/dashboard",     tags=["Dashboard"],     dependencies=signed_in)
+app.include_router(conversations.router, prefix="/api/conversations", tags=["Conversations"], dependencies=signed_in)
+app.include_router(sheets.public_router,  prefix="/api/sheets",       tags=["Sheets"])
+app.include_router(dashboard.cron_router, prefix="/api/dashboard",    tags=["Dashboard"])
 
 import asyncio
 from app.services.alert_service import check_and_send_alerts

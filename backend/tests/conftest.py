@@ -29,6 +29,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.services import config_service, db_service, sheets_service
+from app.session import SESSION, SESSION_SECONDS, sign
 from tests.fake_sheets import FakeSheets
 
 SHEET_URL = "https://docs.google.com/spreadsheets/d/TEST/edit"
@@ -72,6 +73,13 @@ def use_sheet(monkeypatch):
 
 @pytest.fixture
 def api():
+    """The API, signed in as Asha."""
+    user = {"id": "1", "email": "asha@example.com", "name": "Asha Rao", "picture": ""}
+    return TestClient(app, cookies={"user_session": sign(SESSION, user, SESSION_SECONDS)})
+
+
+@pytest.fixture
+def anonymous_api():
     return TestClient(app)
 
 

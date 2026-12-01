@@ -5,6 +5,7 @@ import hmac
 import json
 import time
 from typing import Optional
+from fastapi import Cookie, HTTPException
 from app.config import settings
 
 SESSION = "session"
@@ -33,3 +34,7 @@ def read(purpose: str, value: Optional[str]) -> Optional[dict]:
 def read_session(cookie: Optional[str]) -> Optional[dict]:
     data = read(SESSION, cookie)
     return data if data and data.get("email") else None
+
+def require_session(user_session: Optional[str] = Cookie(None)):
+    if not read_session(user_session):
+        raise HTTPException(status_code=401, detail="Please sign in to use the CRM.")

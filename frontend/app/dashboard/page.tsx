@@ -283,7 +283,10 @@ function DashboardContent() {
         }
       }
     } catch (err: any) {
-      toast.error(err.message || "Failed to load CRM data");
+      // Data loads before the shell's redirect to the login page finishes, so signed-out people get a 401 here.
+      if (err.status !== 401) {
+        toast.error(err.message || "Failed to load CRM data");
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);

@@ -13,6 +13,7 @@ import urllib.parse
 os.environ["OAUTHLIB_RELAX_TOKEN_SCOPE"] = "1"
 
 router = APIRouter()
+public_router = APIRouter()  # Routes that work without signing in
 
 def _get_token_path():
     base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -55,7 +56,7 @@ def get_sheet_data(bypass_cache: bool = False, sheet_range: Optional[str] = None
         except Exception:
             raise HTTPException(status_code=500, detail=str(e))
 
-@router.get("/auth")
+@public_router.get("/auth")
 def oauth_auth(redirect_url: str = "http://localhost:3000/dashboard", mode: Optional[str] = None):
     if not settings.google_client_id or not settings.google_client_secret:
         raise HTTPException(
@@ -116,7 +117,7 @@ def oauth_auth(redirect_url: str = "http://localhost:3000/dashboard", mode: Opti
     
     return RedirectResponse(authorization_url)
 
-@router.get("/callback")
+@public_router.get("/callback")
 def oauth_callback(code: str, state: str):
     if not settings.google_client_id or not settings.google_client_secret:
         raise HTTPException(
@@ -223,7 +224,7 @@ def oauth_callback(code: str, state: str):
         err_msg = urllib.parse.quote(str(e))
         return RedirectResponse(f"{frontend_url}{separator}auth=failure&error={err_msg}")
 
-@router.post("/signout")
+@public_router.post("/signout")
 def signout(response: Response):
     response.delete_cookie(key="user_session")
     return {"ok": True}
@@ -238,7 +239,7 @@ def disconnect_sheets():
             raise HTTPException(status_code=500, detail=f"Failed to disconnect sheets: {e}")
     return {"ok": True}
 
-@router.get("/auth-status")
+@public_router.get("/auth-status")
 def auth_status(user_session: Optional[str] = Cookie(None)):
     session_data = read_session(user_session)
     if not session_data:

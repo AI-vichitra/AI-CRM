@@ -10,7 +10,7 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const errText = await res.text().catch(() => "Unknown error");
-    throw new Error(`API error ${res.status}: ${errText}`);
+    throw Object.assign(new Error(`API error ${res.status}: ${errText}`), { status: res.status });
   }
   return res.json();
 }

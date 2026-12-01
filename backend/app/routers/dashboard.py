@@ -1,5 +1,7 @@
-from fastapi import APIRouter, Header, HTTPException
+from typing import Optional
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException
 from app.services import config_service, sheets_service
+from app.session import require_session
 
 def format_indian_currency(val: float) -> str:
     """Format a numeric value using the Indian Numbering System (Lakh/Crore layout)."""
@@ -36,6 +38,7 @@ def format_indian_currency(val: float) -> str:
         return f"{sign}₹{formatted_int}.{dec_part}"
 
 router = APIRouter()
+cron_router = APIRouter()  # Routes that a scheduler can call with the cron key
 
 @router.get("/summary")
 def get_summary(bypass_cache: bool = False):
@@ -181,7 +184,15 @@ def get_summary(bypass_cache: bool = False):
     }
 
 
-@router.post("/trigger-reminders")
+def require_cron_key_or_session(x_cron_key: Optional[str] = Header(None), user_session: Optional[str] = Cookie(None)):
+    import hmac
+    import os
+    expected_key = os.environ.get("CRON_SECRET_KEY")
+    if expected_key and hmac.compare_digest((x_cron_key or "").encode(), expected_key.encode()):
+        return
+    require_session(user_session)
+
+@cron_router.post("/trigger-reminders", dependencies=[Depends(require_cron_key_or_session)])
 def trigger_reminders(x_cron_key: str = Header(None)):
     """Manual trigger to scan and send deadline email reminders immediately, secured by secret key in production."""
     import os
