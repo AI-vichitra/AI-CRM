@@ -27,6 +27,7 @@ app.include_router(sheets.public_router,  prefix="/api/sheets",       tags=["She
 app.include_router(dashboard.cron_router, prefix="/api/dashboard",    tags=["Dashboard"])
 
 import asyncio
+import traceback
 from datetime import datetime, timedelta
 from app.services import db_service, email_service
 from app.services.alert_service import check_and_send_alerts
@@ -73,7 +74,12 @@ async def run_daily_jobs(now: datetime, started: dict):
         if started.get(name) != today:
             # Saved before the job starts, because a slow or failed job would otherwise start again every minute.
             started[name] = today
-            job()
+            try:
+                job()
+            except Exception as e:
+                # One failure mustn't stop the other jobs. The error's text could include lead details, so it isn't logged.
+                print(f"[Scheduler] {name} failed ({type(e).__name__})")
+                traceback.print_tb(e.__traceback__)
 
 async def schedule_daily_tasks():
     """Background task: checks every minute whether any daily jobs need to run."""

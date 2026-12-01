@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from app.main import run_daily_jobs
-from app.services import config_service, db_service
+from app.services import config_service, db_service, email_service
 
 LEADS = "Leads Report"
 PROPOSALS = "Proposals & Follow-ups"
@@ -83,6 +83,28 @@ def test_a_failed_email_is_only_tried_again_after_a_restart(sent, monkeypatch):
 
     start_server()("2026-12-01 10:05")
     assert sent() == [LEADS, PROPOSALS]
+
+
+def test_a_job_that_crashes_does_not_stop_the_others_or_start_again(sheet, sent, monkeypatch, capsys):
+    crashes = []
+    client = "ravi@acme"
+
+    def crash():
+        crashes.append(1)
+        raise ValueError(client)
+
+    sheet.tabs["Active Leads"].append(due_lead("Acme"))
+    monkeypatch.setattr(email_service, "dispatch_daily_leads_digest", crash)
+    check = start_server()
+
+    check("2026-12-01 10:00")
+    assert sent() == [PROPOSALS, "Follow-up Scheduled: Acme"]
+    log = capsys.readouterr()
+    assert "daily_leads_digest failed (ValueError)" in log.out
+    assert client not in log.out + log.err
+
+    check("2026-12-01 10:01")
+    assert (sent(), len(crashes)) == ([], 1)
 
 
 def test_an_email_is_not_sent_again_if_only_closing_the_connection_failed(sent, monkeypatch):
