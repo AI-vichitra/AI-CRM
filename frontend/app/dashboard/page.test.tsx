@@ -3,7 +3,7 @@ import type { UserEvent } from "@testing-library/user-event";
 import { Toaster } from "sonner";
 import { describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
-import { goToScreen, lead, openDashboard } from "./test-utils";
+import { goToScreen, lead, openDashboard, sheet } from "./test-utils";
 
 vi.mock("@/lib/api");
 
@@ -499,4 +499,19 @@ it("keeps Outbound's leads when a PR lead's save finishes after Outbound opened"
 
   expect(screen.getByRole("button", { name: "Acme" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Herald" })).toBeNull();
+});
+
+it("keeps a note being typed in the edit window when a reload finishes", async () => {
+  const user = await openDashboard("active_leads", { "Active Leads": [lead({ Company: "Acme" })] });
+  let finishReload = () => {};
+  const held = new Promise<void>((resolve) => { finishReload = resolve; });
+  vi.mocked(api.getSheetData).mockImplementation(async () => { await held; return sheet([lead({ Company: "Acme" })]); });
+  await user.selectOptions(within(rowFor("Acme")).getAllByRole("combobox")[0], "Won");
+  await user.click(within(rowFor("Acme")).getByTitle("Edit Lead"));
+  await user.type(screen.getByPlaceholderText("Type your message..."), "Client wants a call on Friday");
+
+  await act(async () => finishReload());
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+
+  expect((screen.getByPlaceholderText("Type your message...") as HTMLInputElement).value).toBe("Client wants a call on Friday");
 });

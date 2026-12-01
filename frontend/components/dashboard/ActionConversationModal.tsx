@@ -340,7 +340,8 @@ export default function ActionConversationModal({
       setEditLinkedinAdLink(form.adLink);
       setTimesFilled((times) => times + 1);
     }
-  }, [isOpen, lead, currentUser]);
+    // currentUser is left out: every reload makes a new one, which would clear what the user is typing.
+  }, [isOpen, lead]);
 
   const loadConversations = async () => {
     if (!leadId) return;
