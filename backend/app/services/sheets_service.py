@@ -340,8 +340,11 @@ def _changed_fields(lead: dict, submitted: dict) -> dict:
     return _merge_aliases(changed)
 
 def _show_form_names(lead: dict):
-    """The edit window only uses these names. If it showed a value under another one, clearing it wouldn't be noticed."""
-    for name in ("Company", "Cog POC", "Remarks /Updates", "Deadline"):
+    """
+    Screens only use these names. If one showed a value under another name, clearing it wouldn't be noticed.
+    Follow-Ups uses the first follow-up heading in the list, even if it's from another tab, so it needs them all.
+    """
+    for name in ("Company", "Cog POC", "Remarks /Updates", "Deadline", *_names_for("Follow up date")):
         value = _group_value(lead, name)
         if value:
             lead[name] = value
