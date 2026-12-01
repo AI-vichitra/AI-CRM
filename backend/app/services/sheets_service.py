@@ -280,6 +280,10 @@ _FORM_COPIES = {"Company Name", "Revenue Estimation", "Due Date"}
 # If a tab has no column for one of these, it gets this one so a date or note isn't lost.
 _ADD_IF_MISSING = {"Follow up date", "Remarks /Updates"}
 
+def _shown_changes(lead: dict, fields: dict) -> dict:
+    """The changes, under each name this lead is shown with."""
+    return {name: value for field, value in fields.items() for name in _names_for(field) if name in lead or name == field}
+
 def _names_for(field: str) -> tuple:
     return _ALIASES.get(field, (field,))
 
@@ -379,6 +383,11 @@ def _lead_from_row(columns: list, cells: list, tab: str) -> Optional[dict]:
     if len(non_empty_cols) < 2:
         return None
 
+    _show_names(row_dict, tab)
+    return row_dict
+
+def _show_names(row_dict: dict, tab: str):
+    """Show a lead's values under all the names the CRM uses."""
     # Normalize Status <-> Lead and Stage <-> Lead Status across all tabs
     norm_st = (row_dict.get("Status") or row_dict.get("Lead") or "").strip()
     norm_stg = (row_dict.get("Stage") or row_dict.get("Lead Status") or "").strip()
@@ -431,8 +440,6 @@ def _lead_from_row(columns: list, cells: list, tab: str) -> Optional[dict]:
     # If fetching PR Leads, strictly mask Requirement to 'PR'
     if tab.strip().lower() == "pr leads":
         row_dict["Requirement"] = "PR"
-
-    return row_dict
 
 def _sept_lead_from_row(columns: list, cells: list, row_num: int) -> Optional[dict]:
     """The lead shown for a row of 'Active Leads from Sept ', or None if the row isn't a lead."""
@@ -750,6 +757,18 @@ def _save_overrides(overrides: dict):
 def _clean_lead_payload(lead_data: dict) -> dict:
     return {k: str(v).strip() if v is not None else "" for k, v in lead_data.items() if not k.startswith("_")}
 
+def _shown_added_lead(added: dict) -> dict:
+    """A lead that was added locally, as the user is shown it."""
+    lead = dict(added)
+    _show_names(lead, lead.get("_sheet_tab", ""))
+    return lead
+
+def _find_added_lead(overrides: dict, row_num: int) -> dict:
+    added = next((lead for lead in overrides.get("added", []) if lead.get("_row_num") == row_num), None)
+    if not added:
+        raise LeadChangedError()
+    return added
+
 def _apply_local_overrides(data: dict) -> dict:
     overrides = _load_overrides()
     updated_map = overrides.get("updated", {})
@@ -787,7 +806,7 @@ def _apply_local_overrides(data: dict) -> dict:
         r_num = a_row.get("_row_num")
         if r_num in deleted_set:
             continue
-        row_copy = dict(a_row)
+        row_copy = _shown_added_lead(a_row)
         if str(r_num) in updated_map:
             for k, v in updated_map[str(r_num)].items():
                 if not k.startswith("_"):
@@ -1081,48 +1100,48 @@ def append_lead_row(sheet_url: str, range_name: str, lead_data: dict) -> dict:
     # Remove Lead ID if present
     clean_data.pop("Lead ID", None)
 
+    service = _get_service()
+    sheet_id = _extract_sheet_id(sheet_url)
+    gid = _extract_gid(sheet_url)
+
+    # 1. Fetch spreadsheet metadata to map gid to title or match range_name
+    metadata = service.spreadsheets().get(spreadsheetId=sheet_id).execute()
+    sheets = metadata.get("sheets", [])
+    target_title = None
+    if range_name:
+        for s in sheets:
+            props = s.get("properties", {})
+            if props.get("title", "").strip().lower() == range_name.strip().lower():
+                target_title = props.get("title")
+                break
+    if not target_title and gid:
+        for s in sheets:
+            props = s.get("properties", {})
+            if str(props.get("sheetId")) == str(gid):
+                target_title = props.get("title")
+                break
+    if not target_title and sheets:
+        target_title = sheets[0].get("properties", {}).get("title")
+    final_range = target_title if target_title else (range_name or "Active Leads")
+
+    # 2. Read the tab to order cell values correctly
+    values = service.spreadsheets().values().get(spreadsheetId=sheet_id, range=f"'{final_range}'").execute().get("values", [])
+    if not values:
+        raise ValueError("Target sheet headers could not be found.")
+
+    # 3. Find the EXACT next row number in the sheet using Column A & B
+    # This guarantees the row is written starting at column A (no column-shifting bugs)
+    existing_res = service.spreadsheets().values().get(
+        spreadsheetId=sheet_id,
+        range=f"'{final_range}'!A:B"
+    ).execute()
+    existing_rows = existing_res.get("values", [])
+    next_row_num = max(len(existing_rows) + 1, 2)
+
     try:
-        service = _get_service()
-        sheet_id = _extract_sheet_id(sheet_url)
-        gid = _extract_gid(sheet_url)
-        
-        # 1. Fetch spreadsheet metadata to map gid to title or match range_name
-        metadata = service.spreadsheets().get(spreadsheetId=sheet_id).execute()
-        sheets = metadata.get("sheets", [])
-        target_title = None
-        if range_name:
-            for s in sheets:
-                props = s.get("properties", {})
-                if props.get("title", "").strip().lower() == range_name.strip().lower():
-                    target_title = props.get("title")
-                    break
-        if not target_title and gid:
-            for s in sheets:
-                props = s.get("properties", {})
-                if str(props.get("sheetId")) == str(gid):
-                    target_title = props.get("title")
-                    break
-        if not target_title and sheets:
-            target_title = sheets[0].get("properties", {}).get("title")
-        final_range = target_title if target_title else (range_name or "Active Leads")
-        
-        # 2. Read the tab to order cell values correctly, and add columns for new fields
-        values = service.spreadsheets().values().get(spreadsheetId=sheet_id, range=f"'{final_range}'").execute().get("values", [])
-        if not values:
-            raise ValueError("Target sheet headers could not be found.")
+        # 4. Add columns for new fields, and format row data to match header ordering
         columns, _ = _add_missing_columns(service, sheet_id, final_range, values, _merge_aliases(clean_data))
-
-        # 3. Format row data to match header ordering
         row_values = _row_values(columns, clean_data)
-
-        # 4. Find the EXACT next row number in the sheet using Column A & B
-        # This guarantees the row is written starting at column A (no column-shifting bugs)
-        existing_res = service.spreadsheets().values().get(
-            spreadsheetId=sheet_id,
-            range=f"'{final_range}'!A:B"
-        ).execute()
-        existing_rows = existing_res.get("values", [])
-        next_row_num = max(len(existing_rows) + 1, 2)
 
         last_col_letter = _get_column_letter(len(row_values))
         service.spreadsheets().values().update(
@@ -1146,11 +1165,12 @@ def append_lead_row(sheet_url: str, range_name: str, lead_data: dict) -> dict:
         
         _cache.clear()
         return {"ok": True, "row_num": next_row_num}
-    except Exception as e:
-        if "403" in str(e) or "permission" in str(e).lower():
+    except HttpError as e:
+        if e.resp.status == 403:
             overrides = _load_overrides()
-            new_row = dict(clean_data)
-            new_row["_row_num"] = max_row_num + 1
+            # Sheet rows are positive. A number is never reused, so old copies and notes can't end up on a new lead.
+            overrides["last_added"] = overrides.get("last_added", 0) - 1
+            new_row = {**clean_data, "_row_num": overrides["last_added"], "_sheet_tab": final_range}
             overrides.setdefault("added", []).append(new_row)
             _save_overrides(overrides)
             _cache.clear()
@@ -1164,6 +1184,16 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
         from app.services import leads_service
         return leads_service.update_lead(row_num, lead_data)
 
+    submitted = _clean_lead_payload(lead_data)
+    if row_num < 0:
+        overrides = _load_overrides()
+        added = _find_added_lead(overrides, row_num)
+        lead = _shown_added_lead(added)
+        added.update(_shown_changes(lead, _changed_fields(lead, submitted)))
+        _save_overrides(overrides)
+        _cache.clear()
+        return {"ok": True, "local_fallback": True}
+
     row_version = lead_data.get("_row_version")
     # While the sheet is down, leads from the local database are shown. Their IDs aren't sheet rows.
     if not row_version:
@@ -1172,10 +1202,8 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
     service = _get_service()
     found = _find_row(service, sheet_url, range_name, row_num, row_version, tab_required)
     lead = found["lead"]
-    submitted = _clean_lead_payload(lead_data)
     fields = _changed_fields(lead, submitted)
-    changes = {n: v for field, v in fields.items() for n in _names_for(field) if n in lead or n == field}
-    full_data = {**lead, **changes}
+    full_data = {**lead, **_shown_changes(lead, fields)}
 
     same_lead = None
     if _can_sync(found, fields):
@@ -1220,6 +1248,13 @@ def delete_lead_row(
     if not sheet_url or sheet_url.strip() in ["", "mock", "local_db"]:
         from app.services import leads_service
         return leads_service.delete_lead(row_num)
+    if row_num < 0:
+        overrides = _load_overrides()
+        overrides["added"].remove(_find_added_lead(overrides, row_num))
+        _save_overrides(overrides)
+        _cache.clear()
+        return {"ok": True, "local_fallback": True}
+
     if not row_version:
         raise LeadChangedError()
 

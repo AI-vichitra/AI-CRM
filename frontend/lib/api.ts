@@ -92,8 +92,10 @@ export const api = {
     saveInTurn(async () => {
       const row = rowKey(sheetRange, rowNum);
       const version = currentVersion(row, leadData._row_version);
-      // The local database replaces the whole lead, so it needs every field. Its leads have no version.
-      const body = version ? { ...changedFields(leadData), _row_version: version } : leadData;
+      // The local database replaces the whole lead, so it needs every field. Its leads have no version. Leads
+      // added locally while the sheet was view-only don't either, but their row numbers are negative.
+      const body =
+        version || rowNum < 0 ? { ...changedFields(leadData), _row_version: version } : leadData;
       const result = await apiFetch<SaveResult>(
         `/api/sheets/lead/${rowNum}${sheetRange ? `?sheet_range=${encodeURIComponent(sheetRange)}` : ""}`,
         { method: "PUT", body: JSON.stringify(body) }

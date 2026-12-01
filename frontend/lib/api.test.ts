@@ -220,6 +220,24 @@ describe("saving and deleting leads", () => {
     expect(JSON.parse(bodies[0])).toEqual({ Company: "Acme", Status: "Hot", _row_version: "v1" });
   });
 
+  it("only sends the changes to a lead that was added locally, without a version", async () => {
+    const bodies: string[] = [];
+    const answer = fetch;
+    vi.stubGlobal("fetch", (address: string, init: RequestInit) => {
+      if (init.body) bodies.push(String(init.body));
+      return answer(address, init);
+    });
+    const { rows } = await load([{ Company: "Newco", Phone: "111", _row_num: -1, _sheet_tab: "Active Leads" }]);
+    const saved = api.updateLead(-1, { ...rows[0], Phone: "222" }, "Active Leads");
+    const deleted = api.deleteLead(-1, "Active Leads");
+    await finishSave(2, null);
+    (await nextRequest(3)).reply({ body: { ok: true } });
+    await Promise.all([saved, deleted]);
+
+    expect(JSON.parse(bodies[0])).toEqual({ Phone: "222" });
+    expect(requests[2]).toMatchObject({ path: "/api/sheets/lead/-1", params: { sheet_range: "Active Leads" } });
+  });
+
   it("sends local database leads without a version", async () => {
     const all = Promise.all([
       api.updateLead(5, { Company: "Acme", _row_num: 5 }, "Active Leads"),
