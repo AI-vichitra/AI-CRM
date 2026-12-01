@@ -52,3 +52,17 @@ def test_a_value_under_another_name_does_not_send_an_email(
     assert [globex[name] for name in active_headings] == [tomorrow, "globex@example.com"]
 
     assert emailed() == ["acme@example.com"]
+
+
+def test_an_address_under_a_later_heading_does_not_send_an_email(use_sheet, load, emailed):
+    tomorrow = (datetime.utcnow() + timedelta(days=1, hours=5, minutes=30)).strftime("%d-%m-%Y")
+    use_sheet({
+        "Active Leads": [
+            ["Company", "Stage", "Deadline", "Company POC Email ID", "Email Id"],
+            ["Acme", "Proposal to be Sent", tomorrow, "acme@example.com", ""],
+            ["Globex", "Proposal to be Sent", tomorrow, "", "globex@example.com"],
+        ],
+    })
+    assert [lead["Company POC Email ID"] for lead in load()] == ["acme@example.com", "globex@example.com"]
+
+    assert emailed() == ["acme@example.com"]

@@ -740,7 +740,7 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
 def fetch_leads_to_show(sheet_url: str, range_name: str, bypass_cache: bool = False) -> dict:
     """The data for screens. Sheet leads show each value under every name that means the same thing."""
     data = fetch_sheet_data(sheet_url, range_name, bypass_cache=bypass_cache)
-    # Copied, because the emails use the same cached leads. Local database leads have no tab.
+    # Copied, because the dashboard summary can use the same cached leads. Local database leads have no tab.
     rows = [dict(row) for row in data.get("rows", [])]
     for row in rows:
         if row.get("_sheet_tab"):
