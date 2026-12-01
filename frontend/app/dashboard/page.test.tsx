@@ -1,5 +1,6 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { render, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
+import { Toaster } from "sonner";
 import { describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import { goToScreen, lead, openDashboard } from "./test-utils";
@@ -366,5 +367,20 @@ describe("scheduling a follow-up", () => {
     const [saved] = vi.mocked(api.addLead).mock.calls[0];
     expect(saved).toMatchObject({ Date: "2026-12-03" });
     expect(saved).not.toHaveProperty("Follow up date", "2026-12-03");
+  });
+});
+
+describe("a failed Quick Edit on Data Platform", () => {
+  it("shows the error once and keeps the form open with what was typed", async () => {
+    const user = await openDashboard("data", { "Active Leads": [lead({ Company: "Acme", Deadline: "20-11-2026" })] });
+    render(<Toaster />);
+    vi.mocked(api.updateLead).mockRejectedValue(new Error("Sheet is busy"));
+    await user.click(screen.getByRole("button", { name: "Quick Edit" }));
+    fireEvent.change(screen.getByDisplayValue("Acme"), { target: { value: "Acme Ltd" } });
+
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    expect(await screen.findAllByText("Sheet is busy")).toHaveLength(1);
+    expect(screen.getByDisplayValue("Acme Ltd")).toBeTruthy();
   });
 });

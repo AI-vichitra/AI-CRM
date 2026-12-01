@@ -171,6 +171,8 @@ export default function DataPlatformView({ sheetData, onRefresh }: DataPlatformV
       await onRefresh();
     } catch (err: any) {
       toast.error(err.message || "Failed to update lead");
+      // The form closes itself after a save that doesn't throw, which would lose what was typed.
+      throw err;
     }
   };
 
