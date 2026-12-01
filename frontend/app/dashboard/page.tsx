@@ -652,7 +652,19 @@ function DashboardContent() {
     };
   }, [sheetData, filteredRows]);
 
-  // Active Leads non-tender sheet data slice (used by Proposal Tracker & Follow-Ups to exclude Tenders)
+  // Non-tender sheet data for the Proposal Tracker. It keeps hidden rows, because the tracker has its
+  // own switch for them and only shows the switch when it receives some.
+  const nonTenderSheetData = React.useMemo<SheetData | null>(() => {
+    if (!sheetData) return null;
+    const nonTenders = allLeadsRows.filter(row => !isRowTender(row));
+    return {
+      ...sheetData,
+      rows: nonTenders,
+      total: nonTenders.length
+    };
+  }, [sheetData, allLeadsRows, isRowTender]);
+
+  // Active Leads non-tender sheet data slice (used by Follow-Ups to exclude Tenders)
   const activeLeadsSheetData = React.useMemo<SheetData | null>(() => {
     if (!sheetData) return null;
     const nonTenders = allLeadsRows.filter(row => {
@@ -989,7 +1001,7 @@ function DashboardContent() {
       ) : tab === "proposals" && sheetData ? (
         <>
           <ProposalTrackerView
-            sheetData={activeLeadsSheetData || sheetData}
+            sheetData={nonTenderSheetData || sheetData}
             onEditLead={handleEditLead}
             onAddLead={() => {
               setSelectedLead({ Stage: "Proposal sent" });

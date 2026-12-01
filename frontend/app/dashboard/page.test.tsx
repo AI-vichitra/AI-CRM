@@ -172,3 +172,36 @@ describe("the edit window", () => {
     expect(screen.getByRole("button", { name: "New Conversation" })).toBeTruthy();
   });
 });
+
+describe("leads hidden in the sheet", () => {
+  const sheets = {
+    "Active Leads": [
+      lead({ Company: "Acme", Stage: "Proposal sent", "Follow up date": "20-11-2026", _row_num: 2 }),
+      lead({ Company: "Old Co", Stage: "Proposal sent", "Follow up date": "21-11-2026", _row_num: 3, _is_hidden: true }),
+      lead({ Company: "City Bid", Stage: "Proposal sent", Source: "Tender", _row_num: 4, _is_hidden: true }),
+    ],
+  };
+
+  it("can be shown on Proposals on a direct visit, without tenders", async () => {
+    const user = await openDashboard("proposals", sheets);
+    expect(screen.getByRole("heading", { name: "Acme" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Old Co" })).toBeNull();
+
+    await user.click(screen.getByTitle("Include archived proposals from Google Sheet"));
+
+    expect(screen.getByRole("heading", { name: "Old Co" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "City Bid" })).toBeNull();
+  });
+
+  it("only appear on Follow-Ups after they are turned on", async () => {
+    const user = await openDashboard("followups", sheets);
+    expect(rowFor("Acme")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Old Co" })).toBeNull();
+
+    await goToScreen("active_leads");
+    await user.click(screen.getByTitle("Include 2 hidden/archived rows from Google Sheets"));
+    await goToScreen("followups");
+
+    expect(rowFor("Old Co")).toBeTruthy();
+  });
+});
