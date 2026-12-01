@@ -91,7 +91,7 @@ function startServer(tabs: Record<string, Row[]>, headers: string[]) {
       }
       const old = rows[index];
       rows[index] = changed({ ...old, ...others, ...fields });
-      if (notStored in fields) rows[index][notStored] = old[notStored] ?? "";
+      if (notStored in fields) delete rows[index][notStored];
       const saved = Object.fromEntries(Object.entries(rows[index]).filter(([name]) => !name.startsWith("_")));
       const confirmed = !someoneElseEdits;
       if (someoneElseEdits) rows[index] = changed({ ...rows[index], ...someoneElseEdits });
