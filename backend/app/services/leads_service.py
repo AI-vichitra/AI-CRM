@@ -2,7 +2,7 @@ import sqlite3
 import json
 import httpx
 from datetime import datetime
-from app.services.db_service import DB_PATH, init_db, SUPABASE_URL, SUPABASE_KEY, is_supabase_enabled
+from app.services.db_service import DB_PATH, SUPABASE_URL, SUPABASE_KEY, is_supabase_enabled
 from app.services import config_service
 
 def _supabase_headers():

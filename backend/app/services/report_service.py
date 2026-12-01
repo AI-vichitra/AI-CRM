@@ -1,4 +1,3 @@
-import os
 from datetime import datetime
 from app.services import config_service, email_service, db_service, sheets_service
 

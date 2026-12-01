@@ -1,5 +1,4 @@
 import sqlite3
-import os
 from datetime import datetime
 from typing import List, Dict, Optional, Any
 from app.services.db_service import DB_PATH

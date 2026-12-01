@@ -58,7 +58,6 @@ def get_summary(bypass_cache: bool = False):
     # Dynamic columns scan
     visitor_col = None
     contact_col = None
-    lead_col = None
     value_col = None
     stage_col = None
     status_col = None
@@ -70,10 +69,6 @@ def get_summary(bypass_cache: bool = False):
             if not visitor_col: visitor_col = h
         if any(x in h_low for x in ["contact", "signup", "subscriber", "registration"]):
             if not contact_col: contact_col = h
-        if any(x in h_low for x in ["lead", "deal", "company", "customer", "conversion"]):
-            # Avoid conflict with value or stage
-            if not any(x in h_low for x in ["value", "amount", "revenue", "stage", "phase", "status"]):
-                if not lead_col: lead_col = h
         if any(x in h_low for x in ["value", "amount", "revenue", "deal size", "price"]):
             if not value_col: value_col = h
         if any(x in h_low for x in ["stage", "phase"]):
@@ -86,7 +81,6 @@ def get_summary(bypass_cache: bool = False):
     # Initialize aggregators
     total_visitors = 0.0
     total_contacts = 0.0
-    total_leads = 0.0
     total_value = 0.0
     closed_won_count = 0
     active_count = 0
@@ -106,8 +100,6 @@ def get_summary(bypass_cache: bool = False):
             total_visitors += parse_float(row.get(visitor_col))
         if contact_col:
             total_contacts += parse_float(row.get(contact_col))
-        if lead_col:
-            total_leads += parse_float(row.get(lead_col))
         if value_col:
             total_value += parse_float(row.get(value_col))
         if company_col:

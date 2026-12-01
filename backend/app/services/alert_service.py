@@ -1,4 +1,3 @@
-import re
 import threading
 from datetime import datetime, timedelta
 from app.dates import parse_date_before_text
@@ -54,14 +53,12 @@ def _send_alerts() -> int:
     followup_header = next((h for h in headers if "follow" in h.lower() or "followup" in h.lower() or "follow up" in h.lower()), "")
     stage_header = next((h for h in headers if h.lower() == "stage" or "stage" in h.lower()), "")
     company_header = next((h for h in headers if h.lower() == "company" or "company" in h.lower() or "campaign" in h.lower()), "")
-    value_header = next((h for h in headers if "value" in h.lower() or "amount" in h.lower() or "revenue" in h.lower() or "estimated" in h.lower()), "")
     
     sent_count = 0
     for row in rows:
         company = row.get(company_header, "Unnamed Lead")
         poc_name = next((name for name in _own_values(row, "cog poc", "cog poc name") if name), "Lead Owner")
         poc_email = next((value for value in _own_values(row, "poc email", "cog poc email") if "@" in value), "")
-        amount = row.get(value_header, "")
         
         stage_val = str(row.get(stage_header, "")).lower().strip()
         

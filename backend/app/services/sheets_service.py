@@ -28,14 +28,6 @@ def _convert_excel_serial_date(val: str) -> str:
         return d.strftime("%d-%m-%y")
     return s
 
-MOCK_HEADERS = ["No.", "Campaign", "Visitors", "Contacts", "Companies", "Leads", "Value"]
-MOCK_ROWS = [
-    {"No.": "1", "Campaign": "ROQ\nSearch/brand", "Visitors": "1,181", "Contacts": "217", "Companies": "150", "Leads": "28.9", "Value": "$78.29"},
-    {"No.": "2", "Campaign": "Website Ads\nRetargeting", "Visitors": "998", "Contacts": "182", "Companies": "121", "Leads": "20.1", "Value": "$63.21"},
-    {"No.": "3", "Campaign": "Demo\nRequest", "Visitors": "891", "Contacts": "145", "Companies": "81", "Leads": "14.2", "Value": "$48.39"},
-    {"No.": "4", "Campaign": "Global\nTool", "Visitors": "541", "Contacts": "98", "Companies": "67", "Leads": "10.7", "Value": "$35.71"}
-]
-
 def _extract_sheet_id(url: str) -> str:
     """Extract Google Sheet ID from URL."""
     match = re.search(r'/spreadsheets/d/([a-zA-Z0-9-_]+)', url)

@@ -15,24 +15,18 @@ from app.config import settings
 from app.dates import parse_date_before_text
 from app.services import config_service, sheets_service
 from app.services.email_components import (
-    render_preheader,
     render_test_mode_banner,
     render_header,
     render_kpi_strip,
     render_executive_summary_box,
     render_section_title,
     render_status_badge,
-    render_chip,
-    render_owner_tag,
     render_lead_card,
     render_cta_button,
     render_footer,
     wrap_email_document,
     FONT_STACK,
     TEXT_MUTED,
-    TEXT_BODY,
-    TEXT_HEADING,
-    BORDER,
 )
 
 # ---------------------------------------------------------------------------
