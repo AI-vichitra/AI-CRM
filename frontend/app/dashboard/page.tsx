@@ -389,7 +389,7 @@ function DashboardContent() {
     try {
       setRefreshing(true);
       const targetTabRange = row._sheet_tab || (tab === "pr_leads" ? "PR Leads" : "Active Leads");
-      await api.deleteLead(rowNum, targetTabRange);
+      await api.deleteLead(rowNum, targetTabRange, row._row_version);
       toast.success("Lead deleted successfully");
       await loadData(false, true);
     } catch (err: any) {

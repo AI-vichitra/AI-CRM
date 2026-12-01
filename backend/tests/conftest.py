@@ -93,3 +93,28 @@ def load(api):
         return response.json()["rows"]
 
     return rows
+
+
+@pytest.fixture
+def save(api):
+    """Save a lead the way the CRM does, with some fields changed: save(lead, Status="Won")."""
+
+    def send(lead, tab=None, **changes):
+        return api.put(
+            f"/api/sheets/lead/{lead['_row_num']}",
+            params={"sheet_range": tab or lead["_sheet_tab"]},
+            json={**lead, **changes},
+        )
+
+    return send
+
+
+@pytest.fixture
+def delete(api):
+    """Delete a lead the way the CRM does."""
+
+    def send(lead, tab=None):
+        params = {"sheet_range": tab or lead["_sheet_tab"], "row_version": lead.get("_row_version") or ""}
+        return api.delete(f"/api/sheets/lead/{lead['_row_num']}", params=params)
+
+    return send

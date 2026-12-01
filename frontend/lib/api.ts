@@ -15,13 +15,56 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json();
 }
 
+type SaveResult = { ok: boolean; row_version?: string | null };
+
+// The server refuses a save or delete if the lead isn't the version the user was shown. Each of the user's own
+// saves changes the version, so without this, their second quick edit would be refused as someone else's change.
+// Each row only lists versions made by this page's saves, oldest first. A version someone else made is never
+// added, because using it would overwrite a change the user hasn't seen.
+const ownVersions = new Map<string, string[]>();
+const rowKey = (tab: unknown, rowNum: unknown) => `${tab}!${rowNum}`;
+
+let lastSave: Promise<unknown> = Promise.resolve();
+let savesStarted = 0;
+let savesWaiting = 0;
+
+/** Runs a save once the ones before it have finished, even if they failed. */
+function saveInTurn<T>(send: () => Promise<T>): Promise<T> {
+  savesStarted++;
+  savesWaiting++;
+  const save = lastSave.then(send).finally(() => savesWaiting--);
+  lastSave = save.catch(() => {});
+  return save;
+}
+
+function currentVersion(row: string, version: string | undefined) {
+  const own = ownVersions.get(row);
+  return version && own?.includes(version) ? own[own.length - 1] : version;
+}
+
+function rememberSave(row: string, sent: string | undefined, saved: string | null | undefined) {
+  if (!sent || !saved) return;
+  const own = ownVersions.get(row) ?? [];
+  ownVersions.set(row, own[own.length - 1] === sent ? [...own, saved] : [sent, saved]);
+}
+
 export const api = {
-  getSheetData: (bypassCache = false, sheetRange?: string) => {
+  getSheetData: async (bypassCache = false, sheetRange?: string) => {
+    const startedWith = savesWaiting === 0 ? savesStarted : null;
     const params = new URLSearchParams();
     if (bypassCache) params.set("bypass_cache", "true");
     if (sheetRange) params.set("sheet_range", sheetRange);
     const query = params.toString() ? `?${params.toString()}` : "";
-    return apiFetch<SheetData>(`/api/sheets/data${query}`);
+    const data = await apiFetch<SheetData>(`/api/sheets/data${query}`);
+    // If no save was running, the sheet's version is the right one, even if it's one of the older ones.
+    // For example, someone else may have undone a change.
+    if (bypassCache && startedWith === savesStarted) {
+      data.rows.forEach((row) => {
+        const key = rowKey(row._sheet_tab, row._row_num);
+        if (ownVersions.get(key)?.slice(-1)[0] !== row._row_version) ownVersions.delete(key);
+      });
+    }
+    return data;
   },
   getDashboardSummary: (bypassCache = false) => apiFetch<DashboardSummary>(`/api/dashboard/summary${bypassCache ? "?bypass_cache=true" : ""}`),
   getConfig: () => apiFetch<Config>("/api/config/"),
@@ -45,9 +88,25 @@ export const api = {
   addLead: (leadData: Record<string, any>, sheetRange?: string) =>
     apiFetch<{ ok: boolean }>(`/api/sheets/lead${sheetRange ? `?sheet_range=${encodeURIComponent(sheetRange)}` : ""}`, { method: "POST", body: JSON.stringify(leadData) }),
   updateLead: (rowNum: number, leadData: Record<string, any>, sheetRange?: string) =>
-    apiFetch<{ ok: boolean }>(`/api/sheets/lead/${rowNum}${sheetRange ? `?sheet_range=${encodeURIComponent(sheetRange)}` : ""}`, { method: "PUT", body: JSON.stringify(leadData) }),
-  deleteLead: (rowNum: number, sheetRange?: string) =>
-    apiFetch<{ ok: boolean }>(`/api/sheets/lead/${rowNum}${sheetRange ? `?sheet_range=${encodeURIComponent(sheetRange)}` : ""}`, { method: "DELETE" }),
+    saveInTurn(async () => {
+      const row = rowKey(sheetRange, rowNum);
+      const version = currentVersion(row, leadData._row_version);
+      const result = await apiFetch<SaveResult>(
+        `/api/sheets/lead/${rowNum}${sheetRange ? `?sheet_range=${encodeURIComponent(sheetRange)}` : ""}`,
+        { method: "PUT", body: JSON.stringify({ ...leadData, _row_version: version }) }
+      );
+      rememberSave(row, version, result.row_version);
+      return result;
+    }),
+  deleteLead: (rowNum: number, sheetRange?: string, rowVersion?: string) =>
+    saveInTurn(() => {
+      const params = new URLSearchParams();
+      if (sheetRange) params.set("sheet_range", sheetRange);
+      const version = currentVersion(rowKey(sheetRange, rowNum), rowVersion);
+      if (version) params.set("row_version", version);
+      const query = params.toString() ? `?${params.toString()}` : "";
+      return apiFetch<{ ok: boolean }>(`/api/sheets/lead/${rowNum}${query}`, { method: "DELETE" });
+    }),
   importLeads: (file: File) => {
     const formData = new FormData();
     formData.append("file", file);

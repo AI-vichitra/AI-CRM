@@ -25,13 +25,14 @@ def test_every_api_route_needs_sign_in_except_the_sign_in_routes(anonymous_api):
     assert answered == NO_SIGN_IN_NEEDED
 
 
-def test_only_signed_in_people_can_change_leads(use_sheet, api, anonymous_api):
+def test_only_signed_in_people_can_change_leads(use_sheet, load, api, anonymous_api):
     rows = [["Date", "Company"], ["01-11-2026", "Acme"]]
     sheets = use_sheet({"Active Leads": rows})
+    version = {"row_version": load()[0]["_row_version"]}
 
-    assert anonymous_api.delete("/api/sheets/lead/2").status_code == 401
+    assert anonymous_api.delete("/api/sheets/lead/2", params=version).status_code == 401
     assert sheets.tabs["Active Leads"] == rows
-    assert api.delete("/api/sheets/lead/2").status_code == 200
+    assert api.delete("/api/sheets/lead/2", params=version).status_code == 200
     assert sheets.tabs["Active Leads"] == rows[:1]
 
 

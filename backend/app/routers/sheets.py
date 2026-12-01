@@ -294,6 +294,10 @@ def auth_status(user_session: Optional[str] = Cookie(None)):
 
 def _format_sheets_error(e: Exception) -> HTTPException:
     err_str = str(e)
+    if isinstance(e, sheets_service.LeadChangedError):
+        return HTTPException(status_code=409, detail=err_str)
+    if isinstance(e, sheets_service.TabNotFoundError):
+        return HTTPException(status_code=404, detail=err_str)
     if "403" in err_str and ("permission" in err_str.lower() or "caller does not have permission" in err_str.lower()):
         return HTTPException(
             status_code=403,
@@ -321,18 +325,20 @@ def update_lead(row_num: int, body: dict, sheet_range: Optional[str] = None):
     sheet_url = cfg.get("sheet_url")
     range_name = sheet_range or cfg.get("sheet_range", "Active Leads")
     try:
-        res = sheets_service.update_lead_row(sheet_url, range_name, row_num, body)
+        res = sheets_service.update_lead_row(sheet_url, range_name, row_num, body, tab_required=bool(sheet_range))
         return res
     except Exception as e:
         raise _format_sheets_error(e)
 
 @router.delete("/lead/{row_num}")
-def delete_lead(row_num: int, sheet_range: Optional[str] = None):
+def delete_lead(row_num: int, sheet_range: Optional[str] = None, row_version: Optional[str] = None):
     cfg = config_service.load_config()
     sheet_url = cfg.get("sheet_url")
     range_name = sheet_range or cfg.get("sheet_range", "Active Leads")
     try:
-        res = sheets_service.delete_lead_row(sheet_url, range_name, row_num)
+        res = sheets_service.delete_lead_row(
+            sheet_url, range_name, row_num, row_version, tab_required=bool(sheet_range)
+        )
         return res
     except Exception as e:
         raise _format_sheets_error(e)

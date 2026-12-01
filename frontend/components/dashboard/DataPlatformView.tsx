@@ -166,7 +166,7 @@ export default function DataPlatformView({ sheetData, onRefresh }: DataPlatformV
   const handleSaveLead = async (leadDataInput: Record<string, any>) => {
     if (!selectedLead || !selectedLead._row_num) return;
     try {
-      await api.updateLead(selectedLead._row_num, leadDataInput);
+      await api.updateLead(selectedLead._row_num, leadDataInput, selectedLead._sheet_tab);
       toast.success("Lead updated successfully");
       await onRefresh();
     } catch (err: any) {

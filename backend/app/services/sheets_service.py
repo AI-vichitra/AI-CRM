@@ -1,8 +1,12 @@
 import re
 import os
 import datetime
+import functools
+import hashlib
+import threading
 from typing import Optional
 from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
 from google.oauth2.service_account import Credentials as ServiceAccountCredentials
 from google.oauth2.credentials import Credentials as OAuthCredentials
 from google.auth.transport.requests import Request
@@ -216,6 +220,29 @@ def _derive_sept_stage(remarks: str, requirement: str, status: str, fallback: st
     if fallback:
         return fallback
     return status.strip() or "Discovery"
+
+class LeadChangedError(Exception):
+    """The sheet row isn't the lead the user was shown."""
+    def __init__(self):
+        super().__init__(
+            "This lead changed or moved in the Google Sheet, so nothing was saved. "
+            "Click Sync Now, open the lead again and retry."
+        )
+
+class TabNotFoundError(Exception):
+    """A lead's tab isn't in the sheet."""
+    def __init__(self, tab: str):
+        super().__init__(f'The Google Sheet doesn\'t have a tab called "{tab}", so nothing was saved.')
+
+def _without_trailing_blanks(cells: list) -> list:
+    end = len(cells)
+    while end and cells[end - 1] == "":
+        end -= 1
+    return cells[:end]
+
+def _row_version(cells: list) -> str:
+    """Identifies what a row's cells say. Sheets may or may not send blanks at the end of a row."""
+    return hashlib.sha256(_json_mod.dumps(_without_trailing_blanks(cells)).encode()).hexdigest()
 
 def _lead_from_row(columns: list, cells: list, tab: str) -> Optional[dict]:
     """The lead shown for a row of any tab but September's, or None if the row isn't a lead."""
@@ -508,6 +535,7 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
                     continue
                 row_dict["_row_num"] = grid_row_idx + 1
                 row_dict["_sheet_tab"] = final_range
+                row_dict["_row_version"] = _row_version(row)
 
                 # Detect if row is hidden or collapsed in Google Sheet
                 meta_info = row_metadata_list[grid_row_idx] if grid_row_idx < len(row_metadata_list) else {}
@@ -538,6 +566,7 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
                             unified_row.update({
                                 "_row_num": 10000 + s_idx + 2,
                                 "_sheet_tab": sept_tab_title,
+                                "_row_version": _row_version(s_row),
                                 "_is_hidden": False
                             })
                             sept_rows.append(unified_row)
@@ -780,6 +809,79 @@ def _sync_lead_update(service, sheet_id: str, source_tab: str, target_tab: str, 
     except Exception as err:
         print(f"Warning: Failed to sync update to '{target_tab}': {err}")
 
+_save_lock = threading.Lock()
+
+def _one_save_at_a_time(save):
+    """Requests run at the same time, so another save could move a row after its version was checked."""
+    @functools.wraps(save)
+    def locked(*args, **kwargs):
+        with _save_lock:
+            return save(*args, **kwargs)
+    return locked
+
+def _find_row(service, sheet_url: str, range_name: str, row_num: int, row_version: str, tab_required: bool) -> dict:
+    """
+    Read a lead's row again and check that it's still the version the user was shown.
+
+    Row numbers change whenever someone inserts, deletes or sorts rows in the sheet, so a row number alone
+    can point to a different lead. Call this just before writing.
+    """
+    sheet_id = _extract_sheet_id(sheet_url)
+    metadata = service.spreadsheets().get(
+        spreadsheetId=sheet_id,
+        fields="sheets.properties(title,sheetId)"
+    ).execute()
+    tabs = [s.get("properties", {}) for s in metadata.get("sheets", [])]
+
+    tab = next((t for t in tabs if range_name and t.get("title", "").strip().lower() == range_name.strip().lower()), None)
+    if not tab and tab_required:
+        raise TabNotFoundError(range_name)
+    if row_num >= 10000:
+        tab = next((t for t in tabs if "active leads from sept" in t.get("title", "").lower()), None)
+        row_num -= 10000
+    elif not tab:
+        gid = _extract_gid(sheet_url)
+        tab = next((t for t in tabs if str(t.get("sheetId")) == gid), tabs[0] if tabs else None)
+    if not tab:
+        raise LeadChangedError()
+
+    values = service.spreadsheets().values().get(
+        spreadsheetId=sheet_id,
+        range=f"'{tab['title']}'",
+        valueRenderOption="FORMATTED_VALUE"
+    ).execute().get("values", [])
+    # Row 1 is the headings.
+    cells = values[row_num - 1] if 2 <= row_num <= len(values) else []
+    if not cells or _row_version(cells) != row_version:
+        raise LeadChangedError()
+    return {
+        "sheet_id": sheet_id,
+        "tab": tab["title"],
+        "tab_id": tab.get("sheetId", 0),
+        "row": row_num,
+        "headings": values[0],
+        "cells": cells,
+    }
+
+def _version_after_save(service, found: dict, expected: list) -> Optional[str]:
+    """
+    The row's version after a save, or None if anything but the save changed the row.
+
+    A later save can use this version without the user seeing the row again. If it included someone
+    else's change, or another lead that had moved into this row, that save could overwrite it.
+    """
+    try:
+        cells = service.spreadsheets().values().get(
+            spreadsheetId=found["sheet_id"],
+            range=f"'{found['tab']}'!A{found['row']}:ZZ{found['row']}",
+            valueRenderOption="FORMATTED_VALUE"
+        ).execute().get("values", [[]])[0]
+        return _row_version(cells) if _row_version(cells) == _row_version(expected) else None
+    except Exception as err:
+        print(f"Saved, but failed to read the row's new version: {err}")
+        return None
+
+@_one_save_at_a_time
 def append_lead_row(sheet_url: str, range_name: str, lead_data: dict) -> dict:
     """Appends a new lead row to the Google Sheet (with local fallback if sheet is Viewer-only). Clears cache."""
     if not sheet_url or sheet_url.strip() in ["", "mock", "local_db"]:
@@ -979,51 +1081,26 @@ def append_lead_row(sheet_url: str, range_name: str, lead_data: dict) -> dict:
             return {"ok": True, "local_fallback": True}
         raise e
 
-def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: dict) -> dict:
+@_one_save_at_a_time
+def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: dict, tab_required: bool = False) -> dict:
     """Updates a specific row index in the Google Sheet (with local fallback if sheet is Viewer-only). Clears cache."""
     if not sheet_url or sheet_url.strip() in ["", "mock", "local_db"]:
         from app.services import leads_service
         return leads_service.update_lead(row_num, lead_data)
-    
+
+    row_version = lead_data.get("_row_version")
+    # While the sheet is down, leads from the local database are shown. Their IDs aren't sheet rows.
+    if not row_version:
+        raise LeadChangedError()
+
     clean_data = _clean_lead_payload(lead_data)
-    is_sept_lead = row_num >= 10000
-    actual_row = row_num - 10000 if is_sept_lead else row_num
+    service = _get_service()
+    found = _find_row(service, sheet_url, range_name, row_num, row_version, tab_required)
 
     try:
-        service = _get_service()
-        sheet_id = _extract_sheet_id(sheet_url)
-        gid = _extract_gid(sheet_url)
-        
-        metadata = service.spreadsheets().get(spreadsheetId=sheet_id).execute()
-        sheets = metadata.get("sheets", [])
-        target_title = None
-        if is_sept_lead:
-            for s in sheets:
-                t = s.get("properties", {}).get("title", "")
-                if "active leads from sept" in t.strip().lower():
-                    target_title = t
-                    break
-        elif range_name:
-            for s in sheets:
-                props = s.get("properties", {})
-                if props.get("title", "").strip().lower() == range_name.strip().lower():
-                    target_title = props.get("title")
-                    break
-        if not target_title and gid:
-            for s in sheets:
-                props = s.get("properties", {})
-                if str(props.get("sheetId")) == str(gid):
-                    target_title = props.get("title")
-                    break
-        if not target_title and sheets:
-            target_title = sheets[0].get("properties", {}).get("title")
-        final_range = target_title if target_title else (range_name or "Active Leads")
-        
-        result = service.spreadsheets().values().get(spreadsheetId=sheet_id, range=f"'{final_range}'!A1:ZZ1").execute()
-        values = result.get("values", [])
-        if not values:
-            raise ValueError("Target sheet headers could not be found.")
-        headers = [h.strip() for h in values[0]]
+        sheet_id = found["sheet_id"]
+        final_range = found["tab"]
+        headers = [h.strip() for h in found["headings"]]
         if len(headers) > 1 and headers[0] == "" and headers[1].lower() == "company":
             headers[0] = "Date"
         deduped_headers = _deduplicate_headers(headers)
@@ -1133,100 +1210,76 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
                 val = str(clean_data.get("Date")).strip()
             row_values.append(val)
             
-        range_to_update = f"'{final_range}'!A{actual_row}"
-        body = {
-            "values": [row_values]
-        }
-        service.spreadsheets().values().update(
+        last_col = _get_column_letter(len(row_values))
+        saved = service.spreadsheets().values().update(
             spreadsheetId=sheet_id,
-            range=range_to_update,
+            range=f"'{final_range}'!A{found['row']}:{last_col}{found['row']}",
             valueInputOption="USER_ENTERED",
-            body=body
+            includeValuesInResponse=True,
+            responseValueRenderOption="FORMATTED_VALUE",
+            body={"values": [row_values]}
         ).execute()
+        written = saved.get("updatedData", {}).get("values", [[]])[0]
+        written += [""] * (len(row_values) - len(written))
+        new_version = _version_after_save(service, found, written + found["cells"][len(row_values):])
 
         # Sync updates between Active Leads and PR Leads
         if final_range.strip().lower() == "active leads":
             _sync_lead_update(service, sheet_id, "Active Leads", "PR Leads", clean_data)
         elif final_range.strip().lower() == "pr leads":
             _sync_lead_update(service, sheet_id, "PR Leads", "Active Leads", clean_data)
-        
+
         _cache.clear()
-        return {"ok": True}
-    except Exception as e:
-        if "403" in str(e) or "permission" in str(e).lower():
+        return {"ok": True, "row_version": new_version}
+    except HttpError as e:
+        if e.resp.status == 403:
             overrides = _load_overrides()
             existing = overrides.setdefault("updated", {}).get(str(row_num), {})
             existing.update(clean_data)
             overrides["updated"][str(row_num)] = existing
             _save_overrides(overrides)
             _cache.clear()
-            return {"ok": True, "local_fallback": True}
+            return {"ok": True, "local_fallback": True, "row_version": row_version}
         raise e
 
-def delete_lead_row(sheet_url: str, range_name: str, row_num: int) -> dict:
+@_one_save_at_a_time
+def delete_lead_row(
+    sheet_url: str, range_name: str, row_num: int, row_version: Optional[str] = None, tab_required: bool = False
+) -> dict:
     """Deletes a specific row index in the Google Sheet (with local fallback if sheet is Viewer-only). Clears cache."""
     if not sheet_url or sheet_url.strip() in ["", "mock", "local_db"]:
         from app.services import leads_service
         return leads_service.delete_lead(row_num)
+    if not row_version:
+        raise LeadChangedError()
+
+    service = _get_service()
+    found = _find_row(service, sheet_url, range_name, row_num, row_version, tab_required)
     try:
-        service = _get_service()
-        sheet_id = _extract_sheet_id(sheet_url)
-        gid = _extract_gid(sheet_url)
-        is_sept_lead = row_num >= 10000
-        actual_row = row_num - 10000 if is_sept_lead else row_num
-        
-        # Resolve sheet metadata to get correct sheetId of target tab
-        metadata = service.spreadsheets().get(spreadsheetId=sheet_id).execute()
-        sheets = metadata.get("sheets", [])
-        target_sheet_id = None
-        if is_sept_lead:
-            for s in sheets:
-                t = s.get("properties", {}).get("title", "")
-                if "active leads from sept" in t.strip().lower():
-                    target_sheet_id = s.get("properties", {}).get("sheetId")
-                    break
-        elif range_name:
-            for s in sheets:
-                props = s.get("properties", {})
-                if props.get("title", "").strip().lower() == range_name.strip().lower():
-                    target_sheet_id = props.get("sheetId")
-                    break
-        if target_sheet_id is None and gid:
-            for s in sheets:
-                props = s.get("properties", {})
-                if str(props.get("sheetId")) == str(gid):
-                    target_sheet_id = props.get("sheetId")
-                    break
-        if target_sheet_id is None and sheets:
-            target_sheet_id = sheets[0].get("properties", {}).get("sheetId")
-            
-        if target_sheet_id is None:
-            raise ValueError("Could not resolve target Google Sheet tab ID.")
-            
         # Excel rows are 1-indexed, start/end indices in deleteDimension are 0-indexed.
         body = {
             "requests": [
                 {
                     "deleteDimension": {
                         "range": {
-                            "sheetId": int(target_sheet_id),
+                            "sheetId": found["tab_id"],
                             "dimension": "ROWS",
-                            "startIndex": actual_row - 1,
-                            "endIndex": actual_row
+                            "startIndex": found["row"] - 1,
+                            "endIndex": found["row"]
                         }
                     }
                 }
             ]
         }
         service.spreadsheets().batchUpdate(
-            spreadsheetId=sheet_id,
+            spreadsheetId=found["sheet_id"],
             body=body
         ).execute()
-        
+
         _cache.clear()
         return {"ok": True}
-    except Exception as e:
-        if "403" in str(e) or "permission" in str(e).lower():
+    except HttpError as e:
+        if e.resp.status == 403:
             overrides = _load_overrides()
             deleted = overrides.setdefault("deleted", [])
             if row_num not in deleted:
