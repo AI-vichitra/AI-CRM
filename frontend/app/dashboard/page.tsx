@@ -1098,6 +1098,7 @@ function DashboardContent() {
             initialData={selectedLead}
             onSave={handleSaveLead}
             title={modalTitle}
+            currentTab={tab}
             mandatoryColumns={summary?.mandatory_columns || []}
             defaultCogPoc={currentUser?.name}
           />

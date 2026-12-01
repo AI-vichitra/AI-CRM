@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
@@ -323,5 +323,48 @@ describe("a new lead's form", () => {
 
     expect(screen.getByText("1 selected")).toBeTruthy();
     expect(screen.queryByText("Select requirements...")).toBeNull();
+  });
+});
+
+describe("scheduling a follow-up", () => {
+  async function fillIn(user: UserEvent) {
+    await user.type(screen.getByPlaceholderText("Enter Company or Brand Name..."), "Newco");
+    await user.type(screen.getByPlaceholderText("Enter Company POC Name..."), "Meera");
+    await user.selectOptions(screen.getByDisplayValue("-- Select Source --"), "Website");
+    await user.click(screen.getByText("Select requirements..."));
+    await user.click(screen.getByText("BRANDING"));
+    await user.type(screen.getByPlaceholderText(/^Enter Retainer Cost/), "50000");
+  }
+
+  it("saves the chosen date as the follow-up date and today as the lead's date", async () => {
+    const user = await openDashboard("followups", { "Active Leads": [lead({ Company: "Acme" })] });
+    await user.click(screen.getByRole("button", { name: "Schedule Follow-Up" }));
+    await fillIn(user);
+    expect(screen.getByText("Follow up date")).toBeTruthy();
+    fireEvent.change(document.querySelector("input[type=date]")!, { target: { value: "2026-12-03" } });
+
+    await user.click(screen.getByRole("button", { name: "Add Lead" }));
+
+    expect(api.addLead).toHaveBeenCalledWith(
+      expect.objectContaining({ "Follow up date": "2026-12-03", Date: "2026-11-15", Company: "Newco" }),
+      "Active Leads"
+    );
+  });
+
+  it("is not how Add Lead works on other screens", async () => {
+    const user = await openDashboard("active_leads", { "Active Leads": [lead({ Company: "Acme" })] });
+    await user.click(screen.getByRole("button", { name: "+ Add Lead" }));
+    await user.type(screen.getByPlaceholderText("Enter Company or Brand Name..."), "Newco");
+    await user.type(screen.getByPlaceholderText("Enter Company POC Name..."), "Meera");
+    await user.click(screen.getByText("Select requirements..."));
+    await user.click(screen.getByText("BRANDING"));
+    await user.type(screen.getByPlaceholderText(/^Enter Retainer Cost/), "50000");
+    fireEvent.change(document.querySelector("input[type=date]")!, { target: { value: "2026-12-03" } });
+
+    await user.click(screen.getByRole("button", { name: "Add Lead" }));
+
+    const [saved] = vi.mocked(api.addLead).mock.calls[0];
+    expect(saved).toMatchObject({ Date: "2026-12-03" });
+    expect(saved).not.toHaveProperty("Follow up date", "2026-12-03");
   });
 });

@@ -365,8 +365,13 @@ export default function LeadFormModal({
         ...(initialData || {}),
       };
 
-      // 1. Date
-      payload["Date"] = date;
+      // 1. Date. The date box on Follow-Ups is the follow-up date, so the lead itself is dated today.
+      if (currentTab === "followups") {
+        payload["Follow up date"] = date;
+        payload["Date"] = getTodayInputDate();
+      } else {
+        payload["Date"] = date;
+      }
 
       // 2. Company / Brand Name -> map to Company and Company/Brand Name
       payload["Company"] = company;
@@ -520,7 +525,7 @@ export default function LeadFormModal({
               {/* 1. Date (Compulsory) */}
               <div className="space-y-1.5 flex flex-col">
                 <label className="text-[10px] font-mono uppercase tracking-wider text-gray-500 dark:text-[#888899] flex items-center gap-1">
-                  <span>Date</span>
+                  <span>{currentTab === "followups" ? "Follow up date" : "Date"}</span>
                   <span className="text-red-500">*</span>
                 </label>
                 <input
