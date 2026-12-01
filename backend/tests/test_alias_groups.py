@@ -12,7 +12,10 @@ def shown(lead, *names):
 
 
 def edit_window(lead, **edits):
-    """What ActionConversationModal.handleSaveLeadDetails can send: every form field, under every name it uses."""
+    """
+    What ActionConversationModal.handleSaveLeadDetails can send: every form field, under every name it uses.
+    It only sends Lead Status and Lead if the user changed them.
+    """
     form = {
         "company": shown(lead, "Company", "Company Name"),
         "date": shown(lead, "Date", "date"),
@@ -47,7 +50,9 @@ def edit_window(lead, **edits):
         REVENUE: form["revenue"],
         "Revenue Estimation": form["revenue"],
         "Stage": form["stage"],
+        **({"Lead Status": form["stage"]} if "stage" in edits else {}),
         "Status": form["status"],
+        **({"Lead": form["status"]} if "status" in edits else {}),
         "Follow up date": form["follow_up"],
         "Deadline": form["deadline"],
         "Due Date": form["deadline"],
@@ -192,6 +197,18 @@ def test_a_copy_in_a_blank_column_is_not_a_change(use_sheet, load, api):
     response = api.put("/api/sheets/lead/2", params={"sheet_range": "Active Leads"}, json=body)
 
     assert response.status_code == 200
+    assert sheets.tabs == tabs
+
+
+@pytest.mark.parametrize("value", ["111", ""], ids=["another column's value", "blank"])
+def test_a_name_the_lead_is_not_shown_under_only_counts_for_a_new_value(use_sheet, load, save, value):
+    tabs = {"Active Leads": [["Company", "Phone", "Contact No."], ["Acme", "111", "222"]]}
+    sheets = use_sheet(tabs)
+    [lead] = load()
+    assert "Company POC Phone Number" not in lead
+
+    assert save(lead, **{"Company POC Phone Number": value}).status_code == 200
+
     assert sheets.tabs == tabs
 
 
