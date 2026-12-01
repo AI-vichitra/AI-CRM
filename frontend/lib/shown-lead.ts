@@ -14,6 +14,16 @@ export function markAsShown<T extends Lead>(lead: T): T {
 }
 
 /**
+ * The lead after a save, to show in place of the one that was sent. The server's values replace them all,
+ * because the lead that was sent still has old values under its other names, and some may not be stored.
+ */
+export function leadAfterSave(sent: Lead, saved: { row_version?: string | null; lead?: Lead | null }): Lead {
+  if (!saved.lead) return markAsShown(sent);
+  const blank = Object.fromEntries(Object.keys(sent).map((name) => [name, name.startsWith("_") ? sent[name] : ""]));
+  return markAsShown({ ...blank, ...saved.lead, _row_version: saved.row_version ?? sent._row_version });
+}
+
+/**
  * A copy of the lead to save with the user's changes. They're always sent, even if they match what was shown,
  * because an earlier change to the same field may still be saving.
  */

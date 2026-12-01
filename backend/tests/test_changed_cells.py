@@ -44,7 +44,7 @@ def test_saving_without_changes_writes_nothing(use_sheet, load, save, tab, headi
 
     response = save(lead)
 
-    assert (response.status_code, response.json()) == (200, {"ok": True, "row_version": lead["_row_version"]})
+    assert (response.status_code, response.json()["row_version"]) == (200, lead["_row_version"])
     assert sheets.tabs == before
 
 

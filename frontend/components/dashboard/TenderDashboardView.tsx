@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo } from "react";
 import { SheetData, GraphConfig } from "../../lib/types";
-import { markAsShown, withChanges } from "../../lib/shown-lead";
+import { withChanges } from "../../lib/shown-lead";
 import TenderVisualsWidget from "./TenderVisualsWidget";
 import { 
   FileText, 
@@ -63,7 +63,7 @@ export interface ProcessedTender extends Record<string, any> {
 interface TenderDashboardViewProps {
   sheetData: SheetData;
   onRefresh?: () => Promise<void>;
-  onSaveLead?: (data: Record<string, any>) => Promise<void>;
+  onSaveLead?: (data: Record<string, any>) => Promise<Record<string, any> | undefined>;
   onDeleteLead?: (lead: Record<string, any>) => Promise<void>;
   refreshing?: boolean;
 }
@@ -389,10 +389,10 @@ export default function TenderDashboardView({
     setUpdatingId(rowNum);
     try {
       const updated = withChanges(tender, { [stageCol]: newStage });
-      await onSaveLead(updated);
+      const saved = await onSaveLead(updated);
       toast.success(`Tender stage updated to "${newStage}"`);
       if (detailTender && detailTender._row_num === rowNum) {
-        setDetailTender(markAsShown({ ...detailTender, ...updated, _normStage: newStage }));
+        setDetailTender({ ...(saved ?? updated), _normStage: newStage });
       }
     } catch (err: any) {
       toast.error(err.message || "Failed to update stage");
@@ -413,10 +413,10 @@ export default function TenderDashboardView({
     setUpdatingId(rowNum);
     try {
       const updated = withChanges(tender, { [statusCol]: newStatus });
-      await onSaveLead(updated);
+      const saved = await onSaveLead(updated);
       toast.success(`Tender status updated to "${newStatus}"`);
       if (detailTender && detailTender._row_num === rowNum) {
-        setDetailTender(markAsShown({ ...detailTender, ...updated }));
+        setDetailTender(saved ?? updated);
       }
     } catch (err: any) {
       toast.error(err.message || "Failed to update status");
@@ -434,13 +434,13 @@ export default function TenderDashboardView({
         Source: formData["Source"] || "Tender",
         [typeCol]: formData[typeCol] || formData["Tender Type"] || "Open",
       };
-      await onSaveLead({ ...formData, ...newTenderFields });
+      const saved = await onSaveLead({ ...formData, ...newTenderFields });
       toast.success("Tender saved successfully");
       setIsEditModalOpen(false);
       setIsAddModalOpen(false);
       setEditingTender(null);
       if (detailTender && formData._row_num === detailTender._row_num) {
-        setDetailTender(markAsShown(formData));
+        setDetailTender(saved ?? formData);
       }
     } catch (err: any) {
       toast.error(err.message || "Failed to save tender");

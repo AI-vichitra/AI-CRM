@@ -280,7 +280,8 @@ class TestWhenGoogleRefuses:
         leads = by_company(load())
 
         edited = save(leads["Acme"], Status="Won")
-        assert edited.json() == {"ok": True, "local_fallback": True, "row_version": leads["Acme"].get("_row_version")}
+        saved = {name: value for name, value in edited.json().items() if name != "lead"}
+        assert saved == {"ok": True, "local_fallback": True, "row_version": leads["Acme"].get("_row_version")}
         assert delete(leads["Globex"]).json() == {"ok": True, "local_fallback": True}
 
         assert [(r["Company"], r["Status"], r["_row_version"]) for r in load()] == [

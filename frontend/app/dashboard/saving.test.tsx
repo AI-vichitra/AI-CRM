@@ -4,6 +4,7 @@ import { Toaster } from "sonner";
 import { describe, expect, it, vi } from "vitest";
 import { goToScreen, lead } from "./test-utils";
 import DashboardPage from "./page";
+import { api } from "@/lib/api";
 
 // The real API module and its save queue run. Only the server's replies are replaced.
 vi.mock("@/lib/api", { spy: true });
@@ -19,6 +20,17 @@ type Row = Record<string, any>;
 const HEADERS = [
   "Date", "Company", "Requirement", "Source", "Stage", "Status", "Cog POC", "Name", "Phone", "Email", "Last Update",
   "Type of Project", "Revenue Estimations", "Retainer cost", "Deadline", "Follow up date",
+];
+
+// Saving one of these also changes the others, like on the server.
+const SAME_FIELD = [
+  ["Contact No.", "Phone"],
+  ["Email Id", "Email"],
+  ["POC Name", "Name"],
+  ["Retainer Cost", "Retainer cost"],
+  ["Lead Source", "Source"],
+  ["Deadline", "deadline"],
+  ["Remarks /Updates", "Last Update"],
 ];
 
 // The page remembers versions between tests, so no two tests can use the same one.
@@ -45,6 +57,9 @@ function startServer(tabs: Record<string, Row[]>, headers: string[]) {
     allowed[requests] = new Promise((resolve) => (release = resolve));
     return release;
   };
+  const notStored = "Intro Call"; // The sheet has no room for this column
+  let someoneElseEdits: Row | null = null;
+  const editRightAfterNextSave = (fields: Row) => (someoneElseEdits = fields);
   let online = true;
   const setOnline = (value: boolean) => (online = value);
 
@@ -69,8 +84,19 @@ function startServer(tabs: Record<string, Row[]>, headers: string[]) {
       await allowed.saves;
       const { rows, index } = find(url, _row_version);
       if (index === -1) return refused();
-      rows[index] = changed({ ...rows[index], ...fields });
-      return Response.json({ ok: true, row_version: rows[index]._row_version });
+      const others: Row = {};
+      for (const names of SAME_FIELD) {
+        const sent = names.find((name) => name in fields);
+        if (sent) names.forEach((name) => (others[name] = fields[sent]));
+      }
+      const old = rows[index];
+      rows[index] = changed({ ...old, ...others, ...fields });
+      if (notStored in fields) rows[index][notStored] = old[notStored] ?? "";
+      const saved = Object.fromEntries(Object.entries(rows[index]).filter(([name]) => !name.startsWith("_")));
+      const confirmed = !someoneElseEdits;
+      if (someoneElseEdits) rows[index] = changed({ ...rows[index], ...someoneElseEdits });
+      someoneElseEdits = null;
+      return Response.json({ ok: true, row_version: confirmed ? rows[index]._row_version : null, lead: saved });
     }
     if (init.method === "DELETE") {
       const { rows, index } = find(url, url.searchParams.get("row_version"));
@@ -80,7 +106,7 @@ function startServer(tabs: Record<string, Row[]>, headers: string[]) {
     }
     return Response.json([]);
   });
-  return { tabs, saves, failedSaves, hold, setOnline };
+  return { tabs, saves, failedSaves, hold, setOnline, editRightAfterNextSave };
 }
 
 async function open(tab: string, tabs: Record<string, Row[]>, headers = HEADERS) {
@@ -845,5 +871,121 @@ describe("a pre-filled value the user chose", () => {
 
       await expectSaved(user, saves, {});
     });
+  });
+});
+
+describe("the edit window after a save", () => {
+  const REVENUE = "Revenue Estimation (In INR) (Oct 26 - Mar 27)";
+
+  async function openWindow(fields: Row = {}) {
+    const opened = await open("followups", {
+      "Active Leads": [lead({ Company: "Acme", "Follow up date": "20-11-2026", ...fields })],
+    });
+    await opened.user.click(screen.getByTitle("Edit lead details"));
+    return { ...opened, ...windowForm(opened.user) };
+  }
+
+  function windowForm(user: UserEvent) {
+    const form = () => screen.getByRole("button", { name: "Save Changes" }).closest("form")!;
+    const set = (from: string, to: string) =>
+      fireEvent.change(within(form()).getAllByDisplayValue(from)[0], { target: { value: to } });
+    const field = (label: string) =>
+      within(form()).getByText(label, { selector: "label" }).parentElement!.querySelector<HTMLInputElement>("input, select, textarea")!;
+    const save = async () => {
+      await user.click(screen.getByRole("button", { name: "Save Changes" }));
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Save Changes" })).toBeNull());
+    };
+    const edit = () => user.click(screen.getByTitle("Edit Lead Details"));
+    return { set, field, save, edit };
+  }
+
+  it.each([
+    { name: "Contact No.", other: "Phone", value: "111", shown: "111" },
+    { name: "Email Id", other: "Email", value: "a@acme.in", shown: "a@acme.in" },
+    { name: "POC Name", other: "Name", value: "Meera", shown: "Meera" },
+    { name: "Retainer Cost", other: "Retainer cost", value: "₹5,000", shown: "5,000" },
+    { name: "Remarks /Updates", other: "Last Update", value: "Call back", shown: "Call back" },
+    { name: "Lead Source", other: "Source", value: "Website", shown: "Website" },
+    { name: "Deadline", other: "deadline", value: "01-12-2026", shown: "2026-12-01" },
+  ])("shows $name as cleared, and can put the old value back", async ({ name, other, value, shown }) => {
+    const { saves, set, save, edit } = await openWindow({ [name]: value, [other]: value });
+    await edit();
+    const form = screen.getByRole("button", { name: "Save Changes" }).closest("form")!;
+    const inputs = () => Array.from(
+      screen.getByRole("button", { name: "Save Changes" }).closest("form")!
+        .querySelectorAll<HTMLInputElement>("input, select, textarea")
+    );
+    const position = inputs().indexOf(within(form).getByDisplayValue(shown) as HTMLInputElement);
+    set(shown, "");
+    await save();
+
+    await edit();
+    expect(inputs()[position].value).toBe("");
+    fireEvent.change(inputs()[position], { target: { value: shown } });
+    await save();
+
+    expect(saves.map((fields) => fields[name])).toEqual(["", shown]);
+  });
+
+  it("doesn't show a value that couldn't be stored", async () => {
+    const { saves, field, save, edit } = await openWindow();
+    await edit();
+    fireEvent.change(field("Intro Call"), { target: { value: "Done" } });
+    await save();
+
+    await edit();
+
+    expect(field("Intro Call").value).toBe("");
+    expect(saves).toEqual([{ "Intro Call": "Done" }]);
+  });
+
+  it("doesn't count someone else's change as shown, or save over it", async () => {
+    const { server, saves, set, save, edit, user, editRightAfterNextSave } = await openWindow({
+      Phone: "111", "Contact No.": "111", Email: "a@acme.in", "Email Id": "a@acme.in",
+    });
+    editRightAfterNextSave({ "Email Id": "someone@else.in", Email: "someone@else.in" });
+    vi.spyOn(console, "error").mockImplementation(() => {}); // The window also logs the error.
+    await edit();
+    set("111", "222");
+    await save();
+
+    await edit();
+    expect(screen.getByDisplayValue("a@acme.in")).toBeTruthy();
+    set("a@acme.in", "mine@acme.in");
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    expect((await screen.findAllByText(/API error 409/)).length).toBeGreaterThan(0);
+    expect(saves).toHaveLength(2);
+    expect(server["Active Leads"]).toMatchObject([{ Phone: "222", Email: "someone@else.in" }]);
+  });
+
+  it("works for two quick saves", async () => {
+    const { server, set, save, edit } = await openWindow({
+      Phone: "111", "Contact No.": "111", [REVENUE]: "900", "Revenue Estimations": "900",
+    });
+    for (const [from, to] of [["111", ""], ["900", "950"]]) {
+      await edit();
+      set(from, to);
+      await save();
+    }
+
+    expect(screen.queryByText(/API error/)).toBeNull();
+    expect(server["Active Leads"]).toMatchObject([{ Phone: "", "Contact No.": "", [REVENUE]: "950" }]);
+  });
+
+  it("tender details also show what the server has", async () => {
+    const { user } = await open("tenders", {
+      "Active Leads": [lead({ Company: "City Council", Source: "Tender", Stage: "Tender Identified", Deadline: "01-12-2026" })],
+    });
+    await user.click(await screen.findByTitle("Open Tender Detail Page"));
+    vi.spyOn(api, "updateLead").mockResolvedValueOnce({
+      ok: true,
+      row_version: "v2",
+      lead: { Company: "City Council", Source: "Tender", Stage: "Under Review", Requirement: "Calculated by the server" },
+    });
+
+    await user.click(screen.getByRole("button", { name: "Under Review" }));
+
+    expect((await screen.findAllByText("Calculated by the server")).length).toBeGreaterThan(0);
   });
 });

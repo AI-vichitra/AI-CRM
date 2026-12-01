@@ -978,6 +978,13 @@ def _one_save_at_a_time(save):
             return save(*args, **kwargs)
     return locked
 
+def _shown_lead(columns: list, cells: list, tab: str, row_num: int, is_sept: bool) -> Optional[dict]:
+    """A row's lead as the user is shown it, including any local changes."""
+    lead = _sept_lead_from_row(columns, cells, row_num) if is_sept else _lead_from_row(columns, cells, tab)
+    if lead:
+        _apply_changes(lead, _load_overrides()["updated"].get(_override_key(tab, row_num), {}))
+    return lead
+
 def _find_row(service, sheet_url: str, range_name: str, row_num: int, row_version: str, tab_required: bool) -> dict:
     """
     Read a lead's row again and check that it's still the version the user was shown.
@@ -1015,16 +1022,16 @@ def _find_row(service, sheet_url: str, range_name: str, row_num: int, row_versio
     if not cells or _row_version(cells) != row_version:
         raise LeadChangedError()
     columns = _tab_columns(values[0])
-    lead = _sept_lead_from_row(columns, cells, row_num) if is_sept else _lead_from_row(columns, cells, tab["title"])
+    lead = _shown_lead(columns, cells, tab["title"], row_num, is_sept)
     if not lead:
         raise LeadChangedError()
-    _apply_changes(lead, _load_overrides()["updated"].get(_override_key(tab["title"], row_num), {}))
     return {
         "sheet_id": sheet_id,
         "tab": tab["title"],
         "tab_id": tab.get("sheetId", 0),
         "tabs": [t.get("title", "") for t in tabs],
         "row": row_num,
+        "is_sept": is_sept,
         "values": values,
         "cells": cells,
         "sources": _sources(columns, cells, is_sept),
@@ -1099,28 +1106,31 @@ def _write_cells(service, found: dict, values: dict) -> dict:
         }
     ).execute()
 
-def _version_after_save(service, found: dict, columns: list, saved: dict) -> Optional[str]:
+def _after_save(service, found: dict, written: dict, saved: dict) -> tuple:
     """
-    The row's version after a save, or None if anything but the save and its formulas changed the row.
-    `saved` is Google's reply, which has each written cell as Sheets now shows it.
+    The row's new version and its cells. The version is None if anything but the save and its formulas
+    changed the row. Then the cells only include our save. `saved` is Google's reply, which has each
+    written cell as Sheets now shows it.
 
-    A later save can use this version without the user seeing the row again. If it included someone
-    else's change, or another lead that had moved into this row, that save could overwrite it.
+    The user sees these cells, and a later save can use this version. If either included someone else's
+    change, or another lead that had moved into this row, that save could overwrite it.
     """
+    expected = list(found["cells"])
+    for column, value in written.items():
+        expected += [""] * (column + 1 - len(expected))
+        expected[column] = value
     try:
-        expected = list(found["cells"])
-        for column, reply in zip(columns, saved["responses"]):
-            expected += [""] * (column + 1 - len(expected))
+        for column, reply in zip(written, saved["responses"]):
             expected[column] = reply["updatedData"].get("values", [[""]])[0][0]
         cells = _read_row(service, found)
         if _row_version(cells) != _row_version(expected):
             row = zip_longest(cells, expected, _read_row(service, found, "FORMULA"), fillvalue="")
             if any(cell != old and not str(formula).startswith("=") for cell, old, formula in row):
-                return None
-        return _row_version(cells)
+                return None, expected
+        return _row_version(cells), cells
     except Exception as err:
         print(f"Saved, but failed to read the row's new version: {err}")
-        return None
+        return None, expected
 
 def _is_pr(requirement: str) -> bool:
     return bool(re.search(r'\bPR\b', requirement, re.IGNORECASE))
@@ -1295,7 +1305,8 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
         added.update(_shown_changes(lead, _changed_fields(lead, submitted)))
         _save_overrides(overrides)
         _cache.clear()
-        return {"ok": True, "local_fallback": True}
+        shown = {name: value for name, value in _shown_added_lead(added).items() if not name.startswith("_")}
+        return {"ok": True, "local_fallback": True, "lead": shown}
 
     row_version = lead_data.get("_row_version")
     # While the sheet is down, leads from the local database are shown. Their IDs aren't sheet rows.
@@ -1321,12 +1332,12 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
         cells = _cells_to_write(found, columns, fields, old_values)
         if columns_error and not cells:
             raise columns_error
-        new_version = row_version
+        new_version, new_cells = row_version, found["cells"]
         if cells:
             if len(columns) > len(found["values"][0]):
                 _check_row_again(service, found)
             saved = _write_cells(service, found, cells)
-            new_version = _version_after_save(service, found, list(cells), saved)
+            new_version, new_cells = _after_save(service, found, cells, saved)
             if same_lead:
                 _sync_pr_lead(service, same_lead, fields, old_values)
 
@@ -1340,7 +1351,9 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
 
         _update_overrides_after_save(forget_old_values)
         _cache.clear()
-        return {"ok": True, "row_version": new_version}
+        headings = found["values"][0] + [name or "" for name in columns[len(found["values"][0]):]]
+        shown = _shown_lead(_tab_columns(headings), new_cells, final_range, found["row"], found["is_sept"])
+        return {"ok": True, "row_version": new_version, "lead": shown}
     except HttpError as e:
         if e.resp.status == 403:
             overrides = _load_overrides(for_saving=True)
@@ -1348,7 +1361,8 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
             local.update(_shown_changes(lead, fields))
             _save_overrides(overrides)
             _cache.clear()
-            return {"ok": True, "local_fallback": True, "row_version": row_version}
+            shown = _shown_lead(_tab_columns(found["values"][0]), found["cells"], final_range, found["row"], found["is_sept"])
+            return {"ok": True, "local_fallback": True, "row_version": row_version, "lead": shown}
         raise e
 
 @_one_save_at_a_time

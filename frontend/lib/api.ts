@@ -16,7 +16,7 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json();
 }
 
-type SaveResult = { ok: boolean; row_version?: string | null };
+export type SaveResult = { ok: boolean; row_version?: string | null; lead?: Record<string, any> | null };
 
 // The server refuses a save or delete if the lead isn't the version the user was shown. Each of the user's own
 // saves changes the version, so without this, their second quick edit would be refused as someone else's change.

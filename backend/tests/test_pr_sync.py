@@ -217,7 +217,7 @@ class TestWhenSyncingDoesNotWork:
     def assert_saved(self, response, lead_on, expected, sheets):
         assert response.status_code == 200
         assert sheets.tabs == expected
-        assert response.json() == {"ok": True, "row_version": lead_on(ACTIVE, 2)["_row_version"]}
+        assert response.json()["row_version"] == lead_on(ACTIVE, 2)["_row_version"]
 
     def test_the_main_save_still_works_if_the_other_tab_cannot_be_written(self, use_sheet, save, lead_on):
         sheets = use_sheet(tabs([active()], [pr()]))

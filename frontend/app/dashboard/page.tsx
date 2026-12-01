@@ -20,7 +20,7 @@ import ProposalTrackerView from "../../components/dashboard/ProposalTrackerView"
 import FollowUpDashboardView from "../../components/dashboard/FollowUpDashboardView";
 import TenderDashboardView from "../../components/dashboard/TenderDashboardView";
 import { api } from "../../lib/api";
-import { changeShown, markAsShown, withChanges } from "../../lib/shown-lead";
+import { changeShown, leadAfterSave, withChanges } from "../../lib/shown-lead";
 import { SheetData, DashboardSummary, GraphConfig } from "../../lib/types";
 import { toast } from "sonner";
 import { RefreshCw, Search, Bell, X, AlertCircle, Eye, EyeOff } from "lucide-react";
@@ -408,7 +408,9 @@ function DashboardContent() {
     }
   };
 
-  const handleSaveLead = async (leadDataInput: Record<string, any>) => {
+  // Returns the saved lead, for screens that keep showing it
+  const saveLead = async (leadDataInput: Record<string, any>): Promise<Record<string, any> | undefined> => {
+    let shown: Record<string, any> | undefined;
     try {
       setRefreshing(true);
       // Add and edit forms both save through here, and the last opened lead stays in state after
@@ -417,11 +419,12 @@ function DashboardContent() {
       const targetTabRange = leadDataInput._sheet_tab || (tab === "pr_leads" ? "PR Leads" : "Active Leads");
 
       if (targetRowNum) {
-        await api.updateLead(targetRowNum, leadDataInput, targetTabRange);
+        const updated = leadAfterSave(leadDataInput, await api.updateLead(targetRowNum, leadDataInput, targetTabRange));
+        shown = updated;
         toast.success("Lead updated successfully");
         setSelectedActionLead(prev =>
           prev && prev._row_num === targetRowNum && prev._sheet_tab === leadDataInput._sheet_tab
-            ? markAsShown(leadDataInput)
+            ? updated
             : prev
         );
       } else {
@@ -433,12 +436,17 @@ function DashboardContent() {
         setSearchTerm("");
       }
       await loadData(false, true);
+      return shown;
     } catch (err: any) {
       toast.error(err.message || "Failed to save lead");
       throw err;
     } finally {
       setRefreshing(false);
     }
+  };
+
+  const handleSaveLead = async (leadDataInput: Record<string, any>) => {
+    await saveLead(leadDataInput);
   };
 
   const handleQuickUpdateStage = async (row: Record<string, any>, newStage: string, col: string) => {
@@ -1040,7 +1048,7 @@ function DashboardContent() {
         <TenderDashboardView
           sheetData={sheetData}
           onRefresh={handleRefresh}
-          onSaveLead={handleSaveLead}
+          onSaveLead={saveLead}
           onDeleteLead={handleDeleteLead}
           refreshing={refreshing}
         />
