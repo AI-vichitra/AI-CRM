@@ -304,9 +304,15 @@ export default function LeadFormModal({
       setIsReqDropdownOpen(false);
       setCostValue("");
 
+      // This form has no fixed boxes, so the defaults go under the headings it shows.
+      const defaults: Record<string, any> = {
+        [shownName({}, "date")]: getTodayInputDate(),
+        [shownName({}, "cogPoc")]: defaultCogPoc,
+        ...initialData,
+      };
       const emptyGeneric: Record<string, string> = {};
       genericHeaders.forEach((h) => {
-        emptyGeneric[h] = String(initialData?.[h] || "");
+        emptyGeneric[h] = String(defaults[h] || "");
       });
       setGenericFormData(emptyGeneric);
     }

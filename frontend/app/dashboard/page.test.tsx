@@ -418,3 +418,15 @@ describe("a failed tender save", () => {
     expect(screen.getByDisplayValue("New app")).toBeTruthy();
   });
 });
+
+describe("a new lead's form on Inbound", () => {
+  it("starts with today's date, the signed-in owner and the source", async () => {
+    const user = await openDashboard("internal_leads", { "Active Leads": [lead({ Company: "Acme" })] });
+
+    await user.click(screen.getByRole("button", { name: "+ Add Lead" }));
+
+    expect((screen.getByPlaceholderText("Enter Date...") as HTMLInputElement).value).toBe("2026-11-15");
+    expect((screen.getByPlaceholderText("Enter Cog POC...") as HTMLInputElement).value).toBe("Asha");
+    expect((screen.getByPlaceholderText("Enter Source...") as HTMLInputElement).value).toBe("Website");
+  });
+});
