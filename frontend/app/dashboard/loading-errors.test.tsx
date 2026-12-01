@@ -2,11 +2,12 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { Toaster } from "sonner";
 import { describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
+import { markAsShown } from "../../lib/shown-lead";
 import { goToScreen, lead, openDashboard, sheet } from "./test-utils";
 
 vi.mock("@/lib/api");
 
-const acme = lead({ Company: "Acme" });
+const acme = markAsShown(lead({ Company: "Acme" })); // The real API marks every lead it returns
 
 function openWithReplies(replies: () => void) {
   render(<Toaster />);

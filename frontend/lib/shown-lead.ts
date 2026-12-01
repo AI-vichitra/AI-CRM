@@ -42,6 +42,22 @@ export function changeShown(lead: Lead, name: string, value: string, copies: str
   return Object.fromEntries(names.map((each) => [each, value]));
 }
 
+/**
+ * The lead with these changes undone, where a field still has the value they gave it: it goes back to what the
+ * user was shown. A field that wasn't shown is removed, so it isn't sent blank. Without a marker, nothing changes.
+ */
+export function undoChanges(lead: Lead, changes: Lead): Lead {
+  const shown: Lead | undefined = (lead as any)[SHOWN];
+  if (!shown) return lead;
+  const undone = { ...lead };
+  for (const name of Object.keys(changes)) {
+    if (lead[name] !== changes[name]) continue;
+    if (shown[name] === undefined) delete undone[name];
+    else undone[name] = shown[name];
+  }
+  return undone;
+}
+
 /** The fields to send. If there's nothing to compare with, that's all of them, so no change is lost. */
 export function changedFields(lead: Lead): Lead {
   const shown: Lead = (lead as any)[SHOWN] ?? {};

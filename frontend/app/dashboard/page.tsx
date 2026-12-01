@@ -20,7 +20,7 @@ import ProposalTrackerView from "../../components/dashboard/ProposalTrackerView"
 import FollowUpDashboardView from "../../components/dashboard/FollowUpDashboardView";
 import TenderDashboardView from "../../components/dashboard/TenderDashboardView";
 import { api } from "../../lib/api";
-import { changeShown, leadAfterSave, withChanges } from "../../lib/shown-lead";
+import { changeShown, leadAfterSave, undoChanges, withChanges } from "../../lib/shown-lead";
 import { SheetData, DashboardSummary, GraphConfig } from "../../lib/types";
 import { toast } from "sonner";
 import { RefreshCw, Search, Bell, X, AlertCircle, Eye, EyeOff } from "lucide-react";
@@ -540,14 +540,13 @@ function DashboardContent() {
     } catch (err: any) {
       toast.error(err.message || `Failed to update ${col}`);
       // When the reload keeps the rows on screen, the edit that didn't save would stay shown as if it had.
+      // It goes back to what the user was last shown, not to `row`, which may hold an earlier unsaved edit.
       // A field that a newer edit has changed since is left alone.
       if (await loadData(false, true)) {
         setSheetData((prev) => prev && {
           ...prev,
           rows: prev.rows.map((r) =>
-            r._row_num === row._row_num && r._sheet_tab === row._sheet_tab
-              ? { ...r, ...Object.fromEntries(Object.keys(changes).filter((name) => r[name] === changes[name]).map((name) => [name, row[name]])) }
-              : r
+            r._row_num === row._row_num && r._sheet_tab === row._sheet_tab ? undoChanges(r, changes) : r
           ),
         });
       }

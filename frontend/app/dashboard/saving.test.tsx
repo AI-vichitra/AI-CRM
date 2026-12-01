@@ -1132,3 +1132,29 @@ describe("a lead with several follow-up dates on Follow-Ups", () => {
     expect(await within(await screen.findByRole("table")).findByText("16-11-26")).toBeTruthy();
   });
 });
+
+it("does not bring back a failed edit that was changed back before the first save and reload finished", async () => {
+  const { saves, user } = await open("active_leads", {
+    "Active Leads": [lead({ Company: "Acme", Stage: "Contacted", Status: "Warm" })],
+  });
+  // Google is down: saves fail, and loading answers with an error and no leads.
+  const server = fetch;
+  let down = true;
+  vi.stubGlobal("fetch", async (address: string, init: RequestInit = {}) => {
+    const url = new URL(address, "http://crm.test");
+    if (down && init.method === "PUT") throw new TypeError("Failed to fetch");
+    if (down && url.pathname === "/api/sheets/data") {
+      return Response.json({ headers: HEADERS, rows: [], total: 0, configured: true, error: "Sheets is down" });
+    }
+    return server(address, init);
+  });
+  const [stage, status] = within(rowFor("Acme")).getAllByRole("combobox");
+
+  await Promise.all([user.selectOptions(stage, "Won"), user.selectOptions(stage, "Contacted")]);
+  await waitFor(() => expect(screen.getAllByText("Failed to fetch")).toHaveLength(2));
+  await waitFor(() => expect((within(rowFor("Acme")).getAllByRole("combobox")[0] as HTMLSelectElement).value).toBe("Contacted"));
+  down = false;
+  await user.selectOptions(status, "Hot");
+
+  await waitFor(() => expect(saves).toEqual([{ Status: "Hot", Lead: "Hot" }]));
+});
