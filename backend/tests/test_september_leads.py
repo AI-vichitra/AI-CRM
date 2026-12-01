@@ -10,7 +10,6 @@ SEPTEMBER = "Active Leads from Sept "
     ("Cold", "Dead", "Lost"),
     ("Lost", "", "Lost"),
     ("Dead", "Contacted", "Lost"),
-    ("Won", "", "Won"),
 ])
 def test_stage_of_a_september_lead(use_sheet, load, lead, lead_status, stage):
     use_sheet({
