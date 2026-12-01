@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { SheetData } from "@/lib/types";
 import { Search, Calendar, AlertTriangle, CheckCircle2, Clock, DollarSign, Users } from "lucide-react";
 import { api } from "@/lib/api";
@@ -66,6 +66,11 @@ const formatDisplayDate = (dateVal: any): string => {
   return `${dd}-${mm}-${yy}`;
 };
 
+const startOfToday = () => {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+};
+
 export default function DataPlatformView({ sheetData, onRefresh }: DataPlatformViewProps) {
   const [activeFilter, setActiveFilter] = useState<"ongoing" | "expired" | "due_today">("ongoing");
   const [searchTerm, setSearchTerm] = useState("");
@@ -84,8 +89,13 @@ export default function DataPlatformView({ sheetData, onRefresh }: DataPlatformV
     return hl.includes("value") || hl.includes("amount") || hl.includes("revenue") || hl.includes("estimations") || hl.includes("deal size");
   }) || "";
 
-  // Group leads by category based on current local date: 2026-06-04
-  const today = new Date(2026, 5, 4); // June 4, 2026 (local context is 2026-06-04)
+  // The page can stay open for days, so the day has to move on by itself, in the user's own time zone.
+  const [today, setToday] = useState(startOfToday);
+  useEffect(() => {
+    const nextMidnight = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+    const timer = setTimeout(() => setToday(startOfToday()), nextMidnight.getTime() - Date.now());
+    return () => clearTimeout(timer);
+  }, [today]);
 
   const categorizedLeads = useMemo(() => {
     const categories = {
@@ -119,7 +129,7 @@ export default function DataPlatformView({ sheetData, onRefresh }: DataPlatformV
     });
 
     return categories;
-  }, [sheetData, deadlineCol]);
+  }, [sheetData, deadlineCol, today]);
 
   // Filter current active list by search term
   const displayedLeads = useMemo(() => {
