@@ -1143,32 +1143,26 @@ function DashboardContent() {
           <div className="flex items-center justify-between">
             <div>
               <h1 className="font-sans text-2xl text-gray-900 dark:text-white font-bold tracking-tight">Help & Documentation</h1>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Learn how to manage your workspace, sync Google Sheets, and configure CRM metrics.</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Learn how to find your way around the CRM and keep your leads up to date.</p>
             </div>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="p-5 bg-white dark:bg-[#111118] border border-gray-200 dark:border-[rgba(255,255,255,0.06)] rounded-2xl shadow-sm space-y-2">
               <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Connecting Google Sheets</h3>
               <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-                To sync live lead data, navigate to <strong className="text-emerald-500">Settings</strong> and paste your Google Sheet URL. Ensure your sheet is shared with View permissions.
+                A CRM administrator sets up the Google Sheet. To save changes to leads, your Google account needs <strong className="text-emerald-500">Editor</strong> access to the sheet; View access only lets you read it.
               </p>
             </div>
             <div className="p-5 bg-white dark:bg-[#111118] border border-gray-200 dark:border-[rgba(255,255,255,0.06)] rounded-2xl shadow-sm space-y-2">
               <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Managing Sidebar Categories</h3>
               <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-                The sidebar categorizes your leads into <strong>Active Leads</strong>, <strong>Internal Leads</strong>, <strong>Tender</strong>, and <strong>Data Platform</strong>.
+                The sidebar groups your leads into <strong>Outbound</strong>, <strong>Inbound</strong>, <strong>PR</strong>, and <strong>Government</strong>, plus <strong>Data Platform</strong> and <strong>Follow-Ups</strong>.
               </p>
             </div>
             <div className="p-5 bg-white dark:bg-[#111118] border border-gray-200 dark:border-[rgba(255,255,255,0.06)] rounded-2xl shadow-sm space-y-2">
               <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Adding & Updating Leads</h3>
               <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-                Click <strong className="text-emerald-500">+ Add Lead</strong> on the dashboard to push new rows directly into your connected Google Sheet in real-time.
-              </p>
-            </div>
-            <div className="p-5 bg-white dark:bg-[#111118] border border-gray-200 dark:border-[rgba(255,255,255,0.06)] rounded-2xl shadow-sm space-y-2">
-              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Custom Charts & Widgets</h3>
-              <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-                Click <strong className="text-emerald-500">+ Add Widget</strong> to build interactive line charts and pie breakdowns based on any column in your spreadsheet.
+                Click <strong className="text-emerald-500">+ Add Lead</strong> on the Outbound, Inbound, PR or Government page to add a row to your connected Google Sheet. If someone else changed the lead in the sheet first, the save is refused: click <strong className="text-emerald-500">Sync Now</strong> and try again.
               </p>
             </div>
           </div>
