@@ -1,4 +1,4 @@
-import { render, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, render, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { Toaster } from "sonner";
 import { describe, expect, it, vi } from "vitest";
@@ -429,4 +429,28 @@ describe("a new lead's form on Inbound", () => {
     expect((screen.getByPlaceholderText("Enter Cog POC...") as HTMLInputElement).value).toBe("Asha");
     expect((screen.getByPlaceholderText("Enter Source...") as HTMLInputElement).value).toBe("Website");
   });
+});
+
+it("keeps what was typed in a new lead's form when a load finishes late", async () => {
+  const user = await openDashboard("active_leads", { "Active Leads": [lead({ Company: "Acme" })] });
+  const firstLoad = vi.mocked(api.getSheetData).getMockImplementation()!;
+  const finishLoads: (() => Promise<void>)[] = []; // One for each sheet the page asks for
+  vi.mocked(api.getSheetData).mockImplementation(
+    (...args) =>
+      new Promise((resolve) => {
+        finishLoads.push(async () => {
+          const loaded = await firstLoad(...args);
+          resolve({ ...loaded, headers: [...loaded.headers] }); // Every load sends a new list of headings
+        });
+      })
+  );
+  await goToScreen("pr_leads");
+  await user.click(screen.getByRole("button", { name: "+ Add Lead" }));
+  await user.type(screen.getByPlaceholderText("Enter Company or Brand Name..."), "Newco");
+
+  await act(async () => {
+    await Promise.all(finishLoads.map((finish) => finish()));
+  });
+
+  expect((screen.getByPlaceholderText("Enter Company or Brand Name...") as HTMLInputElement).value).toBe("Newco");
 });

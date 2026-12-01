@@ -316,7 +316,9 @@ export default function LeadFormModal({
       });
       setGenericFormData(emptyGeneric);
     }
-  }, [initialData, isOpen, headers, currentTab]);
+  // Every load gives a new `headers` list, so it can't be a dependency: a load that finishes while the form is
+  // open would fill it in again and lose what was typed. Saving reads the latest headers.
+  }, [initialData, isOpen, currentTab]);
 
   if (!isOpen) return null;
 
