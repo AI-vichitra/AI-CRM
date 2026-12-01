@@ -2,8 +2,8 @@
 
 import React, { useState, Suspense } from "react";
 import DashboardShell from "../../components/dashboard/DashboardShell";
-import { User, Bell, Sliders, Shield, Palette } from "lucide-react";
-import { toast } from "sonner";
+import { User, Palette } from "lucide-react";
+import { useTheme } from "next-themes";
 
 import { api } from "../../lib/api";
 
@@ -32,10 +32,11 @@ export default function SettingsPage() {
     loadProfile();
   }, []);
 
-  const handleSave = (e: React.FormEvent) => {
-    e.preventDefault();
-    toast.success("Preferences updated successfully!");
-  };
+  const { resolvedTheme, setTheme } = useTheme();
+  // The theme is only known in the browser, so the server HTML and the first client render must match.
+  const [mounted, setMounted] = React.useState(false);
+  React.useEffect(() => setMounted(true), []);
+  const isDark = mounted && resolvedTheme === "dark";
 
   return (
     <Suspense fallback={
@@ -64,13 +65,13 @@ export default function SettingsPage() {
               </div>
             </div>
 
-            <form onSubmit={handleSave} className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
               <div className="space-y-1.5 col-span-1">
                 <label className="text-[10px] font-mono uppercase tracking-wider text-[#888899]">Full Name</label>
                 <input
                   type="text"
                   value={profile.name}
-                  onChange={(e) => setProfile({ ...profile, name: e.target.value })}
+                  readOnly
                   className="w-full px-3.5 py-2 text-xs bg-[rgba(255,255,255,0.02)] border border-[rgba(255,255,255,0.06)] focus:border-indigo-500 rounded-lg text-white font-mono outline-none"
                 />
               </div>
@@ -94,16 +95,7 @@ export default function SettingsPage() {
                   className="w-full px-3.5 py-2 text-xs bg-[rgba(255,255,255,0.01)] border border-[rgba(255,255,255,0.04)] rounded-lg text-[#555566] font-mono outline-none cursor-not-allowed"
                 />
               </div>
-
-              <div className="col-span-2 pt-2 flex justify-end">
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-lg transition-all shadow-[0_0_15px_rgba(99,102,241,0.2)] cursor-pointer"
-                >
-                  Save Profile Changes
-                </button>
-              </div>
-            </form>
+            </div>
           </div>
 
           {/* Preferences Card */}
@@ -119,34 +111,23 @@ export default function SettingsPage() {
             </div>
 
             <div className="space-y-4 pt-2 font-sans text-xs">
-              <div className="flex items-center justify-between py-2 border-b border-[rgba(255,255,255,0.04)]">
-                <div>
-                  <p className="text-white font-medium">Dark Mode first theme</p>
-                  <p className="text-[10px] text-[#555566]">Force obsidian-dark UI colors</p>
-                </div>
-                <div className="w-8 h-4 rounded-full bg-emerald-500/20 border border-emerald-500/40 relative flex items-center justify-end px-0.5 cursor-pointer">
-                  <div className="w-3.5 h-3.5 rounded-full bg-[#3CD395] shadow-md" />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between py-2 border-b border-[rgba(255,255,255,0.04)]">
-                <div>
-                  <p className="text-white font-medium">Compact Table Mode</p>
-                  <p className="text-[10px] text-[#555566]">Optimize CRM rows height to fit more data</p>
-                </div>
-                <div className="w-8 h-4 rounded-full bg-white/5 border border-white/10 relative flex items-center justify-start px-0.5 cursor-pointer">
-                  <div className="w-3.5 h-3.5 rounded-full bg-gray-500 shadow-md" />
-                </div>
-              </div>
-
               <div className="flex items-center justify-between py-2">
                 <div>
-                  <p className="text-white font-medium">Auto Refresh Data</p>
-                  <p className="text-[10px] text-[#555566]">Automatically fetch fresh workspace metrics every 60s</p>
+                  <p id="dark-mode-label" className="text-white font-medium">Dark Mode</p>
+                  <p className="text-[10px] text-[#555566]">Switch between the dark and light theme</p>
                 </div>
-                <div className="w-8 h-4 rounded-full bg-emerald-500/20 border border-emerald-500/40 relative flex items-center justify-end px-0.5 cursor-pointer">
-                  <div className="w-3.5 h-3.5 rounded-full bg-[#3CD395] shadow-md" />
-                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={isDark}
+                  aria-labelledby="dark-mode-label"
+                  onClick={() => setTheme(isDark ? "light" : "dark")}
+                  className={`w-8 h-4 rounded-full border relative flex items-center px-0.5 cursor-pointer ${
+                    isDark ? "bg-emerald-500/20 border-emerald-500/40 justify-end" : "bg-white/5 border-white/10 justify-start"
+                  }`}
+                >
+                  <div className={`w-3.5 h-3.5 rounded-full shadow-md ${isDark ? "bg-[#3CD395]" : "bg-gray-500"}`} />
+                </button>
               </div>
             </div>
           </div>
