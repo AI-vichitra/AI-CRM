@@ -1150,7 +1150,7 @@ function DashboardContent() {
             <div className="p-5 bg-white dark:bg-[#111118] border border-gray-200 dark:border-[rgba(255,255,255,0.06)] rounded-2xl shadow-sm space-y-2">
               <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Connecting Google Sheets</h3>
               <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-                A CRM administrator sets up the Google Sheet. To save changes to leads, your Google account needs <strong className="text-emerald-500">Editor</strong> access to the sheet; View access only lets you read it.
+                A CRM administrator sets up the Google Sheet. To save lead changes to the sheet, the Google account connected to the CRM needs <strong className="text-emerald-500">Editor</strong> access.
               </p>
             </div>
             <div className="p-5 bg-white dark:bg-[#111118] border border-gray-200 dark:border-[rgba(255,255,255,0.06)] rounded-2xl shadow-sm space-y-2">
@@ -1162,7 +1162,7 @@ function DashboardContent() {
             <div className="p-5 bg-white dark:bg-[#111118] border border-gray-200 dark:border-[rgba(255,255,255,0.06)] rounded-2xl shadow-sm space-y-2">
               <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Adding & Updating Leads</h3>
               <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-                Click <strong className="text-emerald-500">+ Add Lead</strong> on the Outbound, Inbound, PR or Government page to add a row to your connected Google Sheet. If someone else changed the lead in the sheet first, the save is refused: click <strong className="text-emerald-500">Sync Now</strong> and try again.
+                Click <strong className="text-emerald-500">+ Add Lead</strong> on the Outbound, Inbound or PR page, or <strong className="text-emerald-500">+ New Tender</strong> on the Government page, to add a row to your connected Google Sheet.
               </p>
             </div>
           </div>
