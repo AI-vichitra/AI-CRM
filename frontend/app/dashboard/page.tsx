@@ -760,11 +760,34 @@ function DashboardContent() {
 
     const visible = (rows: Record<string, any>[]) => rows.filter(row => includeArchived || !row._is_hidden);
 
-    const combinedRows = [
-      ...byMonth(visible(sheetData.rows || [])),
-      ...byMonth(visible(internalLeadsData?.rows || [])),
-      ...byMonth(visible(prLeadsData?.rows || [])),
-    ];
+    // Local leads come back for every tab, and a PR lead may be typed into both Active Leads and PR Leads.
+    // Each lead counts once, by tab and row (local leads have no tab). A PR row is the same deal as an Active
+    // row with the same company and date that is marked PR, and each Active row can match only one PR row,
+    // so a company's real repeat deals still count.
+    const seen = new Set<string>();
+    const unique = (rows: Record<string, any>[]) =>
+      rows.filter(row => {
+        const key = `${row._sheet_tab ?? ""}|${row._row_num}`;
+        return !seen.has(key) && !!seen.add(key);
+      });
+    const activeRows = unique(byMonth(visible(sheetData.rows || [])));
+    const internalRows = unique(byMonth(visible(internalLeadsData?.rows || [])));
+    const dealKey = (row: Record<string, any>) =>
+      `${String(row.Company ?? "").trim().replace(/\s+/g, " ").toLowerCase()}|${parseDate(row[dateCol])?.getTime() ?? String(row[dateCol] ?? "").trim()}`;
+    const unmatchedPrEntries = new Map<string, number>();
+    activeRows.forEach(row => {
+      if (/\bPR\b/i.test(String(row.Requirement ?? ""))) {
+        unmatchedPrEntries.set(dealKey(row), (unmatchedPrEntries.get(dealKey(row)) ?? 0) + 1);
+      }
+    });
+    const prRows = unique(byMonth(visible(prLeadsData?.rows || []))).filter(row => {
+      const waiting = unmatchedPrEntries.get(dealKey(row)) ?? 0;
+      if (waiting === 0) return true;
+      unmatchedPrEntries.set(dealKey(row), waiting - 1);
+      return false;
+    });
+
+    const combinedRows = [...activeRows, ...internalRows, ...prRows];
 
     const headerSet = new Set<string>([
       ...sheetData.headers,

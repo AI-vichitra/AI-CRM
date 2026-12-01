@@ -1,0 +1,49 @@
+import { screen, waitFor } from "@testing-library/react";
+import { beforeEach, expect, it, vi } from "vitest";
+import { lead, openDashboard } from "./test-utils";
+
+vi.mock("@/lib/api");
+
+// The totals count up for 800ms. Every animation frame arrives as if that time had already passed, so a total
+// shows its final value straight away instead of passing through the numbers on the way.
+beforeEach(() => {
+  vi.stubGlobal("requestAnimationFrame", (draw: FrameRequestCallback) => setTimeout(() => draw(performance.now() + 1000), 0));
+});
+
+async function expectTotalLeads(total: number) {
+  await waitFor(() =>
+    expect(screen.getByText("Lead Overview").parentElement!.textContent).toMatch(new RegExp(`Total Leads${total}Active`))
+  );
+}
+
+const pr = (fields: Record<string, any>) => lead({ _sheet_tab: "PR Leads", Source: "PR", Requirement: "Media", ...fields });
+
+it("counts each local lead once, although every tab returns it", async () => {
+  const local = [1, 2, 3, 4, 5].map((id) => lead({ Company: `Company ${id}`, _row_num: id, _sheet_tab: undefined }));
+
+  await openDashboard("dashboard", { "Active Leads": local, "Internal Leads": local, "PR Leads": local });
+
+  await expectTotalLeads(5);
+});
+
+it("counts a PR lead entered in both Active Leads and PR Leads once", async () => {
+  await openDashboard("dashboard", {
+    "Active Leads": [lead({ Company: "Herald Media", Requirement: "PR", _row_num: 2 }), lead({ Company: "Acme", _row_num: 3 })],
+    "PR Leads": [pr({ Company: " herald  MEDIA ", _row_num: 2 })],
+  });
+
+  await expectTotalLeads(2);
+});
+
+it("still counts repeat deals and non-PR leads of the same company", async () => {
+  await openDashboard("dashboard", {
+    "Active Leads": [
+      lead({ Company: "Herald", Requirement: "PR", _row_num: 2 }),
+      lead({ Company: "Globex", Requirement: "SEO", _row_num: 3 }),
+    ],
+    "PR Leads": [pr({ Company: "Herald", _row_num: 2 }), pr({ Company: "Herald", _row_num: 3 }), pr({ Company: "Globex", _row_num: 4 })],
+  });
+
+  // Herald in Active, one more Herald deal, Globex in Active, and Globex in PR Leads.
+  await expectTotalLeads(4);
+});
