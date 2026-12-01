@@ -72,6 +72,18 @@ def test_a_row_number_that_is_not_a_lead_is_refused(use_sheet, load, save, delet
     assert sheets.tabs == before
 
 
+@pytest.mark.parametrize("heading_row, tab", [(1, "Active Leads"), (10001, SEPTEMBER)])
+def test_the_heading_row_is_refused_even_with_its_own_version(use_sheet, load, save, delete, heading_row, tab):
+    # Someone pasted the headings again as row 2, so that row has the same version as the real heading row.
+    sheets = use_sheet({"Active Leads": [HEADINGS], SEPTEMBER: [HEADINGS], tab: [HEADINGS, HEADINGS]})
+    before = copy.deepcopy(sheets.tabs)
+    lead = {**load()[0], "_row_num": heading_row}
+
+    assert_refused(save(lead, Status="Won"))
+    assert_refused(delete(lead))
+    assert sheets.tabs == before
+
+
 @pytest.mark.parametrize("version", [{}, {"_row_version": ""}, {"_row_version": None}])
 @pytest.mark.parametrize("row_num", [2, 10002])
 def test_a_lead_without_a_version_is_refused_even_when_the_sheet_is_down(use_sheet, api, version, row_num):
