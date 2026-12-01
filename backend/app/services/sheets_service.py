@@ -362,6 +362,9 @@ def _changed_fields(lead: dict, submitted: dict) -> dict:
 
 def _show_all_names(lead: dict):
     """
+    Only use this for screens and saves. Reminder emails go to whoever is in the first email column, so
+    they must not see values under more names.
+
     Screens choose a name from both tabs' headings. If a value weren't shown under that name, the user
     could replace it without seeing it, and clearing it wouldn't be noticed.
     """
@@ -375,9 +378,9 @@ def _sources(columns: list, cells: list, is_sept: bool) -> dict:
     sources = {name: name if str(cell).strip() else "" for name, cell in zip_longest(columns, cells[:len(columns)], fillvalue="")}
     if is_sept:
         sources.update(_sept_names(sources))
-        _show_all_names(sources)
     else:
         _show_names(sources, "")
+    _show_all_names(sources)
     return sources
 
 def _lead_from_row(columns: list, cells: list, tab: str) -> Optional[dict]:
@@ -456,7 +459,6 @@ def _show_names(row_dict: dict, tab: str):
     # If Date column is at index 0 or unnamed
     date_val = _group_value(row_dict, "Date") or row_dict.get("Date (1)") or row_dict.get("Unnamed") or ""
     row_dict["Date"] = date_val
-    _show_all_names(row_dict)
 
     # If fetching PR Leads, strictly mask Requirement to 'PR'
     if tab.strip().lower() == "pr leads":
@@ -544,7 +546,6 @@ def _sept_lead_from_row(columns: list, cells: list, row_num: int) -> Optional[di
         "Lead Status": stage,
         "S. No.": s_dict.get("S. No.") or str(row_num - 1)
     })
-    _show_all_names(s_dict)
     return s_dict
 
 def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: bool = False) -> dict:
@@ -736,6 +737,16 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
                 "To link it: Click 'Sign in with Google' in the Admin Panel to authorize, or set Share to 'Anyone with the link' as 'Viewer' in Google Sheets."
             )
 
+def fetch_leads_to_show(sheet_url: str, range_name: str, bypass_cache: bool = False) -> dict:
+    """The data for screens. Sheet leads show each value under every name that means the same thing."""
+    data = fetch_sheet_data(sheet_url, range_name, bypass_cache=bypass_cache)
+    # Copied, because the emails use the same cached leads. Local database leads have no tab.
+    rows = [dict(row) for row in data.get("rows", [])]
+    for row in rows:
+        if row.get("_sheet_tab"):
+            _show_all_names(row)
+    return {**data, "rows": rows}
+
 import json as _json_mod
 
 def _get_overrides_path() -> str:
@@ -849,10 +860,16 @@ def _update_overrides_after_save(update):
 def _clean_lead_payload(lead_data: dict) -> dict:
     return {k: str(v).strip() if v is not None else "" for k, v in lead_data.items() if not k.startswith("_")}
 
-def _shown_added_lead(added: dict) -> dict:
-    """A lead that was added locally, as the user is shown it."""
+def _added_lead(added: dict) -> dict:
+    """A lead that was added locally, as loading returns it."""
     lead = dict(added)
     _show_names(lead, lead.get("_sheet_tab", ""))
+    return lead
+
+def _shown_added_lead(added: dict) -> dict:
+    """A lead that was added locally, as the user is shown it."""
+    lead = _added_lead(added)
+    _show_all_names(lead)
     return lead
 
 def _find_added_lead(overrides: dict, row_num: int) -> dict:
@@ -862,10 +879,7 @@ def _find_added_lead(overrides: dict, row_num: int) -> dict:
     return added
 
 def _apply_changes(lead: dict, changes: dict):
-    """Show local changes on a lead. A changed value must show under every name screens use, like a sheet value."""
-    if changes:
-        lead.update({k: v for k, v in changes.items() if not k.startswith("_")})
-        _show_all_names(lead)
+    lead.update({k: v for k, v in changes.items() if not k.startswith("_")})
 
 def _apply_local_overrides(data: dict, tabs: tuple = ()) -> dict:
     """Show local changes to these tabs' leads. Rows without a tab can't be matched, so they're left alone."""
@@ -890,7 +904,7 @@ def _apply_local_overrides(data: dict, tabs: tuple = ()) -> dict:
     for added in overrides["added"]:
         title = titles.get(_tab_key(added["_sheet_tab"]))
         if title:
-            final_rows.append({**_shown_added_lead(added), "_sheet_tab": title})
+            final_rows.append({**_added_lead(added), "_sheet_tab": title})
             changed_names.extend(added)
 
     for name in changed_names:
@@ -984,6 +998,7 @@ def _shown_lead(columns: list, cells: list, tab: str, row_num: int, is_sept: boo
     lead = _sept_lead_from_row(columns, cells, row_num) if is_sept else _lead_from_row(columns, cells, tab)
     if lead:
         _apply_changes(lead, _load_overrides()["updated"].get(_override_key(tab, row_num), {}))
+        _show_all_names(lead)
     return lead
 
 def _find_row(service, sheet_url: str, range_name: str, row_num: int, row_version: str, tab_required: bool) -> dict:

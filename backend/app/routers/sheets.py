@@ -42,7 +42,7 @@ def get_sheet_data(bypass_cache: bool = False, sheet_range: Optional[str] = None
     is_configured = bool(sheet_url)
     
     try:
-        data = sheets_service.fetch_sheet_data(sheet_url or "mock", range_name, bypass_cache=bypass_cache)
+        data = sheets_service.fetch_leads_to_show(sheet_url or "mock", range_name, bypass_cache=bypass_cache)
         data["configured"] = is_configured
         return data
     except Exception as e:
