@@ -282,8 +282,8 @@ _ALIAS_GROUPS = [
 ]
 _ALIASES = {name: names for names in _ALIAS_GROUPS for name in names}
 
-# If a tab has no column for one of these, it gets this one so a date or note isn't lost.
-_ADD_IF_MISSING = {"Follow up date", "Remarks /Updates"}
+# If a tab has no column for one of these, it gets this one so the value isn't lost.
+_ADD_IF_MISSING = {"Follow up date", "Remarks /Updates", "POC email"}
 
 def _by_priority(fields: dict) -> list:
     """Edits in the order to apply them. If two change the same cell, text wins over a blank, then the earlier name."""
@@ -979,7 +979,8 @@ def _sync_lead_append(service, sheet_id: str, target_tab: str, clean_data: dict)
 def _add_missing_columns(service, sheet_id: str, tab: str, values: list, fields: dict) -> tuple:
     """
     Add headings for new fields, like tender details. Returns the tab's columns, and the error if that failed.
-    A column is None if it has cells but no heading.
+    A column is None if it has cells but no heading. If a value that must not be lost has no column, this
+    raises the error. Otherwise, the rest would be saved and the user would be told it all was.
     """
     columns = _tab_columns(values[0])
     new = list(dict.fromkeys(
@@ -999,6 +1000,10 @@ def _add_missing_columns(service, sheet_id: str, tab: str, values: list, fields:
             body={"values": [new]}
         ).execute()
     except Exception as err:
+        if _ADD_IF_MISSING.intersection(new):
+            if isinstance(err, HttpError) and err.resp.status == 403:
+                raise  # View-only access, so the caller saves locally
+            raise RuntimeError(f"A column for {', '.join(new)} couldn't be added, so nothing was saved: {err}") from err
         print(f"Failed to add columns {new} to '{tab}': {err}")
         return columns, err
     return columns + [None] * (first_free - len(columns)) + new, None

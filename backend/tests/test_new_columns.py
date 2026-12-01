@@ -6,14 +6,14 @@ from tests.test_alias_groups import REVENUE, edit_window
 
 SEPTEMBER = "Active Leads from Sept "
 COPIES = [
-    "Date", "date", "Company/Brand Name", "Company Name", "Cog POC", "Cog POC Name", "POC email", "Cog POC Email",
-    "Lead Source", "Source",
+    "Date", "date", "Company/Brand Name", "Company Name", "Cog POC", "Cog POC Name", "Lead Source", "Source",
     "POC Name", "Name", "Company POC Name", "Contact No.", "Phone", "Company POC Phone Number", "Email Id", "Email",
     "Company POC Email ID", "Stage", "Lead Status", "Status", "Lead", REVENUE, "Revenue Estimations",
     "Revenue Estimation", "Retainer Cost", "Retainer cost", "Deadline", "deadline", "Due Date", "Due", "Lead ID",
 ]
 FOLLOW_UP = ["Follow up date", "Follow Up Date (Latest )", "Follow Up Date", "follow up date", "Follow-up Date"]
 REMARKS = ["Remarks /Updates", "Last Update", "Notes / Remarks"]
+POC_EMAIL = ["POC email", "Cog POC Email"]
 
 
 @pytest.fixture(params=["add", "edit", "edit a September lead"])
@@ -61,8 +61,20 @@ def test_a_note_uses_the_sheets_own_column(save_fields, sent, in_sheet):
     assert save_fields({sent: "Call back"}, ["Company", "Requirement", in_sheet]) == ([], ["Call back"])
 
 
-@pytest.mark.parametrize("names, column", [(FOLLOW_UP, "Follow up date"), (REMARKS, "Remarks /Updates")])
-def test_a_date_or_note_gets_one_column_if_the_sheet_has_none_for_it(save_fields, names, column):
+@pytest.mark.parametrize("sent", POC_EMAIL)
+@pytest.mark.parametrize("in_sheet", POC_EMAIL)
+def test_a_poc_email_uses_the_sheets_own_column(save_fields, sent, in_sheet):
+    assert save_fields({sent: "asha@x"}, ["Company", "Requirement", in_sheet]) == ([], ["asha@x"])
+
+
+def test_clearing_a_poc_email_never_adds_a_column(save_fields):
+    assert save_fields({"POC email": ""}) == ([], [])
+
+
+@pytest.mark.parametrize("names, column", [
+    (FOLLOW_UP, "Follow up date"), (REMARKS, "Remarks /Updates"), (POC_EMAIL, "POC email"),
+])
+def test_a_date_note_or_poc_email_gets_one_column_if_the_sheet_has_none_for_it(save_fields, names, column):
     for name in names:
         assert save_fields({name: "01-12-2026"}) == ([column], ["01-12-2026"])
     assert save_fields({name: "01-12-2026" for name in names}) == ([column], ["01-12-2026"])
@@ -148,6 +160,38 @@ class TestWhenAColumnCannotBeAdded:
 
         assert response.status_code == 200
         assert sheets.tabs == {"Active Leads": [self.HEADINGS, ["Acme", "Warm"]]}
+
+    @pytest.mark.parametrize("name", ["POC email", "Cog POC Email", "Follow up date", "Last Update"])
+    @pytest.mark.parametrize("action", ["edit", "add"])
+    def test_a_value_that_must_not_be_lost_stops_the_whole_save(self, use_sheet, load, save, api, name, action):
+        before = {"Active Leads": [self.HEADINGS, ["Acme", "Warm"]]}
+        sheets = use_sheet(before, max_columns=2)
+
+        if action == "edit":
+            response = save(load()[0], Status="Hot", **{name: "01-12-2026"})
+        else:
+            lead = {"Company": "Globex", "Status": "Hot", name: "01-12-2026"}
+            response = api.post("/api/sheets/lead", params={"sheet_range": "Active Leads"}, json=lead)
+
+        assert response.status_code == 500
+        assert "nothing was saved" in response.json()["detail"]
+        assert "exceeds grid limits" in response.json()["detail"]
+        assert sheets.tabs == before
+
+    @pytest.mark.parametrize("action", ["edit", "add"])
+    def test_view_only_access_keeps_a_poc_email_locally(self, use_sheet, load, save, api, action):
+        before = {"Active Leads": [self.HEADINGS, ["Acme", "Warm"]]}
+        sheets = use_sheet(before, read_only=True)
+
+        if action == "edit":
+            response = save(load()[0], Status="Hot", Lead="Hot", **{"Cog POC Email": "asha@x"})
+        else:
+            lead = {"Company": "Globex", "Cog POC Email": "asha@x"}
+            response = api.post("/api/sheets/lead", params={"sheet_range": "Active Leads"}, json=lead)
+
+        assert response.json()["local_fallback"] is True
+        assert load()[0 if action == "edit" else 1]["POC email"] == "asha@x"
+        assert sheets.tabs == before
 
     def test_an_edit_with_no_other_changes_says_it_failed(self, use_sheet, load, save):
         sheets = use_sheet({"Active Leads": [self.HEADINGS, ["Acme", "Warm"]]}, max_columns=2)
