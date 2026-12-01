@@ -1,0 +1,123 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import type { UserEvent } from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { api } from "@/lib/api";
+import { goToScreen, lead, openDashboard } from "./test-utils";
+
+vi.mock("@/lib/api");
+
+const rowFor = (company: string) => screen.getByRole("button", { name: company }).closest("tr")!;
+
+async function editLead(user: UserEvent, company: string) {
+  await user.click(within(rowFor(company)).getByTitle("Edit Lead"));
+  await screen.findByRole("heading", { name: company });
+}
+
+async function addLead(user: UserEvent, company: string) {
+  await user.click(screen.getByRole("button", { name: "+ Add Lead" }));
+  await user.type(screen.getByPlaceholderText("Enter Company or Brand Name..."), company);
+  await user.type(screen.getByPlaceholderText("Enter Company POC Name..."), "Meera");
+  await user.type(screen.getByPlaceholderText("Enter Cog POC Name..."), "Asha");
+  await user.click(screen.getByText("Select requirements..."));
+  await user.click(screen.getByText("BRANDING"));
+  await user.type(screen.getByPlaceholderText(/^Enter (Retainer Cost|Revenue Estimations)/), "50000");
+  await user.click(screen.getByRole("button", { name: "Add Lead" }));
+}
+
+describe("saving leads", () => {
+  const acme = lead({ Company: "Acme", _row_num: 7 });
+  const herald = lead({ Company: "Herald", Source: "PR", _row_num: 7, _sheet_tab: "PR Leads" });
+  const sheets = { "Active Leads": [acme], "PR Leads": [herald] };
+
+  it.each([
+    { edited: "Acme", from: "active_leads", addOn: "active_leads", savedTo: "Active Leads" },
+    { edited: "Herald", from: "pr_leads", addOn: "active_leads", savedTo: "Active Leads" },
+    { edited: "Acme", from: "active_leads", addOn: "pr_leads", savedTo: "PR Leads" },
+  ])("adds a new lead to $savedTo on $addOn after $edited was edited", async ({ edited, from, addOn, savedTo }) => {
+    const user = await openDashboard(from, sheets);
+    await editLead(user, edited);
+    await user.click(screen.getByTitle("Close"));
+    await goToScreen(addOn);
+
+    await addLead(user, "Newco");
+
+    expect(api.updateLead).not.toHaveBeenCalled();
+    expect(api.addLead).toHaveBeenCalledTimes(1);
+    expect(api.addLead).toHaveBeenCalledWith(expect.objectContaining({ Company: "Newco" }), savedTo);
+  });
+
+  it("adds a new tender after a lead on another tab was edited", async () => {
+    const user = await openDashboard("pr_leads", sheets);
+    await editLead(user, "Herald");
+    await user.click(screen.getByTitle("Close"));
+    await goToScreen("tenders");
+
+    await user.click(await screen.findByRole("button", { name: "+ New Tender" }));
+    await user.type(screen.getByPlaceholderText(/NCERT/), "City Council");
+    await user.type(screen.getByPlaceholderText(/Website Revamp/), "New website");
+    await user.type(document.querySelector("input[type=date]:required")!, "2026-12-01");
+    await user.click(screen.getByRole("button", { name: "Save Tender" }));
+
+    expect(api.updateLead).not.toHaveBeenCalled();
+    expect(api.addLead).toHaveBeenCalledTimes(1);
+    expect(api.addLead).toHaveBeenCalledWith(expect.objectContaining({ Source: "Tender" }), "Active Leads");
+  });
+
+  it("saves an edit to the lead's own row and tab", async () => {
+    const september = lead({ Company: "Globex", _row_num: 10003, _sheet_tab: "Active Leads from Sept " });
+    const user = await openDashboard("active_leads", { "Active Leads": [acme, september] });
+    await editLead(user, "Globex");
+    await user.click(screen.getByTitle("Edit Lead Details"));
+    await user.type(screen.getByPlaceholderText("Client contact person"), " Kumar");
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    expect(api.addLead).not.toHaveBeenCalled();
+    expect(api.updateLead).toHaveBeenCalledTimes(1);
+    expect(api.updateLead).toHaveBeenCalledWith(
+      10003,
+      expect.objectContaining({ Company: "Globex", "POC Name": "Ravi Kumar", _row_num: 10003 }),
+      "Active Leads from Sept "
+    );
+  });
+
+  it("doesn't save another lead's details with a lead that has the same row number", async () => {
+    const user = await openDashboard("pr_leads", {
+      "Active Leads": [lead({ Company: "Acme", _row_num: 7, "Follow up date": "20-11-2026" })],
+      "PR Leads": [{ ...herald, Publication: "Daily Herald" }],
+    });
+    await editLead(user, "Herald");
+    await user.click(screen.getByTitle("Close"));
+    await goToScreen("followups");
+
+    await user.click(within(await screen.findByRole("table")).getByTitle("Reschedule to Tomorrow"));
+
+    expect(api.updateLead).toHaveBeenCalledTimes(1);
+    const [rowNum, saved, tab] = vi.mocked(api.updateLead).mock.calls[0];
+    expect([rowNum, tab]).toEqual([7, "Active Leads"]);
+    expect(saved).toMatchObject({ Company: "Acme", "Follow up date": "16/11/2026" });
+    expect(saved).not.toHaveProperty("Publication");
+  });
+
+  it("keeps showing the lead that was opened while an earlier save was finishing", async () => {
+    const user = await openDashboard("active_leads", {
+      "Active Leads": [acme, lead({ Company: "Globex", _row_num: 8 })],
+    });
+    let finishSave = () => {};
+    vi.mocked(api.updateLead).mockReturnValue(
+      new Promise((resolve) => {
+        finishSave = () => resolve({ ok: true });
+      })
+    );
+    await editLead(user, "Acme");
+    await user.click(screen.getByTitle("Edit Lead Details"));
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+    await user.click(screen.getByTitle("Close"));
+    await editLead(user, "Globex");
+
+    finishSave();
+
+    await waitFor(() => expect(api.getSheetData).toHaveBeenCalledWith(true, "Active Leads"));
+    expect(screen.queryByRole("heading", { name: "Acme" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Globex" })).toBeTruthy();
+  });
+});

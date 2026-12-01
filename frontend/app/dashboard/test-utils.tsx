@@ -1,0 +1,125 @@
+// Test-only: opens the real dashboard page on any screen, with the router and the clock replaced.
+// Each test file must also call vi.mock("@/lib/api"), because Vitest only hoists it within its own file.
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, vi } from "vitest";
+import DashboardPage from "./page";
+import { api } from "@/lib/api";
+import { DashboardSummary, SheetData } from "@/lib/types";
+
+type Row = Record<string, any>;
+
+const location = vi.hoisted(() => ({ search: "", listeners: new Set<() => void>() }));
+
+vi.mock("next/navigation", async () => {
+  const { useSyncExternalStore } = await import("react");
+  const router = { replace: vi.fn(), push: vi.fn() };
+  const subscribe = (listener: () => void) => {
+    location.listeners.add(listener);
+    return () => location.listeners.delete(listener);
+  };
+  return {
+    usePathname: () => "/dashboard",
+    useRouter: () => router,
+    useSearchParams: () => new URLSearchParams(useSyncExternalStore(subscribe, () => location.search)),
+  };
+});
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  // The page only shows this month's leads by default, so "today" has to match the test leads.
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 15, 12) });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const HEADERS = [
+  "Date", "Company", "Requirement", "Source", "Stage", "Status", "Cog POC", "Name", "Phone", "Email",
+  "Last Update", "Revenue Estimations", "Retainer cost", "Deadline", "Follow up date", "Lead", "Lead Status",
+];
+
+/** A lead as the backend sends it. */
+export function lead(fields: Row): Row {
+  const row: Row = {
+    Date: "10-11-2026",
+    Requirement: "SEO/GEO/AEO",
+    Source: "LinkedIn",
+    Stage: "Contacted",
+    Status: "Warm",
+    "Cog POC": "Asha",
+    Name: "Ravi",
+    Phone: "9800000000",
+    Email: "ravi@example.com",
+    "Last Update": "",
+    "Revenue Estimations": "100000",
+    "Retainer cost": "",
+    Deadline: "",
+    "Follow up date": "",
+    _row_num: 2,
+    _sheet_tab: "Active Leads",
+    _is_hidden: false,
+    ...fields,
+  };
+  return { Lead: row.Status, "Lead Status": row.Stage, "Lead Source": row.Source, ...row };
+}
+
+function sheet(rows: Row[]): SheetData {
+  const hidden = rows.filter((row) => row._is_hidden).length;
+  return {
+    headers: HEADERS,
+    rows,
+    total: rows.length,
+    hidden_count: hidden,
+    unhidden_count: rows.length - hidden,
+    configured: true,
+    is_mock: false,
+  };
+}
+
+const SUMMARY: DashboardSummary = {
+  configured: true,
+  kpis: [],
+  headers: HEADERS,
+  visible_columns: [],
+  column_order: [],
+  graphs: [],
+  mandatory_columns: [],
+  outbound_sources: ["LinkedIn"],
+  inbound_sources: ["Website"],
+};
+
+/** Sets what each sheet tab holds. Calling it again changes what the next load returns. */
+export function setSheets(tabs: Record<string, Row[]>) {
+  vi.mocked(api.getSheetData).mockImplementation(async (_bypassCache, tab = "Active Leads") => sheet(tabs[tab] ?? []));
+}
+
+/** Opens a screen, such as "active_leads" (Outbound), and waits for it to load. */
+export async function openDashboard(tab: string, tabs: Record<string, Row[]>) {
+  setSheets(tabs);
+  vi.mocked(api.getDashboardSummary).mockResolvedValue(SUMMARY);
+  vi.mocked(api.getAuthStatus).mockResolvedValue({
+    authenticated: true,
+    id: "1",
+    email: "asha@example.com",
+    name: "Asha",
+    picture: "/asha.png",
+  });
+  vi.mocked(api.getConversations).mockResolvedValue([]);
+  vi.mocked(api.addLead).mockResolvedValue({ ok: true });
+  vi.mocked(api.updateLead).mockResolvedValue({ ok: true });
+
+  location.search = `tab=${tab}`;
+  render(<DashboardPage />);
+  await screen.findAllByRole("heading", { level: 1 });
+  return userEvent.setup();
+}
+
+/** Moves to another screen, like clicking it in the sidebar. */
+export async function goToScreen(tab: string) {
+  await act(async () => {
+    location.search = `tab=${tab}`;
+    location.listeners.forEach((listener) => listener());
+  });
+}

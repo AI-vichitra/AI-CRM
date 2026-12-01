@@ -396,24 +396,17 @@ function DashboardContent() {
   const handleSaveLead = async (leadDataInput: Record<string, any>) => {
     try {
       setRefreshing(true);
-      const targetRowNum =
-        leadDataInput._row_num ||
-        (selectedActionLead && selectedActionLead._row_num) ||
-        (selectedLead && selectedLead._row_num);
-
-      const targetTabRange = ((leadDataInput._sheet_tab || (selectedActionLead && selectedActionLead._sheet_tab) || (selectedLead && selectedLead._sheet_tab)) || (tab === "pr_leads" ? "PR Leads" : "Active Leads"));
+      // Add and edit forms both save through here, and the last opened lead stays in state after
+      // its window closes. Only the submitted data says which row and tab this save is for.
+      const targetRowNum = leadDataInput._row_num;
+      const targetTabRange = leadDataInput._sheet_tab || (tab === "pr_leads" ? "PR Leads" : "Active Leads");
 
       if (targetRowNum) {
-        const baseLead =
-          (selectedActionLead && selectedActionLead._row_num === targetRowNum)
-            ? selectedActionLead
-            : selectedLead;
-        const mergedData = baseLead ? { ...baseLead, ...leadDataInput } : leadDataInput;
-        await api.updateLead(targetRowNum, mergedData, targetTabRange);
+        await api.updateLead(targetRowNum, leadDataInput, targetTabRange);
         toast.success("Lead updated successfully");
-        if (selectedActionLead && selectedActionLead._row_num === targetRowNum) {
-          setSelectedActionLead(mergedData);
-        }
+        setSelectedActionLead(prev =>
+          prev && prev._row_num === targetRowNum && prev._sheet_tab === leadDataInput._sheet_tab ? leadDataInput : prev
+        );
       } else {
         await api.addLead(leadDataInput, targetTabRange);
         toast.success("Lead added successfully");
