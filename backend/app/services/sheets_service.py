@@ -347,16 +347,20 @@ def _changed_fields(lead: dict, submitted: dict) -> dict:
     """
     What the user changed, as {name they changed: new value}, including names they cleared.
 
-    A page that sends a whole lead can also send copies of a value that hasn't changed. Those aren't edits,
-    and one could replace a different value. Blanks always count, or clearing a lead's dates could miss one.
+    Forms also copy a value to its other names. A copy of an unchanged value isn't an edit, and if several
+    names change to the same value, only the first one is. Otherwise, a copy could replace a different value.
+
+    Follow-up dates are different. Follow-Ups clears or postpones all of them at once, and one that's left
+    would keep the lead in the list. So every blank counts, and several can change to the same date.
     """
     changed = {name: value for name, value in submitted.items() if _is_changed(name, value, lead)}
 
     def is_copy(name):
-        return submitted[name] and any(
-            n in submitted and n not in changed and _is_same(n, submitted[name], submitted[n])
-            for n in _names_for(name)
-        )
+        names = _names_for(name)
+        same = [n for n in names if n != name and n in submitted and _is_same(n, submitted[name], submitted[n])]
+        if names[0] == "Follow up date":
+            return submitted[name] and any(n not in changed for n in same)
+        return any(n not in changed or names.index(n) < names.index(name) for n in same)
 
     return {name: value for name, value in changed.items() if not is_copy(name)}
 
@@ -1104,8 +1108,10 @@ def _column_changes(edits: dict, old_values: dict, columns: list, values: dict, 
     """
     {column: new value} for a row that holds these values.
 
-    If a group's columns hold different values, only those with the old value change. If several names in a
-    group were edited, each edited column gets its own change. `one_value` is from the row the user edited. Syncing uses it too, because another tab can
+    The user only sees one value in a group. If the group holds different values, only columns with the old
+    value change. If several follow-up dates were edited, each column gets its own change.
+
+    `one_value` is from the row the user edited. Syncing uses it too, because another tab can
     hold a value from a column they didn't edit.
     """
     changes, own = {}, {}
@@ -1114,7 +1120,7 @@ def _column_changes(edits: dict, old_values: dict, columns: list, values: dict, 
         if not (one_value[name] and _has_one_value(name, columns, values)):
             group = [c for c in group if values.get(c) and _is_same(name, values[c], old_values[name], from_form=False)]
         changes.update(dict.fromkeys(group, value))
-        if name in group:
+        if name in group and _names_for(name)[0] == "Follow up date":
             own[name] = value
     return {**changes, **own}
 

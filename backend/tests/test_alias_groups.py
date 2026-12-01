@@ -16,9 +16,6 @@ def edit_window(lead, **edits):
     What ActionConversationModal.handleSaveLeadDetails can send: every form field, under every name it uses.
     It only sends Lead Status and Lead if the user changed them.
     """
-    def copy(name, first, value):
-        return {name: value} if lead.get(name, "") == lead.get(first, "") else {}
-
     form = {
         "company": shown(lead, "Company", "Company Name"),
         "date": shown(lead, "Date", "date"),
@@ -39,26 +36,26 @@ def edit_window(lead, **edits):
     return {
         **lead,
         "Company": form["company"],
-        **copy("Company Name", "Company", form["company"]),
+        "Company Name": form["company"],
         "Date": form["date"],
         "Cog POC": form["cog_poc"],
         "POC email": "",
         "Lead Source": form["source"],
-        **copy("Source", "Lead Source", form["source"]),
+        "Source": form["source"],
         "POC Name": form["poc_name"],
         "Contact No.": form["phone"],
         "Email Id": form["email"],
         "Type of Project": "",
         "Retainer Cost": form["retainer"],
         REVENUE: form["revenue"],
-        **copy("Revenue Estimation", REVENUE, form["revenue"]),
+        "Revenue Estimation": form["revenue"],
         "Stage": form["stage"],
-        **(copy("Lead Status", "Stage", form["stage"]) if "stage" in edits else {}),
+        **({"Lead Status": form["stage"]} if "stage" in edits else {}),
         "Status": form["status"],
-        **(copy("Lead", "Status", form["status"]) if "status" in edits else {}),
+        **({"Lead": form["status"]} if "status" in edits else {}),
         "Follow up date": form["follow_up"],
         "Deadline": form["deadline"],
-        **copy("Due Date", "Deadline", form["deadline"]),
+        "Due Date": form["deadline"],
         "Remarks /Updates": form["remarks"],
         "Message from Prospect": "",
         "Intro Call": "",
@@ -240,20 +237,12 @@ def test_a_cleared_value_stays_cleared_after_reloading(use_sheet, load, api):
     assert sheets.tabs == {"Active Leads": [headings, ["Acme", "SEO", "", "", "", "", ""]]}
 
 
-@pytest.mark.parametrize("changes, cells", [
-    ({"Contact No.": "", "Phone": "222"}, ["222", ""]),
-    ({"Contact No.": "222", "Phone": "222"}, ["222", "222"]),
-    ({"Contact No.": "", "Phone": ""}, ["", ""]),
-])
-@pytest.mark.parametrize("old", [["111", "111"], ["111", "999"]])
-def test_if_two_names_change_each_change_is_used(use_sheet, load, api, changes, cells, old):
-    headings = ["Company", "Requirement", "Phone", "Contact No."]
-    sheets = use_sheet({"Active Leads": [headings, ["Acme", "SEO", *old]]})
+def test_if_two_names_are_changed_differently_a_value_wins_over_a_blank(use_sheet, load, save):
+    sheets = use_sheet({"Active Leads": [["Company", "Phone", "Contact No."], ["Acme", "111", "111"]]})
 
-    body = {**changes, "_row_version": load()[0]["_row_version"]}
-    api.put("/api/sheets/lead/2", params={"sheet_range": "Active Leads"}, json=body)
+    save(load()[0], **{"Contact No.": "", "Phone": "222"})
 
-    assert sheets.tabs == {"Active Leads": [headings, ["Acme", "SEO", *cells]]}
+    assert sheets.tabs == {"Active Leads": [["Company", "Phone", "Contact No."], ["Acme", "222", "222"]]}
 
 
 ADDED = {
