@@ -253,17 +253,98 @@ def _row_version(cells: list) -> str:
     """Identifies what a row's cells say. Sheets may or may not send blanks at the end of a row."""
     return hashlib.sha256(_json_mod.dumps(_without_trailing_blanks(cells)).encode()).hexdigest()
 
-def _is_changed(name: str, value: str, lead: dict) -> bool:
-    """Whether a saved value is different from what the user was shown."""
-    shown = lead.get(name, "")
+# Column names that mean the same thing. A sheet can use any of them, forms send different ones, and leads
+# are shown under several at once. So when one changes, the others still hold its old value. The first name
+# in each group stands for the whole group.
+_ALIAS_GROUPS = [
+    ("Date", "date"),
+    ("Company", "Company/Brand Name", "Company Name"),
+    ("Cog POC", "Cog POC Name"),
+    ("Lead Source", "Source"),
+    ("POC Name", "Name", "Company POC Name"),
+    ("Contact No.", "Phone", "Company POC Phone Number"),
+    ("Email Id", "Email", "Company POC Email ID"),
+    ("Stage", "Lead Status"),
+    ("Status", "Lead"),
+    ("Revenue Estimation (In INR) (Oct 26 - Mar 27)", "Revenue Estimations", "Revenue Estimation"),
+    ("Retainer Cost", "Retainer cost"),
+    ("Remarks /Updates", "Last Update", "Notes / Remarks"),
+    ("Deadline", "deadline", "Due Date", "Due"),
+    ("Follow up date", "Follow Up Date (Latest )", "Follow Up Date", "follow up date", "Follow-up Date"),
+]
+_ALIASES = {name: names for names in _ALIAS_GROUPS for name in names}
+
+# The edit window also sends these as copies of their group's first name.
+_FORM_COPIES = {"Company Name", "Revenue Estimation", "Due Date"}
+
+def _names_for(field: str) -> tuple:
+    return _ALIASES.get(field, (field,))
+
+def _group_value(lead: dict, name: str) -> str:
+    """A lead's value under this name, or under another name that means the same thing."""
+    return next((lead[n] for n in (name, *_names_for(name)) if lead.get(n)), "")
+
+def _merge_aliases(values: dict) -> dict:
+    """Combine values under the first name in their group. If they're different, text wins over a blank."""
+    return {
+        _names_for(name)[0]: next((values[n] for n in _names_for(name) if values.get(n)), "")
+        for name in values
+    }
+
+def _columns_for(field: str, columns: list) -> list:
+    """The names a tab uses for a field."""
+    names = [name for name in _names_for(field) if name in columns]
+    if field == "Date" and not names:
+        # Some tabs keep the date in a column without a heading.
+        names = [name for name in ("Date (1)", "Unnamed") if name in columns][:1]
+    return names
+
+def _row_values(columns: list, lead: dict) -> list:
+    """A new row for this lead."""
+    cells = {name: value for field, value in _merge_aliases(lead).items() for name in _columns_for(field, columns)}
+    # If two columns have the same name, the lead shows the last one.
+    numbers = {name: number for number, name in enumerate(columns)}
+    return [cells.get(name, "") if numbers[name] == number else "" for number, name in enumerate(columns)]
+
+def _is_same(name: str, value: str, shown: str) -> bool:
     if value == shown:
-        return False
+        return True
     heading = name.lower()
     # "Updates" contains "date", but those columns are for notes.
     is_date = any(word in heading for word in ("date", "deadline", "due", "follow up", "follow-up")) and "update" not in heading
     # Forms send dates as YYYY-MM-DD and leave out the time.
     same_day = is_date and parse_date(value) is not None and parse_date(value) == parse_date(shown)
-    return not same_day or (":" in value and ":" in shown)
+    return same_day and not (":" in value and ":" in shown)
+
+def _is_changed(name: str, value: str, lead: dict) -> bool:
+    """Whether a saved value is different from what the user was shown."""
+    if lead.get(name):
+        return not _is_same(name, value, lead[name])
+    # Leads aren't shown under every name, so a blank here may just be a name this lead doesn't use.
+    return bool(value) and not any(_is_same(name, value, lead.get(n, "")) for n in _names_for(name))
+
+def _changed_fields(lead: dict, submitted: dict) -> dict:
+    """
+    What the user changed, as {first name in its group: new value}. Only names the user changed count,
+    including ones they cleared, so an old copy under another name can't undo the change.
+    """
+    changed = {}
+    for name, value in submitted.items():
+        first = _names_for(name)[0]
+        is_copy = (
+            name in _FORM_COPIES and first in submitted
+            and _is_same(first, value, submitted[first]) and not _is_changed(first, submitted[first], lead)
+        )
+        if _is_changed(name, value, lead) and not is_copy:
+            changed[name] = value
+    return _merge_aliases(changed)
+
+def _show_form_names(lead: dict):
+    """The edit window only uses these names. If it showed a value under another one, clearing it wouldn't be noticed."""
+    for name in ("Company", "Cog POC", "Remarks /Updates", "Deadline"):
+        value = _group_value(lead, name)
+        if value:
+            lead[name] = value
 
 def _lead_from_row(columns: list, cells: list, tab: str) -> Optional[dict]:
     """The lead shown for a row of any tab but September's, or None if the row isn't a lead."""
@@ -302,40 +383,41 @@ def _lead_from_row(columns: list, cells: list, tab: str) -> Optional[dict]:
             row_dict["Lead Status"] = norm_stg
 
     # Cross-populate core aliases so details and tables always find values
-    deadline_val = row_dict.get("Deadline") or row_dict.get("deadline") or row_dict.get("Due Date") or row_dict.get("Due") or ""
+    deadline_val = _group_value(row_dict, "Deadline")
     row_dict["Deadline"] = deadline_val
     row_dict["deadline"] = deadline_val
 
     follow_val = row_dict.get("Follow up date") or row_dict.get("Follow Up Date") or row_dict.get("follow up date") or ""
     row_dict["Follow up date"] = follow_val
 
-    ret_cost = row_dict.get("Retainer cost") or row_dict.get("Retainer Cost") or ""
+    ret_cost = _group_value(row_dict, "Retainer cost")
     row_dict["Retainer cost"] = ret_cost
     row_dict["Retainer Cost"] = ret_cost
 
-    rev_est = row_dict.get("Revenue Estimations") or row_dict.get("Revenue Estimation (In INR) (Oct 26 - Mar 27)") or row_dict.get("Revenue Estimation") or ""
+    rev_est = _group_value(row_dict, "Revenue Estimations")
     row_dict["Revenue Estimations"] = rev_est
     row_dict["Revenue Estimation (In INR) (Oct 26 - Mar 27)"] = rev_est
 
-    poc_name = row_dict.get("Name") or row_dict.get("POC Name") or ""
+    poc_name = _group_value(row_dict, "Name")
     row_dict["Name"] = poc_name
     row_dict["POC Name"] = poc_name
 
-    phone_val = row_dict.get("Phone") or row_dict.get("Contact No.") or ""
+    phone_val = _group_value(row_dict, "Phone")
     row_dict["Phone"] = phone_val
     row_dict["Contact No."] = phone_val
 
-    email_val = row_dict.get("Email") or row_dict.get("Email Id") or ""
+    email_val = _group_value(row_dict, "Email")
     row_dict["Email"] = email_val
     row_dict["Email Id"] = email_val
 
-    source_val = row_dict.get("Source") or row_dict.get("Lead Source") or ""
+    source_val = _group_value(row_dict, "Source")
     row_dict["Source"] = source_val
     row_dict["Lead Source"] = source_val
 
     # If Date column is at index 0 or unnamed
-    date_val = row_dict.get("Date") or row_dict.get("Date (1)") or row_dict.get("Unnamed") or ""
+    date_val = _group_value(row_dict, "Date") or row_dict.get("Date (1)") or row_dict.get("Unnamed") or ""
     row_dict["Date"] = date_val
+    _show_form_names(row_dict)
 
     # If fetching PR Leads, strictly mask Requirement to 'PR'
     if tab.strip().lower() == "pr leads":
@@ -357,7 +439,7 @@ def _sept_lead_from_row(columns: list, cells: list, row_num: int) -> Optional[di
         return None
 
     s_no = s_dict.get("S. No.") or str(row_num - 1)
-    remarks = s_dict.get("Remarks /Updates") or ""
+    remarks = _group_value(s_dict, "Remarks /Updates")
     req = s_dict.get("Requirement") or ""
     # In 'Active Leads from Sept ':
     # - 'Lead' column specifies the qualification / status (e.g. Won, Warm, Cold, Discovery, Hot)
@@ -396,36 +478,31 @@ def _sept_lead_from_row(columns: list, cells: list, row_num: int) -> Optional[di
             st = "Cold"
         stage = "Lost"
 
-    rev_est = (
-        s_dict.get("Revenue Estimation (In INR) (Oct 26 - Mar 27)")
-        or s_dict.get("Revenue Estimations")
-        or s_dict.get("Revenue Estimation")
-        or ""
-    )
-    ret_cost = (
-        s_dict.get("Retainer Cost")
-        or s_dict.get("Retainer cost")
-        or ""
-    )
+    rev_est = _group_value(s_dict, "Revenue Estimation (In INR) (Oct 26 - Mar 27)")
+    ret_cost = _group_value(s_dict, "Retainer Cost")
+    source = _group_value(s_dict, "Lead Source")
+    poc_name = _group_value(s_dict, "POC Name")
+    phone = _group_value(s_dict, "Contact No.")
+    email = _group_value(s_dict, "Email Id")
 
     # Keep the sheet's exact columns, and add the CRM's names for them
     s_dict.update({
-        "Date": s_dict.get("Date") or "",
-        "Company": s_dict.get("Company") or "",
+        "Date": _group_value(s_dict, "Date"),
+        "Company": _group_value(s_dict, "Company"),
         "Requirement": req,
         "Status": st,
         "Stage": stage,
         "Lead": st,
         "Lead Status": stage,
-        "Cog POC": s_dict.get("Cog POC") or "",
-        "Source": s_dict.get("Lead Source") or "",
-        "Lead Source": s_dict.get("Lead Source") or "",
-        "Name": s_dict.get("POC Name") or "",
-        "POC Name": s_dict.get("POC Name") or "",
-        "Phone": s_dict.get("Contact No.") or "",
-        "Contact No.": s_dict.get("Contact No.") or "",
-        "Email": s_dict.get("Email Id") or "",
-        "Email Id": s_dict.get("Email Id") or "",
+        "Cog POC": _group_value(s_dict, "Cog POC"),
+        "Source": source,
+        "Lead Source": source,
+        "Name": poc_name,
+        "POC Name": poc_name,
+        "Phone": phone,
+        "Contact No.": phone,
+        "Email": email,
+        "Email Id": email,
         "Last Update": remarks,
         "Remarks /Updates": remarks,
         "Revenue Estimations": rev_est,
@@ -434,6 +511,7 @@ def _sept_lead_from_row(columns: list, cells: list, row_num: int) -> Optional[di
         "Retainer Cost": ret_cost,
         "S. No.": str(s_no)
     })
+    _show_form_names(s_dict)
     return s_dict
 
 def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: bool = False) -> dict:
@@ -733,12 +811,7 @@ def _sync_lead_append(service, sheet_id: str, target_tab: str, clean_data: dict)
             headers[0] = "Date"
         deduped = _deduplicate_headers(headers)
 
-        row_vals = []
-        for dh in deduped:
-            val = str(clean_data.get(dh, "")).strip()
-            if (dh == "" or dh.startswith("Unnamed")) and clean_data.get("Date"):
-                val = str(clean_data.get("Date")).strip()
-            row_vals.append(val)
+        row_vals = _row_values(deduped, clean_data)
 
         existing_res = service.spreadsheets().values().get(
             spreadsheetId=sheet_id,
@@ -984,85 +1057,8 @@ def append_lead_row(sheet_url: str, range_name: str, lead_data: dict) -> dict:
             headers[0] = "Date"
         deduped_headers = _deduplicate_headers(headers)
         
-        # Explicitly synchronize core alias pairs to prevent stale values from overwriting updates
-        if "Stage" in clean_data and clean_data["Stage"]:
-            clean_data["Lead Status"] = clean_data["Stage"]
-        elif "Lead Status" in clean_data and clean_data["Lead Status"]:
-            clean_data["Stage"] = clean_data["Lead Status"]
-
-        if "Status" in clean_data and clean_data["Status"]:
-            clean_data["Lead"] = clean_data["Status"]
-        elif "Lead" in clean_data and clean_data["Lead"]:
-            clean_data["Status"] = clean_data["Lead"]
-
-        if "Lead Source" in clean_data and clean_data["Lead Source"]:
-            clean_data["Source"] = clean_data["Lead Source"]
-        elif "Source" in clean_data and clean_data["Source"]:
-            clean_data["Lead Source"] = clean_data["Source"]
-
-        if "POC Name" in clean_data and clean_data["POC Name"]:
-            clean_data["Name"] = clean_data["POC Name"]
-        elif "Name" in clean_data and clean_data["Name"]:
-            clean_data["POC Name"] = clean_data["Name"]
-
-        if "Contact No." in clean_data and clean_data["Contact No."]:
-            clean_data["Phone"] = clean_data["Contact No."]
-        elif "Phone" in clean_data and clean_data["Phone"]:
-            clean_data["Contact No."] = clean_data["Phone"]
-
-        if "Email Id" in clean_data and clean_data["Email Id"]:
-            clean_data["Email"] = clean_data["Email Id"]
-        elif "Email" in clean_data and clean_data["Email"]:
-            clean_data["Email Id"] = clean_data["Email"]
-
-        if "Remarks /Updates" in clean_data and clean_data["Remarks /Updates"]:
-            clean_data["Last Update"] = clean_data["Remarks /Updates"]
-        elif "Last Update" in clean_data and clean_data["Last Update"]:
-            clean_data["Remarks /Updates"] = clean_data["Last Update"]
-
-        if "Revenue Estimation (In INR) (Oct 26 - Mar 27)" in clean_data and clean_data["Revenue Estimation (In INR) (Oct 26 - Mar 27)"]:
-            clean_data["Revenue Estimations"] = clean_data["Revenue Estimation (In INR) (Oct 26 - Mar 27)"]
-        elif "Revenue Estimations" in clean_data and clean_data["Revenue Estimations"]:
-            clean_data["Revenue Estimation (In INR) (Oct 26 - Mar 27)"] = clean_data["Revenue Estimations"]
-
-        if "Retainer Cost" in clean_data and clean_data["Retainer Cost"]:
-            clean_data["Retainer cost"] = clean_data["Retainer Cost"]
-        elif "Retainer cost" in clean_data and clean_data["Retainer cost"]:
-            clean_data["Retainer Cost"] = clean_data["Retainer cost"]
-
-        if "Follow up date" in clean_data and clean_data["Follow up date"]:
-            clean_data["Follow Up Date"] = clean_data["Follow up date"]
+        if clean_data.get("Follow up date"):
             clean_data["Follow Up Date (Latest )"] = clean_data["Follow up date"]
-        elif "Follow Up Date (Latest )" in clean_data and clean_data["Follow Up Date (Latest )"]:
-            clean_data["Follow up date"] = clean_data["Follow Up Date (Latest )"]
-
-        # 2b. Field alias mapping
-        alias_map = {
-            "Date": clean_data.get("Date") or clean_data.get("date", ""),
-            "Lead Source": clean_data.get("Lead Source") or clean_data.get("Source", ""),
-            "Source": clean_data.get("Source") or clean_data.get("Lead Source", ""),
-            "POC Name": clean_data.get("POC Name") or clean_data.get("Name", "") or clean_data.get("Company POC Name", ""),
-            "Name": clean_data.get("Name") or clean_data.get("POC Name", "") or clean_data.get("Company POC Name", ""),
-            "Contact No.": clean_data.get("Contact No.") or clean_data.get("Phone", "") or clean_data.get("Company POC Phone Number", ""),
-            "Phone": clean_data.get("Phone") or clean_data.get("Contact No.", "") or clean_data.get("Company POC Phone Number", ""),
-            "Email Id": clean_data.get("Email Id") or clean_data.get("Email", "") or clean_data.get("Company POC Email ID", ""),
-            "Email": clean_data.get("Email") or clean_data.get("Email Id", "") or clean_data.get("Company POC Email ID", ""),
-            "Company": clean_data.get("Company") or clean_data.get("Company/Brand Name", "") or clean_data.get("Company Name", ""),
-            "Cog POC": clean_data.get("Cog POC") or clean_data.get("Cog POC Name", ""),
-            "Revenue Estimation (In INR) (Oct 26 - Mar 27)": clean_data.get("Revenue Estimation (In INR) (Oct 26 - Mar 27)") or clean_data.get("Revenue Estimations", ""),
-            "Revenue Estimations": clean_data.get("Revenue Estimations") or clean_data.get("Revenue Estimation (In INR) (Oct 26 - Mar 27)", ""),
-            "Retainer Cost": clean_data.get("Retainer Cost") or clean_data.get("Retainer cost", ""),
-            "Retainer cost": clean_data.get("Retainer cost") or clean_data.get("Retainer Cost", ""),
-            "Lead": clean_data.get("Lead") or clean_data.get("Status", ""),
-            "Status": clean_data.get("Status") or clean_data.get("Lead", ""),
-            "Lead Status": clean_data.get("Lead Status") or clean_data.get("Stage", ""),
-            "Stage": clean_data.get("Stage") or clean_data.get("Lead Status", ""),
-            "Deadline": clean_data.get("Deadline") or clean_data.get("deadline", "") or clean_data.get("Due Date", "") or clean_data.get("Due", ""),
-            "Follow up date": clean_data.get("Follow up date") or clean_data.get("follow up date", "") or clean_data.get("Follow Up Date", ""),
-        }
-        for ak, av in alias_map.items():
-            if av and not clean_data.get(ak):
-                clean_data[ak] = av
 
         # 2c. Ensure the spreadsheet has any new columns present in clean_data (excluding UI aliases)
         ui_aliases = {
@@ -1088,13 +1084,8 @@ def append_lead_row(sheet_url: str, range_name: str, lead_data: dict) -> dict:
                 print(f"Failed to append new headers to sheet: {header_err}")
 
         # 3. Format row data to match header ordering
-        row_values = []
-        for dh in deduped_headers:
-            val = str(clean_data.get(dh, "")).strip()
-            if (dh == "" or dh.startswith("Unnamed")) and clean_data.get("Date"):
-                val = str(clean_data.get("Date")).strip()
-            row_values.append(val)
-            
+        row_values = _row_values(deduped_headers, clean_data)
+
         # 4. Find the EXACT next row number in the sheet using Column A & B
         # This guarantees the row is written starting at column A (no column-shifting bugs)
         existing_res = service.spreadsheets().values().get(
@@ -1153,8 +1144,11 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
     service = _get_service()
     found = _find_row(service, sheet_url, range_name, row_num, row_version, tab_required)
     lead = found["lead"]
-    clean_data = {k: v for k, v in _clean_lead_payload(lead_data).items() if _is_changed(k, v, lead)}
-    full_data = {**lead, **clean_data}
+    submitted = _clean_lead_payload(lead_data)
+    fields = _changed_fields(lead, submitted)
+    clean_data = {k: v for k, v in submitted.items() if _is_changed(k, v, lead)}
+    changes = {n: v for field, v in fields.items() for n in _names_for(field) if n in lead or n == field}
+    full_data = {**lead, **changes}
 
     try:
         sheet_id = found["sheet_id"]
@@ -1162,88 +1156,9 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
         headers = [h.strip() for h in found["headings"]]
         deduped_headers = list(found["columns"])
 
-        # Explicitly synchronize core alias pairs to prevent stale values from overwriting updates
-        if "Stage" in clean_data and clean_data["Stage"]:
-            clean_data["Lead Status"] = clean_data["Stage"]
-        elif "Lead Status" in clean_data and clean_data["Lead Status"]:
-            clean_data["Stage"] = clean_data["Lead Status"]
-
-        if "Status" in clean_data and clean_data["Status"]:
-            clean_data["Lead"] = clean_data["Status"]
-        elif "Lead" in clean_data and clean_data["Lead"]:
-            clean_data["Status"] = clean_data["Lead"]
-
-        if "Lead Source" in clean_data and clean_data["Lead Source"]:
-            clean_data["Source"] = clean_data["Lead Source"]
-        elif "Source" in clean_data and clean_data["Source"]:
-            clean_data["Lead Source"] = clean_data["Source"]
-
-        if "POC Name" in clean_data and clean_data["POC Name"]:
-            clean_data["Name"] = clean_data["POC Name"]
-        elif "Name" in clean_data and clean_data["Name"]:
-            clean_data["POC Name"] = clean_data["Name"]
-
-        if "Contact No." in clean_data and clean_data["Contact No."]:
-            clean_data["Phone"] = clean_data["Contact No."]
-        elif "Phone" in clean_data and clean_data["Phone"]:
-            clean_data["Contact No."] = clean_data["Phone"]
-
-        if "Email Id" in clean_data and clean_data["Email Id"]:
-            clean_data["Email"] = clean_data["Email Id"]
-        elif "Email" in clean_data and clean_data["Email"]:
-            clean_data["Email Id"] = clean_data["Email"]
-
-        if "Remarks /Updates" in clean_data and clean_data["Remarks /Updates"]:
-            clean_data["Last Update"] = clean_data["Remarks /Updates"]
-        elif "Last Update" in clean_data and clean_data["Last Update"]:
-            clean_data["Remarks /Updates"] = clean_data["Last Update"]
-
-        if "Revenue Estimation (In INR) (Oct 26 - Mar 27)" in clean_data and clean_data["Revenue Estimation (In INR) (Oct 26 - Mar 27)"]:
-            clean_data["Revenue Estimations"] = clean_data["Revenue Estimation (In INR) (Oct 26 - Mar 27)"]
-        elif "Revenue Estimations" in clean_data and clean_data["Revenue Estimations"]:
-            clean_data["Revenue Estimation (In INR) (Oct 26 - Mar 27)"] = clean_data["Revenue Estimations"]
-
-        if "Retainer Cost" in clean_data and clean_data["Retainer Cost"]:
-            clean_data["Retainer cost"] = clean_data["Retainer Cost"]
-        elif "Retainer cost" in clean_data and clean_data["Retainer cost"]:
-            clean_data["Retainer Cost"] = clean_data["Retainer cost"]
-
-        if "Follow up date" in clean_data and clean_data["Follow up date"]:
-            clean_data["Follow Up Date"] = clean_data["Follow up date"]
+        if clean_data.get("Follow up date"):
             clean_data["Follow Up Date (Latest )"] = clean_data["Follow up date"]
-        elif "Follow Up Date (Latest )" in clean_data and clean_data["Follow Up Date (Latest )"]:
-            clean_data["Follow up date"] = clean_data["Follow Up Date (Latest )"]
 
-        # Field alias mapping
-        alias_map = {
-            "Date": clean_data.get("Date") or clean_data.get("date", ""),
-            "Company": clean_data.get("Company") or clean_data.get("Company Name", "") or clean_data.get("Company/Brand Name", ""),
-            "Cog POC": clean_data.get("Cog POC") or clean_data.get("Cog POC Name", ""),
-            "Lead Source": clean_data.get("Lead Source") or clean_data.get("Source", ""),
-            "Source": clean_data.get("Source") or clean_data.get("Lead Source", ""),
-            "POC Name": clean_data.get("POC Name") or clean_data.get("Name", "") or clean_data.get("Company POC Name", ""),
-            "Name": clean_data.get("Name") or clean_data.get("POC Name", "") or clean_data.get("Company POC Name", ""),
-            "Contact No.": clean_data.get("Contact No.") or clean_data.get("Phone", "") or clean_data.get("Company POC Phone Number", ""),
-            "Phone": clean_data.get("Phone") or clean_data.get("Contact No.", "") or clean_data.get("Company POC Phone Number", ""),
-            "Email Id": clean_data.get("Email Id") or clean_data.get("Email", "") or clean_data.get("Company POC Email ID", ""),
-            "Email": clean_data.get("Email") or clean_data.get("Email Id", "") or clean_data.get("Company POC Email ID", ""),
-            "Remarks /Updates": clean_data.get("Remarks /Updates") or clean_data.get("Last Update", "") or clean_data.get("Notes / Remarks", ""),
-            "Last Update": clean_data.get("Last Update") or clean_data.get("Remarks /Updates", "") or clean_data.get("Notes / Remarks", ""),
-            "Revenue Estimation (In INR) (Oct 26 - Mar 27)": clean_data.get("Revenue Estimation (In INR) (Oct 26 - Mar 27)") or clean_data.get("Revenue Estimations", ""),
-            "Revenue Estimations": clean_data.get("Revenue Estimations") or clean_data.get("Revenue Estimation (In INR) (Oct 26 - Mar 27)", ""),
-            "Retainer Cost": clean_data.get("Retainer Cost") or clean_data.get("Retainer cost", ""),
-            "Retainer cost": clean_data.get("Retainer cost") or clean_data.get("Retainer Cost", ""),
-            "Lead": clean_data.get("Lead") or clean_data.get("Status", ""),
-            "Lead Status": clean_data.get("Lead Status") or clean_data.get("Stage", ""),
-            "Status": clean_data.get("Status") or clean_data.get("Lead", ""),
-            "Stage": clean_data.get("Stage") or clean_data.get("Lead Status", ""),
-            "Deadline": clean_data.get("Deadline") or clean_data.get("deadline", "") or clean_data.get("Due Date", "") or clean_data.get("Due", ""),
-            "Follow up date": clean_data.get("Follow up date") or clean_data.get("follow up date", "") or clean_data.get("Follow Up Date", ""),
-        }
-        for ak, av in alias_map.items():
-            if av and not clean_data.get(ak):
-                clean_data[ak] = av
-        
         # Auto-add any new non-empty columns (e.g. Tender Detail fields) to sheet headers (skip synthetic aliases)
         ignore_aliases = {"Source", "Name", "Phone", "Email", "Last Update", "Revenue Estimations", "Retainer cost", "Lead ID", "Stage", "Status", "Company/Brand Name", "Company Name", "Company POC Name", "Company POC Email ID", "Company POC Phone Number", "Cog POC Name", "Date", "POC Name", "Lead Source", "Retainer Cost", "Lead Status", "Lead", "Contact No.", "Email Id", "Deadline", "deadline", "Due Date", "Due", "Follow up date", "Follow Up Date", "follow up date"}
         new_cols = [k for k, v in clean_data.items() if k not in deduped_headers and k not in ignore_aliases and v != ""]
@@ -1260,25 +1175,18 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
             except Exception as header_err:
                 print(f"Failed to append new headers on update: {header_err}")
 
-        # The date can come from a column without a heading.
-        if "Date" in clean_data and "Date" not in deduped_headers:
-            for name in ("Date (1)", "Unnamed"):
-                if name in deduped_headers:
-                    clean_data[name] = clean_data["Date"]
-                    break
-
         # If two columns have the same name, the lead shows the last one.
         column_numbers = {name: number for number, name in enumerate(deduped_headers)}
         cells = {}
-        for name, number in column_numbers.items():
-            in_sheet = {name: found["cells"][number] if number < len(found["cells"]) else ""}
-            if name in clean_data and _is_changed(name, clean_data[name], lead) and _is_changed(name, clean_data[name], in_sheet):
-                cells[number] = clean_data[name]
+        for field, value in fields.items():
+            for name in _columns_for(field, deduped_headers):
+                number = column_numbers[name]
+                if not _is_same(name, value, found["cells"][number] if number < len(found["cells"]) else ""):
+                    cells[number] = value
         new_version = row_version
         if cells:
             saved = _write_cells(service, found, cells)
             new_version = _version_after_save(service, found, list(cells), saved)
-        full_data = {**lead, **clean_data}
 
         # Sync updates between Active Leads and PR Leads
         if final_range.strip().lower() == "active leads":

@@ -193,9 +193,12 @@ export default function FollowUpDashboardView({
 
   const getCombinedNotes = (lead: Record<string, any>): string => {
     const parts: string[] = [];
+    const seen = new Set<string>();
     noteColumns.forEach(col => {
       const val = String(lead[col] || "").trim();
-      if (val && val !== "—") {
+      // Leads show the same note under each name that means notes
+      if (val && val !== "—" && !seen.has(val)) {
+        seen.add(val);
         if (noteColumns.length > 1 && col.toLowerCase() !== "last update") {
           parts.push(`${col}: ${val}`);
         } else {
