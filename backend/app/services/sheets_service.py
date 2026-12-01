@@ -350,16 +350,16 @@ def _changed_fields(lead: dict, submitted: dict) -> dict:
     Forms also copy a value to its other names. A copy of an unchanged value isn't an edit, and if several
     names change to the same value, only the first one is. Otherwise, a copy could replace a different value.
 
-    Follow-up dates are different. Follow-Ups clears or postpones all of them at once, and one that's left
-    would keep the lead in the list. So every blank counts, and several can change to the same date.
+    Follow-Ups clears all of a lead's follow-up dates at once, and one that's left would keep the lead in the
+    list. So every blank follow-up date counts.
     """
     changed = {name: value for name, value in submitted.items() if _is_changed(name, value, lead)}
 
     def is_copy(name):
         names = _names_for(name)
+        if names[0] == "Follow up date" and not submitted[name]:
+            return False
         same = [n for n in names if n != name and n in submitted and _is_same(n, submitted[name], submitted[n])]
-        if names[0] == "Follow up date":
-            return submitted[name] and any(n not in changed for n in same)
         return any(n not in changed or names.index(n) < names.index(name) for n in same)
 
     return {name: value for name, value in changed.items() if not is_copy(name)}
