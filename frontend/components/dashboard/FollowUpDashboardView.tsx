@@ -228,15 +228,10 @@ export default function FollowUpDashboardView({
   };
   const getFollowUpVal = (row: Record<string, any>): string => String(row[getFollowUpNames(row)[0]] || "").trim();
 
-  // A lead stays in the list if any of its follow-up dates is left, so change them all. Dates that are already
-  // right are left out, or the server would take the changed ones for copies of a date that didn't change.
-  const withFollowUpDate = (lead: Record<string, any>, value: string) => {
-    const newDay = parseFollowUpDate(value)?.getTime();
-    const names = getFollowUpNames(lead).filter((name) => {
-      const day = parseFollowUpDate(lead[name]);
-      return day && day.getTime() !== newDay;
-    });
-    return withChanges(lead, Object.fromEntries(names.map((name) => [name, value])));
+  // A lead stays in the list if any of its follow-up dates is left, so clear them all.
+  const withoutFollowUpDates = (lead: Record<string, any>) => {
+    const names = getFollowUpNames(lead).filter((name) => parseFollowUpDate(lead[name]));
+    return withChanges(lead, Object.fromEntries(names.map((name) => [name, ""])));
   };
 
   // Process and classify all leads with follow-up dates
@@ -481,7 +476,8 @@ export default function FollowUpDashboardView({
 
     setUpdatingId(rowNum);
     try {
-      const updated = withFollowUpDate(lead, newDateStr);
+      // Always send the date, even if it's the one shown. An earlier change may still be saving.
+      const updated = withChanges(lead, { [getFollowUpNames(lead)[0]]: newDateStr });
       await onSaveLead(updated);
       toast.success(`Follow-up rescheduled to ${newDateStr}`);
     } catch (err: any) {
@@ -508,7 +504,7 @@ export default function FollowUpDashboardView({
 
     setUpdatingId(rowNum);
     try {
-      const updated = withFollowUpDate(lead, "");
+      const updated = withoutFollowUpDates(lead);
       await onSaveLead(updated);
       toast.success(`Follow-up cleared for ${company}`);
     } catch (err: any) {

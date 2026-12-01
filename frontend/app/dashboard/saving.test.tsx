@@ -559,6 +559,31 @@ describe("choosing the old value again while the first change is still being sav
     await waitFor(() => expect(server["Active Leads"]).toMatchObject([{ Stage: "Tender Identified" }]));
   });
 
+  it("is saved on Follow-Ups, after another lead was postponed", async () => {
+    const { server, saves, hold, user } = await open("followups", {
+      "Active Leads": [
+        lead({ Company: "Acme", "Follow up date": "16-11-2026" }),
+        lead({ Company: "Beta", "Follow up date": "16-11-2026", _row_num: 3 }),
+      ],
+    });
+    const table = await screen.findByRole("table");
+    const postpone = (company: string, title: string) =>
+      user.click(within(within(table).getByText(company).closest("tr")!).getByTitle(title));
+    const releaseSaves = hold("saves");
+
+    await postpone("Acme", "Reschedule +3 days");
+    await postpone("Beta", "Reschedule +3 days");
+    await postpone("Acme", "Reschedule to Tomorrow");
+    releaseSaves();
+
+    await waitFor(() => expect(saves).toEqual([
+      { "Follow up date": "18/11/2026" }, { "Follow up date": "18/11/2026" }, { "Follow up date": "16/11/2026" },
+    ]));
+    await waitFor(() => expect(server["Active Leads"]).toMatchObject([
+      { Company: "Acme", "Follow up date": "16/11/2026" }, { Company: "Beta", "Follow up date": "18/11/2026" },
+    ]));
+  });
+
   it("is saved in the edit window", async () => {
     const { server, saves, hold, user } = await open("active_leads", {
       "Active Leads": [lead({ Company: "Acme", Stage: "Contacted" })],
@@ -1100,18 +1125,10 @@ describe("a lead with several follow-up dates on Follow-Ups", () => {
     ]);
   });
 
-  it("doesn't show an older date after Postpone", async () => {
-    const { server, saves } = await click("Reschedule to Tomorrow");
+  it.each(["05-12-2026", "16/11/2026"])("shows the new date after Postpone (from %s)", async (shown) => {
+    const { saves } = await click("Reschedule to Tomorrow", { "Follow up date": shown });
 
-    await waitFor(() => expect(saves).toEqual([everyDate("16/11/2026")]));
-    expect(server["Active Leads"]).toMatchObject([everyDate("16/11/2026")]);
-  });
-
-  it("leaves out dates that are already the new one", async () => {
-    // Otherwise, the server would see the other dates as copies of one that didn't change.
-    const { saves } = await click("Reschedule to Tomorrow", { [LATEST]: "2026-11-16" });
-
-    const { [LATEST]: _, ...others } = everyDate("16/11/2026");
-    await waitFor(() => expect(saves).toEqual([others]));
+    await waitFor(() => expect(saves).toEqual([{ "Follow up date": "16/11/2026" }]));
+    expect(await within(await screen.findByRole("table")).findByText("16-11-26")).toBeTruthy();
   });
 });

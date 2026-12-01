@@ -153,8 +153,8 @@ class TestDifferentDates:
     def test_clear_removes_both(self, saved_dates, names):
         assert saved_dates(dict.fromkeys(names, "")) == ["", ""]
 
-    def test_postpone_changes_both(self, saved_dates):
-        assert saved_dates(dict.fromkeys([*BOTH, "Follow Up Date"], "16/12/2026")) == ["16/12/2026", "16/12/2026"]
+    def test_postpone_only_changes_the_date_it_sends(self, saved_dates):
+        assert saved_dates({BOTH[0]: "16/12/2026"}) == ["16/12/2026", SECOND]
 
     @pytest.mark.parametrize("name, expected", [(BOTH[0], ["", SECOND]), (BOTH[1], [FIRST, ""])])
     def test_clearing_one_only_clears_that_one(self, saved_dates, name, expected):
