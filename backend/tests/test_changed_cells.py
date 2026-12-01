@@ -180,6 +180,8 @@ class TestDates:
         ("Jul 13, 2026", "2026-07-13"),
         ("2026-07-13", "13/07/2026"),
         ("13-07-2026 14:30:00", "2026-07-13"),
+        ("13/07/2026 2:30 PM", "2026-07-13"),
+        ("2026-07-13T14:30:00.000Z", "2026-07-13"),
     ])
     def test_the_same_day_in_another_format_is_not_a_change(
         self, use_sheet, load, save, heading, in_sheet, submitted
@@ -201,6 +203,22 @@ class TestDates:
         ("Deadline", "31-02-2026", "2026-03-03"),
         ("Deadline", "13-07-2026 call back", "13-07-2026 call Monday"),
         ("Deadline", "13-07-2026 14:30", "13-07-2026 16:00"),
+        ("Deadline", "13-07-2026", "13-07-2026 16:30"),
+        ("Deadline", "13-07-2026 16:30", "13-07-2026"),
+        ("Deadline", "13-07-2026", "13-07-2026 16:30 if the client agrees"),
+        ("Deadline", "13-07-2026 16:30 if the client agrees", "2026-07-13"),
+        ("Deadline", "13-07-2026 25:99", "2026-07-13"),
+        ("Deadline", "13-07-2026 13:30 PM", "2026-07-13"),
+        ("Submission Date", "13-07-2026 16:30 sharp", "2026-07-13"),
+        ("Follow-up 1", "13-07-2026", "13-07-2026 16:30 client rejected the price, send a new proposal"),
+        ("Follow-up 1", "13-07-2026 16:30 client rejected the price", "13-07-2026"),
+        ("Follow-up 1", "13-07-2026", "13-07-2026 16:30"),
+        ("Follow-up 1", "13-07-2026", "2026-07-13"),
+        ("Follow-up 2", "13-07-2026 16:30", "2026-07-13"),
+        ("Follow up", "13-07-2026", "13/07/2026"),
+        ("Amount due", "13-07-2026", "2026-07-13"),
+        ("Last Update", "13-07-2026", "2026-07-13"),
+        ("Date notes", "13-07-2026", "2026-07-13"),
         ("Remarks /Updates", "13-07-2026", "2026-07-13"),
         ("Notes", "13-07-2026", "2026-07-13"),
     ])
@@ -245,3 +263,22 @@ class TestTheVersionAfterSavingARowWithFormulas:
         response = save(load()[0], Status="Won")
 
         assert (response.status_code, response.json()["row_version"]) == (200, None)
+
+
+@pytest.mark.parametrize("due", ["13-07-2026 16:30", "13-07-2026 if the client agrees"])
+def test_a_deadline_edit_keeps_a_different_due_date(use_sheet, load, save, due):
+    headings = ["Company", "Deadline", "Due Date"]
+    sheets = use_sheet({"Active Leads": [headings, ["Acme", "2026-07-13", due]]})
+
+    save(load()[0], Deadline="2026-07-20")
+
+    assert sheets.tabs == {"Active Leads": [headings, ["Acme", "2026-07-20", due]]}
+
+
+def test_matching_days_in_different_formats_stay_in_sync(use_sheet, load, save):
+    headings = ["Company", "Deadline", "Due Date"]
+    sheets = use_sheet({"Active Leads": [headings, ["Acme", "13-07-2026", "2026-07-13"]]})
+
+    save(load()[0], Deadline="2026-07-20")
+
+    assert sheets.tabs == {"Active Leads": [headings, ["Acme", "2026-07-20", "2026-07-20"]]}

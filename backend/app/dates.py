@@ -2,11 +2,14 @@ import datetime
 import re
 from typing import Any, Optional
 
+# 24-hour times, or 12-hour times with AM or PM
+_TIME = r"(([01]?\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d+)?)?Z?|(0?[1-9]|1[0-2]):[0-5]\d(:[0-5]\d)?\s*[AaPp][Mm])"
+
 _MONTH_NAME_FORMATS = ("%d %b %Y", "%d %B %Y", "%d %b %y", "%d %B %y", "%b %d %Y", "%B %d %Y")
 
 def parse_date(value: Any) -> Optional[datetime.date]:
-    """Reads a date the same way the CRM's pages do, or returns None if the value has anything else in it."""
-    text = re.sub(r"[T\s]+\d{1,2}:\d{2}.*$", "", str(value or "").strip())
+    """Reads a date, with or without a time. Returns None if there's anything else, because that could be a note."""
+    text = re.sub(rf"[T\s]+{_TIME}$", "", str(value or "").strip())
     if text.isdigit():
         if 30000 <= int(text) <= 65000:  # How Sheets stores dates: days since 30 December 1899
             return datetime.date(1899, 12, 30) + datetime.timedelta(days=int(text))

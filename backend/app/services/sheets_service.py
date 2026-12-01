@@ -321,15 +321,23 @@ def _row_values(columns: list, lead: dict) -> list:
         for number, name in enumerate(columns)
     ]
 
-def _is_same(name: str, value: str, shown: str) -> bool:
+def _is_date_field(name: str) -> bool:
+    """Whether a column only holds a date. Follow-up 1 and Last Update are for text, even if it starts with a date."""
+    if name in _ALIASES:
+        return _names_for(name)[0] in ("Date", "Deadline", "Follow up date")
+    heading = name.lower()
+    return bool(re.search(r"\b(date|deadline)\b", heading)) and not re.search(r"note|remark|comment|update|message", heading)
+
+def _is_same(name: str, value: str, shown: str, from_form: bool = True) -> bool:
+    """Whether two values are the same, or the same day in a date field."""
     if value == shown:
         return True
-    heading = name.lower()
-    # "Updates" contains "date", but those columns are for notes.
-    is_date = any(word in heading for word in ("date", "deadline", "due", "follow up", "follow-up")) and "update" not in heading
-    # Forms send dates as YYYY-MM-DD and leave out the time.
-    same_day = is_date and parse_date(value) is not None and parse_date(value) == parse_date(shown)
-    return same_day and not (":" in value and ":" in shown)
+    day = parse_date(value) if _is_date_field(name) else None
+    if not day or day != parse_date(shown):
+        return False
+    # Date pickers can't show a time. Their dates always look like this, so a missing time wasn't removed by the user.
+    is_picked = from_form and re.fullmatch(r"\d{4}-\d{2}-\d{2}", value)
+    return ":" not in value and (":" not in shown or bool(is_picked))
 
 def _is_changed(name: str, value: str, lead: dict) -> bool:
     """Whether a saved value is different from what the user was shown."""
@@ -1063,9 +1071,9 @@ def _cells_to_write(found: dict, columns: list, fields: dict, old_values: dict) 
     for name, value in _by_priority(fields):
         group = _columns_for(name, columns)
         values = [held(column) for column in group if held(column)]
-        differ = any(not _is_same(name, v, values[0]) for v in values)
+        differ = any(not _is_same(name, v, values[0], from_form=False) for v in values)
         for column in group:
-            if differ and not (held(column) and _is_same(name, held(column), old_values[name])):
+            if differ and not (held(column) and _is_same(name, held(column), old_values[name], from_form=False)):
                 continue
             cells[numbers[column]] = value
     names = {numbers[name]: name for name in numbers}
