@@ -581,11 +581,24 @@ def _copy_rows(data: dict) -> dict:
     """Callers change the rows they get, and those changes must not reach the cached ones."""
     return {**data, "rows": [dict(row) for row in data.get("rows", [])]}
 
+def local_leads(range_name: str) -> dict:
+    """The saved local leads for a tab."""
+    from app.services import leads_service
+    data = leads_service.get_all_leads()
+    tab = (range_name or "").strip().lower()
+    rows = data["rows"]
+    # Local leads have no tab of their own: Active Leads already has every lead, so Internal Leads
+    # must be empty and PR Leads only the PR ones, or the digest would count them again.
+    if tab == "internal leads":
+        rows = []
+    elif tab == "pr leads":
+        rows = [r for r in rows if _is_pr(str(r.get("Requirement") or "")) or str(r.get("Source") or "").strip().upper() == "PR"]
+    return {**data, "rows": rows, "total": len(rows)}
+
 def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: bool = False) -> dict:
     """Returns { headers: [...], rows: [[...], ...], total: int }"""
     if not sheet_url or sheet_url.strip() in ["", "mock", "local_db"]:
-        from app.services import leads_service
-        return leads_service.get_all_leads()
+        return local_leads(range_name)
 
     cache_key = f"{sheet_url}:{range_name}"
     if not bypass_cache and cache_key in _cache:

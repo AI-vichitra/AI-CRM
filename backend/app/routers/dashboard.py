@@ -52,8 +52,7 @@ def get_summary(bypass_cache: bool = False):
         data = sheets_service.fetch_sheet_data(sheet_url or "", range_name, bypass_cache=bypass_cache)
     except Exception as e:
         print(f"Warning: Failed to fetch sheet data for summary: {e}. Falling back to local database/mock.")
-        from app.services import leads_service
-        data = leads_service.get_all_leads()
+        data = sheets_service.local_leads(range_name)
         is_configured = False
     total_rows = data["total"]
 

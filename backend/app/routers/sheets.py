@@ -47,8 +47,7 @@ def get_sheet_data(bypass_cache: bool = False, sheet_range: Optional[str] = None
         return data
     except Exception as e:
         try:
-            from app.services import leads_service
-            fallback_data = leads_service.get_all_leads()
+            fallback_data = sheets_service.local_leads(range_name)
             fallback_data["configured"] = False
             fallback_data["error"] = str(e)
             return fallback_data

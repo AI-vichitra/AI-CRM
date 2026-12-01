@@ -203,6 +203,8 @@ def fetch_pipeline_digest_data() -> Dict[str, Any]:
     tabs = cfg.get("sheet_tabs", ["Active Leads", "Internal Leads"])
 
     all_rows: List[Dict[str, Any]] = []
+    if sheet_url in ("mock", "local_db"):
+        tabs = ["Active Leads"]  # Active Leads already has every local lead
     if sheet_url:
         for tab in tabs:
             try:
