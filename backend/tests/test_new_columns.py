@@ -6,7 +6,8 @@ from tests.test_alias_groups import REVENUE, edit_window
 
 SEPTEMBER = "Active Leads from Sept "
 COPIES = [
-    "Date", "date", "Company/Brand Name", "Company Name", "Cog POC", "Cog POC Name", "Lead Source", "Source",
+    "Date", "date", "Company/Brand Name", "Company Name", "Cog POC", "Cog POC Name", "POC email", "Cog POC Email",
+    "Lead Source", "Source",
     "POC Name", "Name", "Company POC Name", "Contact No.", "Phone", "Company POC Phone Number", "Email Id", "Email",
     "Company POC Email ID", "Stage", "Lead Status", "Status", "Lead", REVENUE, "Revenue Estimations",
     "Revenue Estimation", "Retainer Cost", "Retainer cost", "Deadline", "deadline", "Due Date", "Due", "Lead ID",

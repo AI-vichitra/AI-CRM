@@ -308,6 +308,7 @@ def test_a_new_pr_lead_is_still_copied_to_the_other_tab(use_sheet, api, tab, oth
 GROUPS = [
     ["Company", "Company/Brand Name", "Company Name"],
     ["Cog POC", "Cog POC Name"],
+    ["POC email", "Cog POC Email"],
     ["Lead Source", "Source"],
     ["POC Name", "Name", "Company POC Name"],
     ["Contact No.", "Phone", "Company POC Phone Number"],
@@ -420,3 +421,14 @@ def test_changing_the_email_in_quick_edit_keeps_a_different_company_and_phone(us
     assert api.put("/api/sheets/lead/2", params={"sheet_range": "Active Leads"}, json=body).status_code == 200
 
     assert sheets.tabs == {"Active Leads": [headings, ["01-07-2026", "Acme Ltd", "RoadRunner", "111", "222", "new@x"]]}
+
+
+@pytest.mark.parametrize("link", ["Linkedin Ad Link", "Lead Source Link"])
+def test_the_two_link_columns_are_separate(use_sheet, load, save, link):
+    headings = ["Company", "Linkedin Ad Link", "Lead Source Link"]
+    sheets = use_sheet({"Active Leads": [headings, ["Acme", "same link", "same link"]]})
+
+    save(load()[0], **{link: "new link"})
+
+    cells = ["Acme", *["new link" if name == link else "same link" for name in headings[1:]]]
+    assert sheets.tabs == {"Active Leads": [headings, cells]}

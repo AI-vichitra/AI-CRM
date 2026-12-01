@@ -259,6 +259,7 @@ _ALIAS_GROUPS = [
     ("Date", "date"),
     ("Company", "Company/Brand Name", "Company Name"),
     ("Cog POC", "Cog POC Name"),
+    ("POC email", "Cog POC Email"),
     ("Lead Source", "Source"),
     ("POC Name", "Name", "Company POC Name"),
     ("Contact No.", "Phone", "Company POC Phone Number"),
