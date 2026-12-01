@@ -334,15 +334,7 @@ describe("only sends what the user changed", () => {
 
     expect(await screen.findByText("Lead updated successfully")).toBeTruthy();
     expect(saves).toEqual([
-      {
-        Date: "2026-11-12",
-        Requirement: "BRANDING, WEBSITE",
-        "Retainer Cost": "6000",
-        "Retainer cost": "6000",
-        "Revenue Estimations": "",
-        "Revenue Estimation (In INR) (Oct 26 - Mar 27)": "",
-        "Type of Project": "Retainer",
-      },
+      { Date: "2026-11-12", Requirement: "BRANDING, WEBSITE", "Retainer Cost": "6000", "Retainer cost": "6000" },
     ]);
   });
 
@@ -642,5 +634,120 @@ describe("saves to the column the value was shown from", () => {
     await user.click((await screen.findAllByTitle(button))[0]);
 
     await waitFor(() => expect(saves).toEqual([{ "Next follow date": saved }]));
+  });
+});
+
+describe("Data Platform's Quick Edit", () => {
+  const REVENUE = "Revenue Estimation (In INR) (Oct 26 - Mar 27)";
+  const different = () =>
+    lead({
+      Company: "Acme Ltd",
+      "Company/Brand Name": "RoadRunner",
+      "Company Name": "Acme Ltd",
+      Name: "Ravi",
+      "POC Name": "Ravi",
+      "Company POC Name": "Meera",
+      Phone: "111",
+      "Contact No.": "111",
+      "Company POC Phone Number": "222",
+      Email: "a@acme.in",
+      "Email Id": "a@acme.in",
+      "Company POC Email ID": "b@acme.in",
+      "Cog POC": "Asha",
+      "Cog POC Name": "Kiran",
+      Requirement: "BRANDING",
+      "Revenue Estimations": "900",
+      [REVENUE]: "900",
+    });
+  const headers = [
+    ...HEADERS, "Company/Brand Name", "Company Name", "POC Name", "Company POC Name", "Contact No.",
+    "Company POC Phone Number", "Email Id", "Company POC Email ID", "Cog POC Name", "Lead Source", REVENUE,
+  ];
+
+  async function openQuickEdit(fields: Row = {}) {
+    const opened = await open("data", { "Active Leads": [{ ...different(), ...fields }] }, headers);
+    await opened.user.click(screen.getByRole("button", { name: "Quick Edit" }));
+    return opened;
+  }
+
+  async function saveQuickEdit(user: UserEvent) {
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+    expect(await screen.findByText("Lead updated successfully")).toBeTruthy();
+  }
+
+  it.each([
+    { shown: "RoadRunner", name: "Company/Brand Name" },
+    { shown: "Meera", name: "Company POC Name" },
+    { shown: "222", name: "Company POC Phone Number" },
+    { shown: "b@acme.in", name: "Company POC Email ID" },
+    { shown: "Kiran", name: "Cog POC Name" },
+  ])("only changes $name when only that field is edited", async ({ shown, name }) => {
+    const { saves, user } = await openQuickEdit();
+    const value = shown.includes("@") ? "new@acme.in" : "new text";
+    fireEvent.change(screen.getByDisplayValue(shown), { target: { value } });
+
+    await saveQuickEdit(user);
+
+    expect(saves).toEqual([{ [name]: value }]);
+  });
+
+  it("changes every matching name when they all hold the same value", async () => {
+    const { saves, user } = await openQuickEdit({ "Company POC Phone Number": "111" });
+    fireEvent.change(screen.getByDisplayValue("111"), { target: { value: "999" } });
+
+    await saveQuickEdit(user);
+
+    expect(saves).toEqual([{ Phone: "999", "Contact No.": "999", "Company POC Phone Number": "999" }]);
+  });
+
+  describe("costs", () => {
+    const costs = { "Retainer Cost": "500", "Retainer cost": "500" };
+    const none = { "Revenue Estimations": "", [REVENUE]: "" };
+
+    it("keeps the cost that isn't shown", async () => {
+      const { saves, user } = await openQuickEdit(costs);
+      fireEvent.change(screen.getByDisplayValue("500"), { target: { value: "600" } });
+
+      await saveQuickEdit(user);
+
+      expect(saves).toEqual([{ "Retainer Cost": "600", "Retainer cost": "600" }]);
+    });
+
+    it("shows the other type's own cost after switching, and keeps both", async () => {
+      const { saves, user } = await openQuickEdit(costs);
+      await user.click(screen.getByRole("button", { name: /Project/ }));
+      fireEvent.change(screen.getByDisplayValue("900"), { target: { value: "950" } });
+
+      await saveQuickEdit(user);
+
+      expect(saves).toEqual([{ "Revenue Estimations": "950", [REVENUE]: "950", "Type of Project": "Project" }]);
+    });
+
+    it("moves the cost that was shown if the other type has none", async () => {
+      const { saves, user } = await openQuickEdit({ ...costs, ...none });
+      await user.click(screen.getByRole("button", { name: /Project/ }));
+
+      await saveQuickEdit(user);
+
+      expect(saves).toEqual([
+        {
+          "Revenue Estimations": "500",
+          [REVENUE]: "500",
+          "Retainer Cost": "",
+          "Retainer cost": "",
+          "Type of Project": "Project",
+        },
+      ]);
+    });
+
+    it("changes nothing after switching type and back", async () => {
+      const { saves, user } = await openQuickEdit({ ...costs, ...none, "Type of Project": "Retainer" });
+      await user.click(screen.getByRole("button", { name: /Project/ }));
+      await user.click(screen.getByRole("button", { name: /Retainer/ }));
+
+      await saveQuickEdit(user);
+
+      expect(saves).toEqual([{}]);
+    });
   });
 });

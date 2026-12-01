@@ -406,3 +406,17 @@ def test_a_copy_of_a_value_that_was_shown_is_not_an_edit(use_sheet, load, save):
     save(load()[0], Company="RoadRunner", Email="new@acme.in", **{"Email Id": "new@acme.in"})
 
     assert sheets.tabs == {"Active Leads": [headings, ["Acme Ltd", "RoadRunner", "new@acme.in"]]}
+
+
+def test_changing_the_email_in_quick_edit_keeps_a_different_company_and_phone(use_sheet, load, api):
+    headings = ["Date", "Company", "Company/Brand Name", "Phone", "Company POC Phone Number", "Email"]
+    sheets = use_sheet({"Active Leads": [headings, ["01-07-2026", "Acme Ltd", "RoadRunner", "111", "222", "a@x"]]})
+    [lead] = load()
+    assert [lead[name] for name in headings] == ["01-07-2026", "Acme Ltd", "RoadRunner", "111", "222", "a@x"]
+
+    # What Quick Edit sends. It shows Company POC Email ID, and the lead's other email names match it.
+    email = dict.fromkeys(["Company POC Email ID", "Email", "Email Id"], "new@x")
+    body = {**email, "_row_version": lead["_row_version"]}
+    assert api.put("/api/sheets/lead/2", params={"sheet_range": "Active Leads"}, json=body).status_code == 200
+
+    assert sheets.tabs == {"Active Leads": [headings, ["01-07-2026", "Acme Ltd", "RoadRunner", "111", "222", "new@x"]]}

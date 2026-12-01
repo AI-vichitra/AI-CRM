@@ -3,6 +3,27 @@
 import React, { useState, useEffect, useRef } from "react";
 import { X, Save, Check, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
+import { changeShown, withChanges } from "../../lib/shown-lead";
+
+const REVENUE = "Revenue Estimation (In INR) (Oct 26 - Mar 27)";
+
+// Each field shows the first of these names that has a value.
+const FORM_NAMES = {
+  date: ["Date", "date"],
+  company: ["Company/Brand Name", "Company", "Company Name", "company"],
+  pocName: ["Company POC Name", "Name", "POC Name", "poc_name"],
+  pocEmail: ["Company POC Email ID", "Email", "Email Id", "email"],
+  pocPhone: ["Company POC Phone Number", "Phone", "Contact No.", "phone"],
+  cogPoc: ["Cog POC Name", "Cog POC", "cog_poc"],
+  source: ["Source", "source", "Lead Source"],
+  requirement: ["Requirement", "requirement"],
+  Retainer: ["Retainer Cost", "Retainer cost"],
+  Project: ["Revenue Estimations", REVENUE, "Revenue"],
+};
+type FormField = keyof typeof FORM_NAMES;
+
+const shownName = (lead: Record<string, any>, field: FormField) =>
+  FORM_NAMES[field].find((name) => String(lead[name] || "").trim()) ?? FORM_NAMES[field][0];
 
 interface LeadFormModalProps {
   isOpen: boolean;
@@ -129,16 +150,29 @@ export default function LeadFormModal({
   const [timesFilled, setTimesFilled] = useState(0);
   const openedForm = useRef<Record<string, string>>({});
 
-  // These fill in blanks, reformat values or clear another field, so an edit only saves them if they were changed.
-  const getCalculatedFields = (): Record<string, string> => ({
+  const getForm = () => ({
     date,
-    requirement: [...selectedRequirements, hasOtherReq ? customRequirement : ""].join(),
-    cost: `${leadType} ${costValue}`,
+    company,
+    pocName,
+    pocEmail,
+    pocPhone,
+    cogPoc,
+    source,
+    requirement: [...selectedRequirements, ...(hasOtherReq && customRequirement.trim() ? [customRequirement.trim()] : [])].join(", "),
+    leadType,
   });
+
+  const shownValue = (field: FormField) => String(initialData?.[shownName(initialData, field)] || "").trim();
+
+  // Switching type shows that type's own cost. Otherwise, the cost box would replace one the user can't see.
+  const chooseLeadType = (type: "Retainer" | "Project") => {
+    setLeadType(type);
+    if (initialData?._row_num && shownValue(type)) setCostValue(shownValue(type));
+  };
 
   // Each time a lead is put into the form, the next render has its values.
   useEffect(() => {
-    openedForm.current = getCalculatedFields();
+    openedForm.current = getForm();
   }, [timesFilled]);
 
   // Generic fallback state for internal leads tab
@@ -179,62 +213,16 @@ export default function LeadFormModal({
       const category = isRetainer ? "Retainer" : "Project";
       setLeadType(category);
 
-      const rawDate = initialData["Date"] || initialData["date"] || "";
-      setDate(formatDateForInput(rawDate) || getTodayInputDate());
-
-      setCompany(
-        String(
-          initialData["Company/Brand Name"] ||
-            initialData["Company"] ||
-            initialData["Company Name"] ||
-            initialData["company"] ||
-            ""
-        ).trim()
-      );
-
-      setPocName(
-        String(
-          initialData["Company POC Name"] ||
-            initialData["Name"] ||
-            initialData["POC Name"] ||
-            initialData["poc_name"] ||
-            ""
-        ).trim()
-      );
-
-      setPocEmail(
-        String(
-          initialData["Company POC Email ID"] ||
-            initialData["Email"] ||
-            initialData["Email Id"] ||
-            initialData["email"] ||
-            ""
-        ).trim()
-      );
-
-      setPocPhone(
-        String(
-          initialData["Company POC Phone Number"] ||
-            initialData["Phone"] ||
-            initialData["Contact No."] ||
-            initialData["phone"] ||
-            ""
-        ).trim()
-      );
-
-      setCogPoc(
-        String(
-          initialData["Cog POC Name"] ||
-            initialData["Cog POC"] ||
-            initialData["cog_poc"] ||
-            ""
-        ).trim()
-      );
-
-      setSource(String(initialData["Source"] || initialData["source"] || "").trim());
+      setDate(formatDateForInput(shownValue("date")) || getTodayInputDate());
+      setCompany(shownValue("company"));
+      setPocName(shownValue("pocName"));
+      setPocEmail(shownValue("pocEmail"));
+      setPocPhone(shownValue("pocPhone"));
+      setCogPoc(shownValue("cogPoc"));
+      setSource(shownValue("source"));
 
       // Requirement handling (multi-select)
-      const rawReq = String(initialData["Requirement"] || initialData["requirement"] || "").trim();
+      const rawReq = shownValue("requirement");
       if (rawReq) {
         // Split by comma or plus sign
         const tokens = rawReq
@@ -275,20 +263,7 @@ export default function LeadFormModal({
       setIsReqDropdownOpen(false);
 
       // Cost handling depending on Retainer vs Project
-      if (isRetainer) {
-        setCostValue(
-          String(initialData["Retainer Cost"] || initialData["Retainer cost"] || "").trim()
-        );
-      } else {
-        setCostValue(
-          String(
-            initialData["Revenue Estimations"] ||
-              initialData["Revenue Estimation (In INR) (Oct 26 - Mar 27)"] ||
-              initialData["Revenue"] ||
-              ""
-          ).trim()
-        );
-      }
+      setCostValue(shownValue(category));
 
       // Generic fallback
       const parsedGeneric: Record<string, string> = {};
@@ -332,6 +307,29 @@ export default function LeadFormModal({
 
   if (!isOpen) return null;
 
+  // Only what the user changed, under the names it was shown from. Different values can be under other names,
+  // and the form doesn't show them.
+  const getChanges = (lead: Record<string, any>, form: ReturnType<typeof getForm>) => {
+    const change = (field: FormField, value: string) => {
+      const known = FORM_NAMES[field].map((name) => name.toLowerCase());
+      const copies = headers.filter((h) => known.includes(h.toLowerCase().trim()));
+      return changeShown(lead, shownName(lead, field), value, copies);
+    };
+    const { leadType: type, ...fields } = form;
+    const changes = (Object.keys(fields) as (keyof typeof fields)[])
+      .filter((field) => fields[field] !== openedForm.current[field])
+      .map((field) => change(field, fields[field]));
+
+    const typeChanged = type !== openedForm.current.leadType;
+    if (typeChanged) changes.push({ "Type of Project": type });
+    if (costValue !== shownValue(type)) {
+      // Switching type moves the cost that was shown, unless the new type already has its own.
+      if (typeChanged && !shownValue(type)) changes.push(change(type === "Retainer" ? "Project" : "Retainer", ""));
+      changes.push(change(type, costValue));
+    }
+    return Object.assign({}, ...changes);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -343,16 +341,24 @@ export default function LeadFormModal({
         return;
       }
 
+      if (initialData?._row_num) {
+        const form = getForm();
+        if (!form.requirement) {
+          toast.error("Please select at least one requirement.");
+          return;
+        }
+        await onSave(withChanges(initialData, getChanges(initialData, form)));
+        onClose();
+        return;
+      }
+
       // Build payload for Active Leads mapped precisely to sheet headers
       const payload: Record<string, any> = {
         ...(initialData || {}),
       };
 
-      const calculated = getCalculatedFields();
-      const shouldSave = (field: string) => !initialData?._row_num || calculated[field] !== openedForm.current[field];
-
       // 1. Date
-      if (shouldSave("date")) payload["Date"] = date;
+      payload["Date"] = date;
 
       // 2. Company / Brand Name -> map to Company and Company/Brand Name
       payload["Company"] = company;
@@ -418,12 +424,10 @@ export default function LeadFormModal({
         setLoading(false);
         return;
       }
-      if (shouldSave("requirement")) payload["Requirement"] = finalParts.join(", ");
+      payload["Requirement"] = finalParts.join(", ");
 
       // 9. Cost field based on Toggle: Retainer vs Project
-      if (!shouldSave("cost")) {
-        // Leave the cost fields as they are
-      } else if (leadType === "Retainer") {
+      if (leadType === "Retainer") {
         payload["Retainer cost"] = costValue;
         payload["Retainer Cost"] = costValue;
         payload["Revenue Estimations"] = "";
@@ -481,7 +485,7 @@ export default function LeadFormModal({
               <div className="grid grid-cols-2 p-1 bg-gray-100 dark:bg-[#161622] rounded-xl border border-gray-200 dark:border-white/10">
                 <button
                   type="button"
-                  onClick={() => setLeadType("Retainer")}
+                  onClick={() => chooseLeadType("Retainer")}
                   className={`py-2 px-3 text-xs font-semibold rounded-lg transition-all cursor-pointer flex items-center justify-center gap-2 ${
                     leadType === "Retainer"
                       ? "bg-white dark:bg-emerald-600 text-gray-900 dark:text-white shadow-sm font-bold"
@@ -492,7 +496,7 @@ export default function LeadFormModal({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setLeadType("Project")}
+                  onClick={() => chooseLeadType("Project")}
                   className={`py-2 px-3 text-xs font-semibold rounded-lg transition-all cursor-pointer flex items-center justify-center gap-2 ${
                     leadType === "Project"
                       ? "bg-white dark:bg-emerald-600 text-gray-900 dark:text-white shadow-sm font-bold"
