@@ -25,6 +25,15 @@ describe("the Government screen", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("2 Tenders");
   });
 
+  // From main (2a48629). After the merge (b1c2f04) its icon wasn't imported, so a tender with a link broke the screen.
+  it("links a tender's Brief Link from its row", async () => {
+    const linked = govtTender({ ...metro, "Brief Link": "https://tenders.example/123" });
+    await openDashboard("tenders", { "Govt Tender": govtTenderTab([linked]) });
+
+    const link = within(tenderRow("Signage design")).getByTitle("Open tender source link");
+    expect(link.getAttribute("href")).toBe("https://tenders.example/123");
+  });
+
   it("adds a new tender to the Govt Tender tab, with only the tab's own columns", async () => {
     const user = await openDashboard("tenders", { "Govt Tender": govtTenderTab([metro]) });
 

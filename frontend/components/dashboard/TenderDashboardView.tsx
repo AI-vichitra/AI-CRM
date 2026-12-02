@@ -3,6 +3,8 @@
 import React, { useState, useMemo } from "react";
 import { SheetData, GraphConfig } from "../../lib/types";
 import { formatDate } from "../../lib/formatDate";
+// The merge of main (b1c2f04) dropped this import, so every stage or status change failed
+import { withChanges } from "../../lib/shown-lead";
 import TenderVisualsWidget from "./TenderVisualsWidget";
 import { 
   FileText, 
@@ -23,7 +25,8 @@ import {
   X,
   Award,
   Layers,
-  FileCheck
+  FileCheck,
+  ExternalLink
 } from "lucide-react";
 import { toast } from "sonner";
 
