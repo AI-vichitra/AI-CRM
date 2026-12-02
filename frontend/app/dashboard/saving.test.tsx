@@ -1189,7 +1189,9 @@ describe("a lead with several follow-up dates on Follow-Ups", () => {
     const { saves } = await click("Reschedule to Tomorrow", { "Follow up date": shown });
 
     await waitFor(() => expect(saves).toEqual([{ "Follow up date": "16/11/2026" }]));
-    expect(await within(await screen.findByRole("table")).findByText("16-11-26")).toBeTruthy();
+    // Dates are always shown as DD/MM/YYYY, whatever the sheet holds (main's formatDate, the user's decision)
+    expect(await within(await screen.findByRole("table")).findByText("16/11/2026")).toBeTruthy();
+    expect(within(screen.getByRole("table")).queryByText("05/12/2026")).toBeNull();
   });
 });
 
