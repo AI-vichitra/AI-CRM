@@ -48,6 +48,12 @@ const parseDate = (dateVal: any): Date | null => {
   return isNaN(parsed) ? null : new Date(parsed);
 };
 
+// Still used to move the day on at midnight. The merge of main (b1c2f04) removed it with the old date formatter.
+const startOfToday = () => {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+};
+
 export default function DataPlatformView({ sheetData, onRefresh }: DataPlatformViewProps) {
   const [activeFilter, setActiveFilter] = useState<"ongoing" | "expired" | "due_today">("ongoing");
   const [searchTerm, setSearchTerm] = useState("");

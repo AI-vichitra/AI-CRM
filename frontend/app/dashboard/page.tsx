@@ -228,7 +228,8 @@ function DashboardContent() {
         api.getAuthStatus().catch(() => null),
         api.getSheetData(bypassCache, "Internal Leads").catch(() => null),
         api.getSheetData(bypassCache, "PR Leads").catch(() => null),
-        api.getSheetData(bypassCache, "Govt Tender").catch(() => null),
+        // Only the screens that show tenders read their tab, to stay under Google's read limit
+        withTenders ? api.getSheetData(bypassCache, GOVT_TENDER_TAB).catch(() => null) : null,
       ]);
       // Opening another screen starts its own load, so this reply must not replace that screen's leads.
       if (leadsTab !== currentTab.current) return;
@@ -256,9 +257,14 @@ function DashboardContent() {
       if (keep) return true; // Tells the caller the leads on screen weren't replaced
       setSummary(sum);
       setSheetData(data);
-      setInternalLeadsData(internalData);
-      setPrLeadsData(prData);
-      setGovtTenderData(govtData);
+      // If only these failed, their saved local leads would be added to the real ones, so keep the last good ones.
+      // A missing "Govt Tender" tab makes the server send the main tab, so only that tab's own rows are tenders.
+      // (Restored after the merge of main, b1c2f04, which set these straight from the replies.)
+      const lastGood = (reply: SheetData | null) => (old: SheetData | null) =>
+        data.error ? reply : [reply, old].find(d => d && !d.error) ?? null;
+      setInternalLeadsData(lastGood(internalData));
+      setPrLeadsData(lastGood(prData));
+      if (withTenders) setGovtTenderData(lastGood(govtData && { ...govtData, rows: govtData.rows.filter(isGovtTender) }));
       if (authStatus?.authenticated) {
         let cleanName = authStatus.name || "";
         if (!cleanName && authStatus.email) {
@@ -391,8 +397,9 @@ function DashboardContent() {
 
     try {
       setRefreshing(true);
-      const targetTabRange = row._sheet_tab || (tab === "pr_leads" ? "PR Leads" : tab === "tenders" ? "Govt Tender" : "Active Leads");
-      await api.deleteLead(rowNum, targetTabRange);
+      // The server deletes only the row version that was shown (restored after the merge of main, b1c2f04)
+      const targetTabRange = row._sheet_tab || leadsTabFor(tab);
+      await api.deleteLead(rowNum, targetTabRange, row._row_version);
       toast.success("Lead deleted successfully");
       await loadData(false, true);
     } catch (err: any) {
@@ -407,12 +414,12 @@ function DashboardContent() {
     let shown: Record<string, any> | undefined;
     try {
       setRefreshing(true);
-      const targetRowNum =
-        leadDataInput._row_num ||
-        (selectedActionLead && selectedActionLead._row_num) ||
-        (selectedLead && selectedLead._row_num);
-
-      const targetTabRange = ((leadDataInput._sheet_tab || (selectedActionLead && selectedActionLead._sheet_tab) || (selectedLead && selectedLead._sheet_tab)) || (tab === "pr_leads" ? "PR Leads" : tab === "tenders" ? "Govt Tender" : "Active Leads"));
+      // Add and edit forms both save through here, and the last opened lead stays in state after
+      // its window closes. Only the submitted data says which row and tab this save is for.
+      // (Restored after the merge of main, b1c2f04, which dropped isNewTender, so every add failed.)
+      const targetRowNum = leadDataInput._row_num;
+      const isNewTender = !leadDataInput._sheet_tab && tab === "tenders";
+      const targetTabRange = leadDataInput._sheet_tab || (isNewTender ? GOVT_TENDER_TAB : leadsTabFor(tab));
 
       if (targetRowNum) {
         const updated = leadAfterSave(leadDataInput, await api.updateLead(targetRowNum, leadDataInput, targetTabRange));

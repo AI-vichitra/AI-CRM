@@ -153,10 +153,6 @@ export default function LeadFormModal({
     if (initialData?._row_num && shownValue(type)) setCostValue(shownValue(type));
   };
 
-  const [genericFormData, setGenericFormData] = useState<Record<string, string>>({});
-
-  const isActiveLeadsMode = currentTab !== "internal_leads";
-
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (reqDropdownRef.current && !reqDropdownRef.current.contains(e.target as Node)) {
@@ -166,13 +162,6 @@ export default function LeadFormModal({
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
-
-  let genericHeaders = headers.filter(
-    (h) => h !== "_row_num" && h.toLowerCase() !== "no."
-  );
-  if (currentTab === "internal_leads" && !genericHeaders.some((h) => h.toLowerCase() === "lead type")) {
-    genericHeaders.push("Lead Type");
-  }
 
   useEffect(() => {
     if (!isOpen) return;
@@ -236,18 +225,6 @@ export default function LeadFormModal({
       setIsReqDropdownOpen(false);
 
       setCostValue(shownValue(category));
-
-      const parsedGeneric: Record<string, string> = {};
-      genericHeaders.forEach((h) => {
-        const hl = h.toLowerCase();
-        const rawVal = initialData[h];
-        if (hl.includes("date") || hl.includes("deadline") || hl.includes("due")) {
-          parsedGeneric[h] = formatDateForInput(rawVal);
-        } else {
-          parsedGeneric[h] = String(rawVal || "");
-        }
-      });
-      setGenericFormData(parsedGeneric);
     } else {
       setLeadType("Retainer");
       setDate(getTodayInputDate());
@@ -266,18 +243,6 @@ export default function LeadFormModal({
       setCustomRequirement("");
       setIsReqDropdownOpen(false);
       setCostValue("");
-
-      // This form has no fixed boxes, so the defaults go under the headings it shows.
-      const defaults: Record<string, any> = {
-        [shownName({}, "date")]: getTodayInputDate(),
-        [shownName({}, "cogPoc")]: defaultCogPoc,
-        ...initialData,
-      };
-      const emptyGeneric: Record<string, string> = {};
-      genericHeaders.forEach((h) => {
-        emptyGeneric[h] = String(defaults[h] || "");
-      });
-      setGenericFormData(emptyGeneric);
     }
   // Every load gives a new `headers` list, so it can't be a dependency: a load that finishes while the form is
   // open would fill it in again and lose what was typed. Saving reads the latest headers.
@@ -314,13 +279,6 @@ export default function LeadFormModal({
     setLoading(true);
 
     try {
-      if (!isActiveLeadsMode) {
-        // The form can still hold boxes from headings that were replaced by a load, and the user can't see them.
-        await onSave(Object.fromEntries(genericHeaders.map((h) => [h, genericFormData[h] || ""])));
-        onClose();
-        return;
-      }
-
       if (initialData?._row_num) {
         const form = getForm();
         if (!form.requirement) {
@@ -451,8 +409,8 @@ export default function LeadFormModal({
           </button>
         </div>
 
-        {/* Active Leads form */}
-        {isActiveLeadsMode ? (
+        {/* One form for every screen's new lead. Inbound's leads go to Active Leads too, so it no longer gets a
+            plain box for every column with nothing required (it did before). */}
           <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-4">
             {/* Top Toggle: Retainer vs Project (Fixed Type of Project) */}
             <div className="space-y-1.5">
@@ -797,60 +755,6 @@ export default function LeadFormModal({
               </button>
             </div>
           </form>
-        ) : (
-          /* Generic fallback form for internal leads */
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleSubmit(e);
-            }}
-            className="flex-1 overflow-y-auto p-6 space-y-4"
-          >
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {genericHeaders.map((header) => {
-                const hl = header.toLowerCase();
-                const val = genericFormData[header] || "";
-                return (
-                  <div key={header} className="space-y-1.5 flex flex-col">
-                    <label className="text-[10px] font-mono uppercase tracking-wider text-gray-500 dark:text-[#888899]">
-                      {header}
-                    </label>
-                    <input
-                      type={hl.includes("date") || hl.includes("deadline") || hl.includes("due") ? "date" : "text"}
-                      placeholder={`Enter ${header}...`}
-                      value={val}
-                      onChange={(e) =>
-                        setGenericFormData((prev) => ({ ...prev, [header]: e.target.value }))
-                      }
-                      className="w-full px-3.5 py-2 text-xs bg-gray-50 dark:bg-[#161622] border border-gray-200 dark:border-[rgba(255,255,255,0.06)] focus:border-emerald-500 rounded-lg text-gray-900 dark:text-white font-sans outline-none"
-                    />
-                  </div>
-                );
-              })}
-            </div>
-            <div className="pt-5 border-t border-gray-100 dark:border-[rgba(255,255,255,0.05)] flex items-center justify-end gap-3">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2 border border-gray-200 dark:border-[rgba(255,255,255,0.06)] hover:bg-gray-50 dark:hover:bg-white/5 text-gray-700 dark:text-[#dedee5] text-xs font-semibold rounded-lg transition-all cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={loading}
-                className="px-4 py-2 bg-[#1D9E75] hover:bg-[#198763] disabled:bg-[#1D9E75]/50 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-all cursor-pointer shadow-[0_0_12px_rgba(29,158,117,0.15)]"
-              >
-                {loading ? (
-                  <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                ) : (
-                  <Save className="w-3.5 h-3.5" />
-                )}
-                Save Changes
-              </button>
-            </div>
-          </form>
-        )}
       </div>
     </div>
   );

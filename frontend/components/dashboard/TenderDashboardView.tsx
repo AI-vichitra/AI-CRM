@@ -3,6 +3,8 @@
 import React, { useState, useMemo } from "react";
 import { SheetData, GraphConfig } from "../../lib/types";
 import { formatDate } from "../../lib/formatDate";
+// The merge of main (b1c2f04) dropped this import, so every stage or status change failed
+import { withChanges } from "../../lib/shown-lead";
 import TenderVisualsWidget from "./TenderVisualsWidget";
 import { 
   FileText, 
@@ -23,7 +25,8 @@ import {
   X,
   Award,
   Layers,
-  FileCheck
+  FileCheck,
+  ExternalLink
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -87,6 +90,13 @@ const parseDate = (val: any): Date | null => {
   }
   const parsed = Date.parse(str);
   return isNaN(parsed) ? null : new Date(parsed);
+};
+
+// A Brief Link is text from the sheet. Only a web address becomes a link: a "javascript:" one would run
+// in the CRM when clicked, with the signed-in person's access.
+const webLink = (raw: unknown): string => {
+  const text = String(raw ?? "").trim();
+  return /^https?:\/\//i.test(text) ? text : "";
 };
 
 // Format Date as DD-MM-YY
@@ -746,7 +756,7 @@ export default function TenderDashboardView({
                   const client = String(tender[clientCol] || tender["Client"] || tender["Organization"] || tender["Company"] || "—");
                   const dateOfEntry = tender[dateOfEntryCol] || tender["Date of Entry"] || tender["Publish Date"] || tender["Date"] || "—";
                   const tenderName = String(tender[nameCol] || tender["Tender Name"] || "Unnamed Tender");
-                  const tenderLink = String(tender[linkCol] || "").trim();
+                  const tenderLink = webLink(tender[linkCol]);
                   const category = String(tender[categoryCol] || tender["Category"] || tender["Type of Project"] || "—");
                   const rawVal = tender[valueCol];
                   const submissionDate = tender[submissionDateCol] || tender["Submission Date"] || tender["Last Submission Date"] || tender["Deadline"] || "—";
@@ -925,9 +935,9 @@ export default function TenderDashboardView({
                   </h3>
                   <p className="text-xs text-gray-400 dark:text-[#888899] mt-0.5 flex items-center gap-2">
                     Authority: <strong className="text-gray-700 dark:text-gray-200 font-semibold">{detailTender[orgCol] || "Unassigned"}</strong>
-                    {String(detailTender[linkCol] || "").trim() && (
+                    {webLink(detailTender[linkCol]) && (
                       <a
-                        href={String(detailTender[linkCol]).trim()}
+                        href={webLink(detailTender[linkCol])}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 hover:underline"
