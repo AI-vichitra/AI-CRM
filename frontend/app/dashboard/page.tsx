@@ -287,7 +287,8 @@ function DashboardContent() {
         api.getAuthStatus().catch(() => null),
         api.getSheetData(bypassCache, "Internal Leads").catch(() => null),
         api.getSheetData(bypassCache, "PR Leads").catch(() => null),
-        api.getSheetData(bypassCache, "Govt Tender").catch(() => null),
+        // Only the screens that show tenders read their tab, to stay under Google's read limit
+        withTenders ? api.getSheetData(bypassCache, GOVT_TENDER_TAB).catch(() => null) : null,
       ]);
       // Opening another screen starts its own load, so this reply must not replace that screen's leads.
       if (leadsTab !== currentTab.current) return;
@@ -315,9 +316,14 @@ function DashboardContent() {
       if (keep) return true; // Tells the caller the leads on screen weren't replaced
       setSummary(sum);
       setSheetData(data);
-      setInternalLeadsData(internalData);
-      setPrLeadsData(prData);
-      setGovtTenderData(govtData);
+      // If only these failed, their saved local leads would be added to the real ones, so keep the last good ones.
+      // A missing "Govt Tender" tab makes the server send the main tab, so only that tab's own rows are tenders.
+      // (Restored after the merge of main, b1c2f04, which set these straight from the replies.)
+      const lastGood = (reply: SheetData | null) => (old: SheetData | null) =>
+        data.error ? reply : [reply, old].find(d => d && !d.error) ?? null;
+      setInternalLeadsData(lastGood(internalData));
+      setPrLeadsData(lastGood(prData));
+      if (withTenders) setGovtTenderData(lastGood(govtData && { ...govtData, rows: govtData.rows.filter(isGovtTender) }));
       if (authStatus?.authenticated) {
         let cleanName = authStatus.name || "";
         if (!cleanName && authStatus.email) {
