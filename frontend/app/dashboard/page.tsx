@@ -466,12 +466,12 @@ function DashboardContent() {
     let shown: Record<string, any> | undefined;
     try {
       setRefreshing(true);
-      const targetRowNum =
-        leadDataInput._row_num ||
-        (selectedActionLead && selectedActionLead._row_num) ||
-        (selectedLead && selectedLead._row_num);
-
-      const targetTabRange = ((leadDataInput._sheet_tab || (selectedActionLead && selectedActionLead._sheet_tab) || (selectedLead && selectedLead._sheet_tab)) || (tab === "pr_leads" ? "PR Leads" : tab === "tenders" ? "Govt Tender" : "Active Leads"));
+      // Add and edit forms both save through here, and the last opened lead stays in state after
+      // its window closes. Only the submitted data says which row and tab this save is for.
+      // (Restored after the merge of main, b1c2f04, which dropped isNewTender, so every add failed.)
+      const targetRowNum = leadDataInput._row_num;
+      const isNewTender = !leadDataInput._sheet_tab && tab === "tenders";
+      const targetTabRange = leadDataInput._sheet_tab || (isNewTender ? GOVT_TENDER_TAB : leadsTabFor(tab));
 
       if (targetRowNum) {
         const updated = leadAfterSave(leadDataInput, await api.updateLead(targetRowNum, leadDataInput, targetTabRange));

@@ -34,6 +34,17 @@ describe("saving leads", () => {
   const herald = lead({ Company: "Herald", Source: "PR", _row_num: 7, _sheet_tab: "PR Leads" });
   const sheets = { "Active Leads": [acme], "PR Leads": [herald] };
 
+  // Broken by the merge of main (b1c2f04), which dropped the line that says whether the new lead is a tender
+  it("adds a new lead on Outbound", async () => {
+    const user = await openDashboard("active_leads", sheets);
+
+    await addLead(user, "Newco");
+
+    await waitFor(() => expect(api.addLead).toHaveBeenCalledTimes(1));
+    expect(api.addLead).toHaveBeenCalledWith(expect.objectContaining({ Company: "Newco" }), "Active Leads");
+    expect(api.updateLead).not.toHaveBeenCalled();
+  });
+
   it.each([
     { edited: "Acme", from: "active_leads", addOn: "active_leads", savedTo: "Active Leads" },
     { edited: "Herald", from: "pr_leads", addOn: "active_leads", savedTo: "Active Leads" },
