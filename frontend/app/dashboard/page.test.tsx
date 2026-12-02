@@ -459,9 +459,37 @@ describe("a new lead's form on Inbound", () => {
 
     await user.click(screen.getByRole("button", { name: "+ Add Lead" }));
 
-    expect((screen.getByPlaceholderText("Enter Date...") as HTMLInputElement).value).toBe("2026-11-15");
-    expect((screen.getByPlaceholderText("Enter Cog POC...") as HTMLInputElement).value).toBe("Asha");
-    expect((screen.getByPlaceholderText("Enter Source...") as HTMLInputElement).value).toBe("Website");
+    expect((document.querySelector("input[type=date]") as HTMLInputElement).value).toBe("2026-11-15");
+    expect((screen.getByPlaceholderText("Enter Cog POC Name...") as HTMLInputElement).value).toBe("Asha");
+    expect(screen.getByDisplayValue("Website").tagName).toBe("SELECT");
+  });
+
+  // Reported: Inbound's Add Lead had no required fields and no dropdowns, unlike the other screens
+  it("has the same required fields and dropdowns as Outbound's", async () => {
+    const user = await openDashboard("internal_leads", { "Active Leads": [lead({ Company: "Acme" })] });
+
+    await user.click(screen.getByRole("button", { name: "+ Add Lead" }));
+
+    expect((document.querySelector("input[type=date]") as HTMLInputElement).required).toBe(true);
+    for (const field of ["Enter Company or Brand Name...", "Enter Company POC Name...", "Enter Cog POC Name..."]) {
+      expect((screen.getByPlaceholderText(field) as HTMLInputElement).required).toBe(true);
+    }
+    const source = screen.getByDisplayValue("Website") as HTMLSelectElement;
+    expect(source.required).toBe(true);
+    expect([...source.options].map((option) => option.value)).toContain("Referral");
+    expect(screen.getByText("Select requirements...")).toBeTruthy();
+  });
+
+  it("adds the lead to Active Leads, where Inbound's leads are kept", async () => {
+    const user = await openDashboard("internal_leads", { "Active Leads": [lead({ Company: "Acme" })] });
+
+    await addLead(user, "Newco");
+
+    await waitFor(() => expect(api.addLead).toHaveBeenCalledTimes(1));
+    expect(api.addLead).toHaveBeenCalledWith(
+      expect.objectContaining({ Company: "Newco", Name: "Meera", "Cog POC": "Asha", Source: "Website", Requirement: "BRANDING" }),
+      "Active Leads"
+    );
   });
 });
 
@@ -489,7 +517,7 @@ it("keeps what was typed in a new lead's form when a load finishes late", async 
   expect((screen.getByPlaceholderText("Enter Company or Brand Name...") as HTMLInputElement).value).toBe("Newco");
 });
 
-it("saves only the fields Inbound's form shows, even if it was opened before its headings loaded", async () => {
+it("saves Inbound's new lead under the headings that finished loading, even if it was opened before them", async () => {
   const user = await openDashboard("pr_leads", { "PR Leads": [lead({ Company: "Herald", _sheet_tab: "PR Leads" })] });
   const rows = (headers: string[]) => ({
     headers, rows: [], total: 0, hidden_count: 0, unhidden_count: 0, configured: true, is_mock: false,
@@ -504,17 +532,21 @@ it("saves only the fields Inbound's form shows, even if it was opened before its
   );
   await goToScreen("internal_leads");
   await user.click(screen.getByRole("button", { name: "+ Add Lead" })); // Still showing the headings of the screen before
-  await user.type(screen.getByPlaceholderText("Enter Company..."), "Newco");
-  await user.type(screen.getByPlaceholderText("Enter Phone..."), "9800000000");
+  await user.type(screen.getByPlaceholderText("Enter Company or Brand Name..."), "Newco");
+  await user.type(screen.getByPlaceholderText("Enter Company POC Name..."), "Meera");
   await act(async () => finishLoads.forEach((finish) => finish()));
+  await user.clear(screen.getByPlaceholderText("Enter Cog POC Name..."));
   await user.type(screen.getByPlaceholderText("Enter Cog POC Name..."), "Ravi");
+  await user.click(screen.getByText("Select requirements..."));
+  await user.click(screen.getByText("BRANDING"));
+  await user.type(screen.getByPlaceholderText(/^Enter Retainer Cost/), "50000");
 
-  await user.click(screen.getByRole("button", { name: "Save Changes" }));
+  await user.click(screen.getByRole("button", { name: "Add Lead" }));
 
-  expect(api.addLead).toHaveBeenCalledWith(
-    { Date: "2026-11-15", Company: "Newco", "Cog POC Name": "Ravi", "Lead Type": "" },
-    "Active Leads"
-  );
+  await waitFor(() => expect(api.addLead).toHaveBeenCalledTimes(1));
+  const [saved, tab] = vi.mocked(api.addLead).mock.calls[0];
+  expect(tab).toBe("Active Leads");
+  expect(saved).toMatchObject({ Date: "2026-11-15", Company: "Newco", "Cog POC Name": "Ravi" });
 });
 
 it("keeps Outbound's leads when a PR lead's save finishes after Outbound opened", async () => {
