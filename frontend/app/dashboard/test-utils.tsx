@@ -105,7 +105,7 @@ export function setSheets(tabs: Record<string, Row[]>) {
 }
 
 /** Opens a screen, such as "active_leads" (Outbound), and waits for it to load. */
-export async function openDashboard(tab: string, tabs: Record<string, Row[]>, replies?: () => void) {
+export function renderDashboard(tab: string, tabs: Record<string, Row[]>, replies?: () => void) {
   setSheets(tabs);
   vi.mocked(api.getDashboardSummary).mockResolvedValue(SUMMARY);
   vi.mocked(api.getAuthStatus).mockResolvedValue({
@@ -122,10 +122,16 @@ export async function openDashboard(tab: string, tabs: Record<string, Row[]>, re
   replies?.(); // Replaces what the server returns, before the page loads
   location.search = `tab=${tab}`;
   render(<DashboardPage />);
+  return userEvent.setup();
+}
+
+/** Opens a screen and waits for it to load. */
+export async function openDashboard(tab: string, tabs: Record<string, Row[]>, replies?: () => void) {
+  const user = renderDashboard(tab, tabs, replies);
   // Setup and error screens have no heading, so wait for the loading placeholder to go.
   if (replies) await waitFor(() => expect(document.querySelector(".animate-pulse")).toBeNull());
   else await screen.findAllByRole("heading", { level: 1 });
-  return userEvent.setup();
+  return user;
 }
 
 /** Moves to another screen, like clicking it in the sidebar. */

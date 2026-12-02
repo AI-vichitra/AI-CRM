@@ -3,7 +3,7 @@ import type { UserEvent } from "@testing-library/user-event";
 import { Toaster } from "sonner";
 import { describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
-import { goToScreen, lead, openDashboard, sheet } from "./test-utils";
+import { goToScreen, lead, openDashboard, renderDashboard, sheet } from "./test-utils";
 
 vi.mock("@/lib/api");
 
@@ -514,4 +514,55 @@ it("keeps a note being typed in the edit window when a reload finishes", async (
   await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
 
   expect((screen.getByPlaceholderText("Type your message...") as HTMLInputElement).value).toBe("Client wants a call on Friday");
+});
+
+it("doesn't show setup when the screen changes before the first load finishes", async () => {
+  const herald = lead({ Company: "Herald", Source: "PR", _sheet_tab: "PR Leads" });
+  const tabs = { "PR Leads": [herald], "Active Leads": [lead({ Company: "Acme" })] };
+  const releases: (() => void)[] = [];
+  const waits = [0, 1].map((i) => new Promise<void>((resolve) => { releases[i] = resolve; }));
+  let load = 0;
+  renderDashboard("pr_leads", tabs, () => {
+    vi.mocked(api.getSheetData).mockImplementation(async (_cache, tab = "Active Leads") => {
+      await waits[load];
+      return sheet(tabs[tab as keyof typeof tabs]);
+    });
+  });
+  load = 1;
+  await goToScreen("active_leads");
+
+  await act(async () => releases[0]());
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  expect(screen.queryByText("No Database Synced")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Herald" })).toBeNull();
+
+  await act(async () => releases[1]());
+  expect(await screen.findByRole("button", { name: "Acme" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Herald" })).toBeNull();
+});
+
+it("keeps Outbound's leads when PR's reload after a save finishes last", async () => {
+  const herald = lead({ Company: "Herald", Source: "PR", _sheet_tab: "PR Leads" });
+  const acme = lead({ Company: "Acme" });
+  const tabs = { "PR Leads": [herald], "Active Leads": [acme] };
+  const user = await openDashboard("pr_leads", tabs);
+  let finishReload = () => {};
+  const held = new Promise<void>((resolve) => { finishReload = resolve; });
+  let holding = true;
+  vi.mocked(api.getSheetData).mockImplementation(async (_cache, tab = "Active Leads") => {
+    if (holding) await held;
+    return sheet(tabs[tab as keyof typeof tabs]);
+  });
+  const loadsBefore = vi.mocked(api.getSheetData).mock.calls.length;
+  await user.selectOptions(within(rowFor("Herald")).getAllByRole("combobox")[0], "Won"); // saves at once, then reloads PR
+  await waitFor(() => expect(vi.mocked(api.getSheetData).mock.calls.length).toBeGreaterThan(loadsBefore));
+  holding = false;
+  await goToScreen("active_leads");
+  await screen.findByRole("button", { name: "Acme" });
+
+  await act(async () => finishReload());
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+
+  expect(screen.getByRole("button", { name: "Acme" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Herald" })).toBeNull();
 });

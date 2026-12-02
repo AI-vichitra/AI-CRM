@@ -283,7 +283,8 @@ function DashboardContent() {
       // With no leads on screen, a failed load must not look like an empty CRM, which shows setup.
       if (err.status !== 401) setCantLoad(shown.current?.tab !== currentTab.current);
     } finally {
-      setLoading(false);
+      // A skipped load leaves nothing on screen yet, so the screen that is open keeps loading until its own load ends.
+      if (leadsTab === currentTab.current) setLoading(false);
       setRefreshing(false);
     }
   }
