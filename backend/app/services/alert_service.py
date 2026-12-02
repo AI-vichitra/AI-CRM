@@ -12,7 +12,7 @@ def parse_date(date_str: str):
     date_part = date_part.replace("/", "-").replace(".", "-")
     
     # Try parsing patterns (strictly DD-MM-YYYY and YYYY-MM-DD)
-    for fmt in ("%Y-%m-%d", "%d-%m-%Y"):
+    for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d-%m-%y"):
         try:
             return datetime.strptime(date_part, fmt).date()
         except ValueError:
@@ -27,6 +27,8 @@ def parse_date(date_str: str):
             if p1 > 1900:
                 return datetime(p1, p2, p3).date()
             # Default strictly to DD-MM-YYYY
+            if p3 < 100:
+                p3 += 2000
             return datetime(p3, p2, p1).date()
         except ValueError:
             pass
@@ -67,7 +69,11 @@ def check_and_send_alerts() -> int:
     followup_header = next((h for h in headers if "follow" in h.lower() or "followup" in h.lower() or "follow up" in h.lower()), "")
     stage_header = next((h for h in headers if h.lower() == "stage" or "stage" in h.lower()), "")
     poc_header = next((h for h in headers if h.lower() == "cs poc" or h.lower() == "poc" or "poc" in h.lower()), "")
-    email_header = next((h for h in headers if "poc email" in h.lower() or "email" in h.lower()), "")
+    email_header = (
+        next((h for h in headers if "poc email" in h.lower()), "")
+        or next((h for h in headers if "email" in h.lower() and "client" not in h.lower()), "")
+        or next((h for h in headers if "email" in h.lower()), "")
+    )
     company_header = next((h for h in headers if h.lower() == "company" or "company" in h.lower() or "campaign" in h.lower()), "")
     value_header = next((h for h in headers if "value" in h.lower() or "amount" in h.lower() or "revenue" in h.lower() or "estimated" in h.lower()), "")
     

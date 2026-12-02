@@ -224,7 +224,8 @@ export default function ActionConversationModal({
   // Resolve lead identifier
   const leadId = useMemo(() => {
     if (!lead) return "";
-    if (lead._row_num) return `lead_row_${lead._row_num}`;
+    if (lead._row_num)
+      return `lead_${String(lead._sheet_tab || "Active Leads").trim()}_row_${lead._row_num}`;
     return String(lead["Company"] || lead["Company Name"] || "lead").trim();
   }, [lead]);
 

@@ -1247,7 +1247,7 @@ function TenderFormModal({
         [fieldNames.dateOfEntry || fieldNames.publishDate]: formatDateForInput(new Date()),
       });
     }
-  }, [initialData, isOpen, fieldNames]);
+  }, [initialData, isOpen]);
 
   if (!isOpen) return null;
 

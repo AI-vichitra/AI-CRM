@@ -70,8 +70,7 @@ export default function DataPlatformView({ sheetData, onRefresh }: DataPlatformV
     return hl.includes("value") || hl.includes("amount") || hl.includes("revenue") || hl.includes("estimations") || hl.includes("deal size");
   }) || "";
 
-  // Group leads by category based on current local date: 2026-06-04
-  const today = new Date(2026, 5, 4); // June 4, 2026 (local context is 2026-06-04)
+  const today = new Date();
 
   const categorizedLeads = useMemo(() => {
     const categories = {
@@ -157,6 +156,7 @@ export default function DataPlatformView({ sheetData, onRefresh }: DataPlatformV
       await onRefresh();
     } catch (err: any) {
       toast.error(err.message || "Failed to update lead");
+      throw err;
     }
   };
 

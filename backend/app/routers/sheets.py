@@ -13,6 +13,21 @@ os.environ["OAUTHLIB_RELAX_TOKEN_SCOPE"] = "1"
 
 router = APIRouter()
 
+from fastapi import Depends
+
+def require_user(user_session: Optional[str] = Cookie(None)) -> dict:
+    if not user_session:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    try:
+        import base64, json as _json
+        decoded = base64.b64decode(user_session.encode("utf-8")).decode("utf-8")
+        session = _json.loads(decoded)
+        if not session.get("email"):
+            raise ValueError("no email in session")
+        return session
+    except Exception:
+        raise HTTPException(status_code=401, detail="Invalid or expired session.")
+
 def _get_token_path():
     base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     data_dir = os.environ.get("DATA_DIR", base_dir)
@@ -32,7 +47,7 @@ def _get_token_path():
     return target
 
 @router.get("/data")
-def get_sheet_data(bypass_cache: bool = False, sheet_range: Optional[str] = None):
+def get_sheet_data(bypass_cache: bool = False, sheet_range: Optional[str] = None, user: dict = Depends(require_user)):
     cfg = config_service.load_config()
     sheet_url = cfg.get("sheet_url")
     range_name = sheet_range or cfg.get("sheet_range", "Active Leads")
@@ -48,7 +63,7 @@ def get_sheet_data(bypass_cache: bool = False, sheet_range: Optional[str] = None
         try:
             from app.services import leads_service
             fallback_data = leads_service.get_all_leads()
-            fallback_data["configured"] = False
+            fallback_data["configured"] = is_configured
             fallback_data["error"] = str(e)
             return fallback_data
         except Exception:
@@ -229,7 +244,7 @@ def signout(response: Response):
     return {"ok": True}
 
 @router.post("/disconnect-sheets")
-def disconnect_sheets():
+def disconnect_sheets(user: dict = Depends(require_user)):
     token_path = _get_token_path()
     if os.path.exists(token_path):
         try:
@@ -237,6 +252,10 @@ def disconnect_sheets():
         except Exception as e:
             raise HTTPException(status_code=500, detail=f"Failed to disconnect sheets: {e}")
     return {"ok": True}
+
+@router.get("/sheets-status")
+def sheets_status(user: dict = Depends(require_user)):
+    return {"sheets_connected": os.path.exists(_get_token_path())}
 
 @router.get("/auth-status")
 def auth_status(user_session: Optional[str] = Cookie(None)):
@@ -272,7 +291,7 @@ def _format_sheets_error(e: Exception) -> HTTPException:
     return HTTPException(status_code=500, detail=err_str)
 
 @router.post("/lead")
-def add_lead(body: dict, sheet_range: Optional[str] = None):
+def add_lead(body: dict, sheet_range: Optional[str] = None, user: dict = Depends(require_user)):
     cfg = config_service.load_config()
     sheet_url = cfg.get("sheet_url")
     range_name = sheet_range or cfg.get("sheet_range", "Active Leads")
@@ -283,7 +302,7 @@ def add_lead(body: dict, sheet_range: Optional[str] = None):
         raise _format_sheets_error(e)
 
 @router.put("/lead/{row_num}")
-def update_lead(row_num: int, body: dict, sheet_range: Optional[str] = None):
+def update_lead(row_num: int, body: dict, sheet_range: Optional[str] = None, user: dict = Depends(require_user)):
     cfg = config_service.load_config()
     sheet_url = cfg.get("sheet_url")
     range_name = sheet_range or cfg.get("sheet_range", "Active Leads")
@@ -294,7 +313,7 @@ def update_lead(row_num: int, body: dict, sheet_range: Optional[str] = None):
         raise _format_sheets_error(e)
 
 @router.delete("/lead/{row_num}")
-def delete_lead(row_num: int, sheet_range: Optional[str] = None):
+def delete_lead(row_num: int, sheet_range: Optional[str] = None, user: dict = Depends(require_user)):
     cfg = config_service.load_config()
     sheet_url = cfg.get("sheet_url")
     range_name = sheet_range or cfg.get("sheet_range", "Active Leads")
@@ -311,7 +330,7 @@ import openpyxl
 from app.services import leads_service
 
 @router.post("/import")
-async def import_leads_file(file: UploadFile = File(...)):
+async def import_leads_file(file: UploadFile = File(...), user: dict = Depends(require_user)):
     filename = file.filename or ""
     contents = await file.read()
     

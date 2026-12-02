@@ -952,8 +952,9 @@ def append_lead_row(sheet_url: str, range_name: str, lead_data: dict) -> dict:
     except Exception as e:
         if "403" in str(e) or "permission" in str(e).lower():
             overrides = _load_overrides()
+            existing_ids = [int(r.get("_row_num", 0)) for r in overrides.get("added", []) if str(r.get("_row_num", "")).isdigit()]
             new_row = dict(clean_data)
-            new_row["_row_num"] = max_row_num + 1
+            new_row["_row_num"] = (max(existing_ids) + 1) if existing_ids else 100000
             overrides.setdefault("added", []).append(new_row)
             _save_overrides(overrides)
             _cache.clear()

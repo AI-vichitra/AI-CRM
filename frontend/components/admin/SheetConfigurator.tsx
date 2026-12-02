@@ -41,6 +41,7 @@ export default function SheetConfigurator() {
     authenticated: false,
     loading: true,
   });
+  const [sheetsConnected, setSheetsConnected] = useState(false);
 
   // Google Sheets Inputs
   const [urlInput, setUrlInput] = useState("");
@@ -352,11 +353,14 @@ export default function SheetConfigurator() {
       const res = await api.triggerDailyLeadsDigest(emailTestMode ? testRecipientInput : undefined);
       if (res && res.success) {
         toast.success(`Daily Leads Email dispatched successfully to ${res.recipients.join(", ")}!`);
+        return true;
       } else {
         toast.error(res?.error || "Failed to dispatch leads email");
+        return false;
       }
     } catch (err: any) {
       toast.error(err.message || "Failed to dispatch leads email");
+      return false;
     } finally {
       setIsSendingLeads(false);
     }
@@ -368,11 +372,14 @@ export default function SheetConfigurator() {
       const res = await api.triggerProposalsFollowupAlert(emailTestMode ? testRecipientInput : undefined);
       if (res && res.success) {
         toast.success(`Proposals & Follow-ups Alert dispatched successfully to ${res.recipients.join(", ")}!`);
+        return true;
       } else {
         toast.error(res?.error || "Failed to dispatch proposals alert");
+        return false;
       }
     } catch (err: any) {
       toast.error(err.message || "Failed to dispatch proposals alert");
+      return false;
     } finally {
       setIsSendingProposals(false);
     }
@@ -380,15 +387,12 @@ export default function SheetConfigurator() {
 
   const handleTriggerBothEmails = async () => {
     setIsSendingBoth(true);
-    try {
-      await handleTriggerLeadsDigest();
-      await handleTriggerProposalsAlert();
-      toast.success("Both daily CRM intelligence emails were dispatched!");
-    } catch (err: any) {
-      toast.error("Error triggering both emails");
-    } finally {
-      setIsSendingBoth(false);
-    }
+    const leadsOk = await handleTriggerLeadsDigest();
+    const propsOk = await handleTriggerProposalsAlert();
+    if (leadsOk && propsOk) toast.success("Both daily CRM intelligence emails were dispatched!");
+    else if (leadsOk || propsOk) toast.error("Only one of the two emails sent — see the messages above.");
+    else toast.error("Both emails failed to dispatch.");
+    setIsSendingBoth(false);
   };
 
   const handleOpenPreview = async (type: "leads" | "proposals") => {
@@ -531,6 +535,13 @@ export default function SheetConfigurator() {
     } catch (err) {
       console.error("Failed to check auth status:", err);
       setAuthStatus({ authenticated: false, loading: false });
+    }
+
+    try {
+      const status = await api.getSheetsStatus();
+      setSheetsConnected(status.sheets_connected);
+    } catch (err) {
+      console.error("Failed to check sheets status:", err);
     }
   };
 
@@ -697,9 +708,11 @@ export default function SheetConfigurator() {
   };
 
   const handleSignOut = async () => {
+    const ok = window.confirm("Disconnect the Google Sheet for all users?");
+    if (!ok) return;
     try {
       await api.disconnectSheets();
-      setAuthStatus({ authenticated: false, loading: false });
+      setSheetsConnected(false);
       toast.success("Signed out from Google");
     } catch (err: any) {
       toast.error(err.message || "Failed to sign out");
@@ -1017,18 +1030,18 @@ export default function SheetConfigurator() {
                   </div>
                 </div>
 
-                {authStatus.authenticated && !authStatus.loading && (
+                {sheetsConnected && !authStatus.loading && (
                   <button
                     type="button"
                     onClick={handleSignOut}
                     className="px-3 py-1.5 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400 text-xs font-semibold rounded-lg transition-all cursor-pointer"
                   >
-                    Sign Out
+                    Disconnect Sheets
                   </button>
                 )}
               </div>
 
-              {!authStatus.loading && !authStatus.authenticated && (
+              {!authStatus.loading && !sheetsConnected && (
                 <div className="pt-2">
                   <button
                     type="button"

@@ -42,6 +42,7 @@ export const api = {
   }>("/api/sheets/auth-status"),
   signOut: () => apiFetch<{ ok: boolean }>("/api/sheets/signout", { method: "POST" }),
   disconnectSheets: () => apiFetch<{ ok: boolean }>("/api/sheets/disconnect-sheets", { method: "POST" }),
+  getSheetsStatus: () => apiFetch<{ sheets_connected: boolean }>("/api/sheets/sheets-status"),
   addLead: (leadData: Record<string, any>, sheetRange?: string) =>
     apiFetch<{ ok: boolean }>(`/api/sheets/lead${sheetRange ? `?sheet_range=${encodeURIComponent(sheetRange)}` : ""}`, { method: "POST", body: JSON.stringify(leadData) }),
   updateLead: (rowNum: number, leadData: Record<string, any>, sheetRange?: string) =>

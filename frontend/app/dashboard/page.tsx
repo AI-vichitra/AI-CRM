@@ -237,6 +237,7 @@ function DashboardContent() {
   const [dateFilter, setDateFilter] = useState<DateFilterValue>({ preset: "this_month", startDate: "", endDate: "" });
   const [includeArchived, setIncludeArchived] = useState(false);
   const [selectedKpiTab, setSelectedKpiTab] = useState<string>("Total Leads");
+  const [sheetErrorDismissed, setSheetErrorDismissed] = useState(false);
 
   // Source-breakdown data for the Dashboard cards (Inbound / Outbound / PR / Govt)
   const [internalLeadsData, setInternalLeadsData] = useState<SheetData | null>(null);
@@ -259,6 +260,7 @@ function DashboardContent() {
   const [selectedActionLead, setSelectedActionLead] = useState<Record<string, any> | null>(null);
 
   async function loadData(showToast = false, bypassCache = false) {
+    setSheetErrorDismissed(false);
     try {
       const [sum, data, authStatus, internalData, prData, govtData] = await Promise.all([
         api.getDashboardSummary(bypassCache),
@@ -317,6 +319,12 @@ function DashboardContent() {
   };
 
   const handleLoadMock = async () => {
+    if (sheetData?.configured) {
+      toast.error("A Google Sheet is already connected. Disconnect it in Admin before loading mock data.");
+      return;
+    }
+    const ok = window.confirm("Load mock data? This changes the data source for all users until a sheet is reconnected in Admin.");
+    if (!ok) return;
     setLoading(true);
     try {
       await api.updateConfig({
@@ -370,9 +378,10 @@ function DashboardContent() {
   };
 
   const handleAddLead = () => {
-    const defaultSource = tab === "active_leads" 
+    setSelectedActionLead(null);
+    const defaultSource = tab === "active_leads"
       ? (outboundSources[0] ? outboundSources[0].charAt(0).toUpperCase() + outboundSources[0].slice(1) : "LinkedIn")
-      : tab === "tenders" 
+      : tab === "tenders"
       ? "Tender"
       : "Website";
     setSelectedLead({ Source: defaultSource });
@@ -418,6 +427,17 @@ function DashboardContent() {
         (selectedLead && selectedLead._row_num);
 
       const targetTabRange = ((leadDataInput._sheet_tab || (selectedActionLead && selectedActionLead._sheet_tab) || (selectedLead && selectedLead._sheet_tab)) || (tab === "pr_leads" ? "PR Leads" : tab === "tenders" ? "Govt Tender" : "Active Leads"));
+
+      // Only guard real-sheet writes (mock/local writes go to SQLite, not a sheet)
+      if (!sheetData?.is_mock) {
+        const isEdit = !!targetRowNum;
+        const confirmed = window.confirm(
+          isEdit
+            ? "Save changes to this lead? This will update the row directly in the Google Sheet."
+            : "Add this lead? This will write a new row directly to the Google Sheet."
+        );
+        if (!confirmed) return;
+      }
 
       if (targetRowNum) {
         const baseLead =
@@ -920,10 +940,10 @@ function DashboardContent() {
     if (selectedKpiTab === "Active Leads") {
       return filteredRows.filter(r => getLeadCategory(r) === "active");
     }
-    if (selectedKpiTab === "Closed Won") {
+    if (selectedKpiTab === "Won") {
       return filteredRows.filter(r => getLeadCategory(r) === "won");
     }
-    if (selectedKpiTab === "Closed Lost") {
+    if (selectedKpiTab === "Lost") {
       return filteredRows.filter(r => getLeadCategory(r) === "lost");
     }
     return filteredRows;
@@ -988,6 +1008,16 @@ function DashboardContent() {
 
   return (
     <DashboardShell>
+      {sheetData?.error && !sheetErrorDismissed && (
+        <div className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-amber-300 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 text-sm text-amber-800 dark:text-amber-300">
+          <span>Showing locally cached data — couldn't reach the Google Sheet. ({sheetData.error})</span>
+          <button
+            onClick={() => setSheetErrorDismissed(true)}
+            className="shrink-0 text-amber-600 hover:text-amber-800 dark:hover:text-amber-200 cursor-pointer"
+            aria-label="Dismiss"
+          >✕</button>
+        </div>
+      )}
       {!isConfigured ? (
         <EmptyState onLoadMock={handleLoadMock} />
       ) : tab === "data" && sheetData ? (
@@ -998,6 +1028,7 @@ function DashboardContent() {
             sheetData={activeLeadsSheetData || sheetData}
             onEditLead={handleEditLead}
             onAddLead={() => {
+              setSelectedActionLead(null);
               setSelectedLead({});
               setModalTitle("Schedule New Follow-Up");
               setIsLeadModalOpen(true);
@@ -1015,8 +1046,18 @@ function DashboardContent() {
             initialData={selectedLead}
             onSave={handleSaveLead}
             title={modalTitle}
+            currentTab={tab}
             mandatoryColumns={summary?.mandatory_columns || []}
             defaultCogPoc={currentUser?.name}
+          />
+
+          {/* Action Conversation Modal */}
+          <ActionConversationModal
+            isOpen={isActionModalOpen}
+            onClose={() => setIsActionModalOpen(false)}
+            lead={selectedActionLead}
+            onSaveLead={handleSaveLead}
+            currentUser={currentUser}
           />
         </>
       ) : tab === "proposals" && sheetData ? (
@@ -1025,6 +1066,7 @@ function DashboardContent() {
             sheetData={activeLeadsSheetData || sheetData}
             onEditLead={handleEditLead}
             onAddLead={() => {
+              setSelectedActionLead(null);
               setSelectedLead({ Stage: "Proposal sent" });
               setModalTitle("Track New Proposal");
               setIsLeadModalOpen(true);
@@ -1042,8 +1084,18 @@ function DashboardContent() {
             initialData={selectedLead}
             onSave={handleSaveLead}
             title={modalTitle}
+            currentTab={tab}
             mandatoryColumns={summary?.mandatory_columns || []}
             defaultCogPoc={currentUser?.name}
+          />
+
+          {/* Action Conversation Modal */}
+          <ActionConversationModal
+            isOpen={isActionModalOpen}
+            onClose={() => setIsActionModalOpen(false)}
+            lead={selectedActionLead}
+            onSaveLead={handleSaveLead}
+            currentUser={currentUser}
           />
         </>
       ) : tab === "tenders" ? (
@@ -1066,7 +1118,7 @@ function DashboardContent() {
             <div className="p-5 bg-white dark:bg-[#111118] border border-gray-200 dark:border-[rgba(255,255,255,0.06)] rounded-2xl shadow-sm space-y-2">
               <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Connecting Google Sheets</h3>
               <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-                To sync live lead data, navigate to <strong className="text-emerald-500">Settings</strong> and paste your Google Sheet URL. Ensure your sheet is shared with View permissions.
+                To sync live lead data, navigate to the <strong className="text-emerald-500">Admin</strong> panel and paste your Google Sheet URL. Ensure your sheet is shared with View permissions.
               </p>
             </div>
             <div className="p-5 bg-white dark:bg-[#111118] border border-gray-200 dark:border-[rgba(255,255,255,0.06)] rounded-2xl shadow-sm space-y-2">
@@ -1079,12 +1131,6 @@ function DashboardContent() {
               <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Adding & Updating Leads</h3>
               <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
                 Click <strong className="text-emerald-500">+ Add Lead</strong> on the dashboard to push new rows directly into your connected Google Sheet in real-time.
-              </p>
-            </div>
-            <div className="p-5 bg-white dark:bg-[#111118] border border-gray-200 dark:border-[rgba(255,255,255,0.06)] rounded-2xl shadow-sm space-y-2">
-              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Custom Charts & Widgets</h3>
-              <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-                Click <strong className="text-emerald-500">+ Add Widget</strong> to build interactive line charts and pie breakdowns based on any column in your spreadsheet.
               </p>
             </div>
           </div>

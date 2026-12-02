@@ -15,7 +15,8 @@ import {
   Megaphone,
   PhoneOutgoing,
   Inbox,
-  Landmark
+  Landmark,
+  ShieldCheck
 } from "lucide-react";
 import { ThemeToggle } from "../ThemeToggle";
 import { api } from "../../lib/api";
@@ -79,6 +80,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
     // { name: "Proposal Tracker", href: "/dashboard?tab=proposals", icon: Send, key: "proposals" },
     { name: "Data Platform", href: "/dashboard?tab=data", icon: Database, key: "data" },
     { name: "Follow-Ups", href: "/dashboard?tab=followups", icon: Calendar, key: "followups" },
+    { name: "Admin", href: "/admin", icon: ShieldCheck, key: "admin" },
   ];
 
   const handleSignOut = async () => {
@@ -135,10 +137,9 @@ export default function DashboardShell({ children }: DashboardShellProps) {
           <nav className="px-3 py-2 space-y-1">
             {navigation.map((item) => {
               const activeParam = searchParams.get("tab");
-              const isActive = pathname === "/dashboard" && (
-                activeParam === item.key ||
-                (item.key === "dashboard" && !activeParam)
-              );
+              const isActive =
+                (pathname === "/dashboard" && (activeParam === item.key || (item.key === "dashboard" && !activeParam)))
+                || item.href === pathname;
               const Icon = item.icon;
               return (
                 <Link
