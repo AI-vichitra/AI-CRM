@@ -353,3 +353,114 @@ def test_a_blank_cell_on_the_other_tab_stays_blank_if_the_main_rows_values_diffe
     api.put("/api/sheets/lead/2", params={"sheet_range": ACTIVE}, json=body)
 
     assert sheets.tabs == {ACTIVE: [headings, ["Acme", "PR", "333", "222"]], PR: other}
+
+
+class TestDeletingAPrLead:
+    """Deleting a PR lead also deletes its copy on the other tab, if the match is certain and the copy hasn't changed."""
+
+    @BOTH_WAYS
+    def test_a_clear_pair_is_deleted_from_both_tabs(self, use_sheet, delete, lead_on, tab, other):
+        sheets = use_sheet(tabs(
+            [active(company="Globex"), active(), active(company="Initech", requirement="SEO")],
+            [pr(company="Globex Media"), pr(), pr(company="Umbrella")],
+            september=[active()],
+        ))
+
+        response = delete(lead_on(tab, 3))
+
+        assert response.status_code == 200
+        assert response.json() == {"ok": True}
+        assert sheets.tabs == tabs(
+            [active(company="Globex"), active(company="Initech", requirement="SEO")],
+            [pr(company="Globex Media"), pr(company="Umbrella")],
+            september=[active()],
+        )
+
+    @pytest.mark.parametrize("deleted, active_rows, pr_rows", [
+        ((PR, 2), [active(requirement="SEO", phone="11")], []),
+        ((ACTIVE, 2), [active(requirement="PR, SEO")], [pr()]),
+    ], ids=["the PR lead", "the SEO deal"])
+    def test_a_separate_seo_deal_with_the_same_company_is_not_deleted(
+        self, use_sheet, delete, lead_on, deleted, active_rows, pr_rows
+    ):
+        sheets = use_sheet(tabs([active(requirement="SEO", phone="11"), active(requirement="PR, SEO")], [pr()]))
+
+        assert delete(lead_on(*deleted)).status_code == 200
+
+        assert sheets.tabs == tabs(active_rows, pr_rows)
+
+    @pytest.mark.parametrize("active_dates, pr_dates", [
+        (["01-11-2026"], ["02-11-2026", "03-11-2026"]),
+        (["01-11-2026"], ["01-11-2026", "01/11/26"]),
+        ([""], ["", "02-11-2026"]),
+    ], ids=["no date matches", "two match there", "blank dates"])
+    @BOTH_WAYS
+    def test_an_unclear_match_deletes_nothing_else(self, use_sheet, delete, lead_on, tab, other, active_dates, pr_dates):
+        dates = {ACTIVE: active_dates, PR: pr_dates} if tab == ACTIVE else {ACTIVE: pr_dates, PR: active_dates}
+        before = tabs([active(date=d) for d in dates[ACTIVE]], [pr(date=d) for d in dates[PR]])
+        sheets = use_sheet(before)
+
+        assert delete(lead_on(tab, 2)).status_code == 200
+
+        expected = copy.deepcopy(before)
+        del expected[tab][1]
+        assert sheets.tabs == expected
+
+    @pytest.mark.parametrize("someone_else", [
+        lambda rows: rows.insert(1, pr(company="Globex")),
+        lambda rows: rows[1].__setitem__(4, "Times"),
+    ], ids=["moves the copy", "edits the copy"])
+    def test_a_copy_that_changed_since_it_was_found_is_not_deleted(self, use_sheet, delete, lead_on, someone_else):
+        sheets = use_sheet(tabs([active()], [pr()]))
+        sheets.after_write = lambda: someone_else(sheets.tabs[PR])
+        expected = tabs([], [pr()])
+        someone_else(expected[PR])
+
+        assert delete(lead_on(ACTIVE, 2)).json() == {"ok": True}
+
+        assert sheets.tabs == expected
+
+    @BOTH_WAYS
+    def test_a_row_that_moves_while_the_other_tab_is_read_is_not_deleted(self, use_sheet, delete, lead_on, tab, other):
+        sheets = use_sheet(tabs([active()], [pr()]))
+        lead = lead_on(tab, 2)
+        globex = active(company="Globex") if tab == ACTIVE else pr(company="Globex")
+
+        def move_row(read_tab):
+            if read_tab == other:
+                sheets.on_read = lambda tab: None
+                sheets.tabs[tab].insert(1, list(globex))
+
+        sheets.on_read = move_row
+
+        assert delete(lead).status_code == 409
+
+        rows = {ACTIVE: [active()], PR: [pr()]}
+        rows[tab].insert(0, globex)
+        assert sheets.tabs == tabs(rows[ACTIVE], rows[PR])
+
+    def test_the_main_delete_still_works_if_the_copy_cannot_be_deleted(self, use_sheet, delete, lead_on):
+        sheets = use_sheet(tabs([active()], [pr()]))
+        sheets.after_write = lambda: setattr(sheets, "write_error", http_error(403, "Protected range"))
+
+        assert delete(lead_on(PR, 2)).json() == {"ok": True}
+
+        assert sheets.tabs == tabs([active()], [])
+
+    def test_a_local_change_below_the_copy_stays_with_its_lead(self, use_sheet, delete, lead_on, load):
+        use_sheet(tabs([active()], [pr(), pr(company="Umbrella")]))
+        with open(os.path.join(os.environ["DATA_DIR"], "local_overrides.json"), "w") as file:
+            json.dump({"updated": {"pr leads!3": {"Status": "Hot"}}, "added": [], "deleted": []}, file)
+
+        delete(lead_on(ACTIVE, 2))
+
+        assert [(lead["Company"], lead["Status"]) for lead in load(PR)] == [("Umbrella", "Hot")]
+
+    def test_view_only_access_leaves_the_other_tab_alone(self, use_sheet, delete, lead_on):
+        before = tabs([active()], [pr()])
+        sheets = use_sheet(before, read_only=True)
+
+        assert delete(lead_on(PR, 2)).json() == {"ok": True, "local_fallback": True}
+
+        assert sheets.tabs == before
+        assert lead_on(ACTIVE, 2)["Company"] == "Acme"

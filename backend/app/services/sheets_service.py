@@ -1092,6 +1092,7 @@ def _find_row(service, sheet_url: str, range_name: str, row_num: int, row_versio
         "tab": tab["title"],
         "tab_id": tab.get("sheetId", 0),
         "tabs": [t.get("title", "") for t in tabs],
+        "tab_ids": {t.get("title", ""): t.get("sheetId", 0) for t in tabs},
         "row": row_num,
         "is_sept": is_sept,
         "values": values,
@@ -1212,14 +1213,15 @@ def _pr_leads(values: list, tab: str) -> dict:
     leads = {number: _lead_from_row(columns, cells, tab) for number, cells in enumerate(values[1:], start=2)}
     return {number: lead for number, lead in leads.items() if lead and _is_pr(lead.get("Requirement", ""))}
 
+def _is_pr_lead(found: dict) -> bool:
+    """Whether this row is a PR lead on Active Leads or PR Leads, which can have a copy on the other tab."""
+    tab = found["tab"].strip().lower()
+    return tab in ("active leads", "pr leads") and found["row"] in _pr_leads(found["values"], found["tab"])
+
 def _can_sync(found: dict, fields: dict) -> bool:
     """Whether this is a PR lead, before and after the save, with changes to copy to the other tab."""
-    tab = found["tab"].strip().lower()
-    stays_pr = tab == "pr leads" or _is_pr(fields.get("Requirement", "PR"))
-    return (
-        tab in ("active leads", "pr leads") and stays_pr and bool(set(fields) - {"Requirement"})
-        and found["row"] in _pr_leads(found["values"], found["tab"])
-    )
+    stays_pr = found["tab"].strip().lower() == "pr leads" or _is_pr(fields.get("Requirement", "PR"))
+    return stays_pr and bool(set(fields) - {"Requirement"}) and _is_pr_lead(found)
 
 def _find_same_pr_lead(service, found: dict) -> Optional[dict]:
     """
@@ -1257,7 +1259,10 @@ def _find_same_pr_lead(service, found: dict) -> Optional[dict]:
         if any(len(rows) != 1 for rows in matches):
             return None
         [row] = matches[1]
-        return {"sheet_id": found["sheet_id"], "tab": tab, "row": row, "values": values, "cells": values[row - 1]}
+        return {
+            "sheet_id": found["sheet_id"], "tab": tab, "tab_id": found["tab_ids"][tab], "row": row,
+            "values": values, "cells": values[row - 1],
+        }
     except Exception as err:
         print(f"Warning: Failed to find the same PR lead on the other tab: {err}")
         return None
@@ -1272,6 +1277,48 @@ def _sync_pr_lead(service, other: dict, fields: dict, old_values: dict, one_valu
             _write_cells(service, other, cells)
     except Exception as err:
         print(f"Warning: Failed to sync update to '{other['tab']}': {err}")
+
+def _delete_row(service, found: dict):
+    # Excel rows are 1-indexed, start/end indices in deleteDimension are 0-indexed.
+    body = {
+        "requests": [
+            {
+                "deleteDimension": {
+                    "range": {
+                        "sheetId": found["tab_id"],
+                        "dimension": "ROWS",
+                        "startIndex": found["row"] - 1,
+                        "endIndex": found["row"]
+                    }
+                }
+            }
+        ]
+    }
+    service.spreadsheets().batchUpdate(
+        spreadsheetId=found["sheet_id"],
+        body=body
+    ).execute()
+
+    def move_up(overrides):
+        """The rows below the deleted one moved up, so their local changes must too."""
+        def moved(key):
+            tab, _, number = key.rpartition("!")
+            if tab != _tab_key(found["tab"]) or int(number) < found["row"]:
+                return key
+            return f"{tab}!{int(number) - 1}" if int(number) > found["row"] else None
+
+        overrides["updated"] = {moved(key): v for key, v in overrides["updated"].items() if moved(key)}
+        overrides["deleted"] = [moved(key) for key in overrides["deleted"] if moved(key)]
+
+    _update_overrides_after_save(move_up)
+
+def _delete_same_pr_lead(service, other: dict):
+    """Delete the same PR lead from the other tab if its row hasn't changed. The main delete is already done."""
+    try:
+        if _row_version(_read_row(service, other)) == _row_version(other["cells"]):
+            _delete_row(service, other)
+    except Exception as err:
+        print(f"Warning: Failed to delete the same lead from '{other['tab']}': {err}")
 
 @_one_save_at_a_time
 def append_lead_row(sheet_url: str, range_name: str, lead_data: dict) -> dict:
@@ -1492,39 +1539,16 @@ def delete_lead_row(
 
     service = _get_service()
     found = _find_row(service, sheet_url, range_name, row_num, row_version, tab_required)
+    # Adding a PR lead puts it on both PR Leads and Active Leads, so deleting only one row would leave the lead
+    # in the CRM. Reading the other tab gives this row time to move, so it's checked again.
+    same_lead = None
+    if _is_pr_lead(found):
+        same_lead = _find_same_pr_lead(service, found)
+        _check_row_again(service, found)
     try:
-        # Excel rows are 1-indexed, start/end indices in deleteDimension are 0-indexed.
-        body = {
-            "requests": [
-                {
-                    "deleteDimension": {
-                        "range": {
-                            "sheetId": found["tab_id"],
-                            "dimension": "ROWS",
-                            "startIndex": found["row"] - 1,
-                            "endIndex": found["row"]
-                        }
-                    }
-                }
-            ]
-        }
-        service.spreadsheets().batchUpdate(
-            spreadsheetId=found["sheet_id"],
-            body=body
-        ).execute()
-
-        def move_up(overrides):
-            """The rows below the deleted one moved up, so their local changes must too."""
-            def moved(key):
-                tab, _, number = key.rpartition("!")
-                if tab != _tab_key(found["tab"]) or int(number) < found["row"]:
-                    return key
-                return f"{tab}!{int(number) - 1}" if int(number) > found["row"] else None
-
-            overrides["updated"] = {moved(key): v for key, v in overrides["updated"].items() if moved(key)}
-            overrides["deleted"] = [moved(key) for key in overrides["deleted"] if moved(key)]
-
-        _update_overrides_after_save(move_up)
+        _delete_row(service, found)
+        if same_lead:
+            _delete_same_pr_lead(service, same_lead)
         _cache.clear()
         return {"ok": True}
     except HttpError as e:
