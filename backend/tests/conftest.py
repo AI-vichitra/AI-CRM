@@ -52,6 +52,7 @@ def clean_state(monkeypatch):
     connection.commit()
     connection.close()
     sheets_service._cache.clear()
+    sheets_service._running_reads.clear()  # A read held by a failed test must not be shared with the next
 
     def no_network(*args, **kwargs):
         raise RuntimeError("Network access is blocked in tests")
@@ -68,6 +69,7 @@ def use_sheet(monkeypatch):
         sheets = FakeSheets(tabs, **options)
         monkeypatch.setattr(sheets_service, "_get_service", lambda: sheets)
         sheets_service._cache.clear()
+        sheets_service._running_reads.clear()
         config_service.save_config({**config_service.DEFAULT_CONFIG, "sheet_url": SHEET_URL, **(config or {})})
         return sheets
 
