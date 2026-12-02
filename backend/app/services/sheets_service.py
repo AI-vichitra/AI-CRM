@@ -17,6 +17,57 @@ from app.config import settings
 from app.dates import parse_date
 
 _cache = TTLCache(maxsize=10, ttl=settings.cache_ttl_seconds)
+_reads_lock = threading.Lock()
+_running_reads = {}
+_saves = 0
+
+class _Read:
+    def __init__(self):
+        self.saves = _saves
+        self.done = threading.Event()
+        self.result = None
+        self.error = None
+
+def _shared_read(key: str, read, keep: bool = False, use_kept: bool = False):
+    """
+    The result of read(), shared by every request that needs it while it runs.
+
+    All CRM users share one Google account, which Google allows 60 reads a minute, and each page load asks
+    for several tabs at once. A read that started before a save is never shared or kept after it, so the
+    page always shows what was saved. `keep` caches the result, which `use_kept` allows using.
+    """
+    with _reads_lock:
+        if use_kept and key in _cache:
+            return _cache[key]
+        running = _running_reads.get(key)
+        is_mine = not running or running.saves != _saves
+        if is_mine:
+            running = _running_reads[key] = _Read()
+    if not is_mine:
+        running.done.wait()
+        if running.error:
+            raise running.error
+        return running.result
+    try:
+        running.result = read()
+        return running.result
+    except BaseException as err:
+        running.error = err
+        raise
+    finally:
+        with _reads_lock:
+            if _running_reads.get(key) is running:
+                del _running_reads[key]
+            if keep and running.error is None and running.saves == _saves:
+                _cache[key] = running.result
+        running.done.set()
+
+def _forget_reads():
+    """The sheet was saved, so earlier reads are out of date."""
+    global _saves
+    with _reads_lock:
+        _saves += 1
+        _cache.clear()
 
 def _convert_excel_serial_date(val: str) -> str:
     """Converts Excel/Google Sheets serial date integer (e.g. 46216) to DD-MM-YY string."""
@@ -602,10 +653,12 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
     if not sheet_url or sheet_url.strip() in ["", "mock", "local_db"]:
         return local_leads(range_name)
 
-    cache_key = f"{sheet_url}:{range_name}"
-    if not bypass_cache and cache_key in _cache:
-        return _copy_rows(_cache[cache_key])
+    data = _shared_read(
+        f"{sheet_url}:{range_name}", lambda: _read_sheet_data(sheet_url, range_name), keep=True, use_kept=not bypass_cache
+    )
+    return _copy_rows(data)
 
+def _read_sheet_data(sheet_url: str, range_name: str) -> dict:
     try:
         sheet_id = _extract_sheet_id(sheet_url)
         gid = _extract_gid(sheet_url)
@@ -614,11 +667,13 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
         sheet_title_map = {}
         first_sheet_title = range_name
         sept_tab_title = None
+        row_metadata_list = []
         try:
-            metadata = service.spreadsheets().get(
+            # One read for every tab's name and hidden rows, as the page loads several tabs at once
+            metadata = _shared_read(f"{sheet_id}:tabs", lambda: service.spreadsheets().get(
                 spreadsheetId=sheet_id,
-                fields="sheets.properties(title,sheetId)"
-            ).execute()
+                fields="sheets(properties(title,sheetId),data.rowMetadata(hiddenByFilter,hiddenByUser))"
+            ).execute())
             
             sheets = metadata.get("sheets", [])
             target_sheet = None
@@ -651,26 +706,13 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
                 target_sheet = sheets[0]
                 
             final_range = target_sheet.get("properties", {}).get("title") if target_sheet else range_name
+            if target_sheet and target_sheet.get("data"):
+                row_metadata_list = target_sheet["data"][0].get("rowMetadata", [])
         except Exception as meta_err:
             if "does not have permission" in str(meta_err).lower() or "403" in str(meta_err):
                 raise meta_err
             print(f"Failed to fetch sheet metadata (falling back to range '{range_name}'): {meta_err}")
             final_range = range_name
-
-        row_metadata_list = []
-        try:
-            meta_res = service.spreadsheets().get(
-                spreadsheetId=sheet_id,
-                ranges=[final_range],
-                fields="sheets.data.rowMetadata(hiddenByFilter,hiddenByUser)"
-            ).execute()
-            sheets_data = meta_res.get("sheets", [])
-            if sheets_data and sheets_data[0].get("data") and sheets_data[0]["data"][0].get("rowMetadata"):
-                row_metadata_list = sheets_data[0]["data"][0]["rowMetadata"]
-        except Exception as meta_err:
-            if "does not have permission" in str(meta_err).lower() or "403" in str(meta_err):
-                raise meta_err
-            print(f"Failed to fetch row visibility metadata: {meta_err}")
 
         # 3. Fetch values with fallback if specified range does not exist
         try:
@@ -767,8 +809,7 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
                 "is_mock": False
             }, shown_tabs)
 
-        _cache[cache_key] = data
-        return _copy_rows(data)
+        return data
         
     except Exception as api_err:
         print(f"Sheets API fetch failed: {api_err}. Trying public CSV export fallback...")
@@ -780,8 +821,7 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
             # Set after local changes are applied: the row numbers are the link's own, which local changes can't be matched to.
             for row in data["rows"]:
                 row["_sheet_tab"] = range_name
-            _cache[cache_key] = data
-            return _copy_rows(data)
+            return data
         except Exception as csv_err:
             print(f"Public CSV fallback failed: {csv_err}")
             raise RuntimeError(
@@ -1390,7 +1430,7 @@ def append_lead_row(sheet_url: str, range_name: str, lead_data: dict) -> dict:
             active_payload["Requirement"] = "PR"
             _sync_lead_append(service, sheet_id, "Active Leads", active_payload)
         
-        _cache.clear()
+        _forget_reads()
         return {"ok": True, "row_num": next_row_num}
     except HttpError as e:
         if e.resp.status == 403:
@@ -1400,7 +1440,7 @@ def append_lead_row(sheet_url: str, range_name: str, lead_data: dict) -> dict:
             new_row = {**clean_data, "_row_num": overrides["last_added"], "_sheet_tab": final_range}
             overrides.setdefault("added", []).append(new_row)
             _save_overrides(overrides)
-            _cache.clear()
+            _forget_reads()
             return {"ok": True, "local_fallback": True}
         raise e
 
@@ -1443,7 +1483,7 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
         lead = _added_lead(added)
         added.update(_local_changes(lead["_values"], _changed_fields(_for_screens(lead), submitted)))
         _save_overrides(overrides)
-        _cache.clear()
+        _forget_reads()
         shown = {name: value for name, value in _for_screens(_added_lead(added)).items() if not name.startswith("_")}
         _carry_notes(lead, _added_lead(added), added.get("_sheet_tab", ""), row_num)
         return {"ok": True, "local_fallback": True, "lead": shown}
@@ -1499,7 +1539,7 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
                 overrides["updated"][key] = {name: value for name, value in local.items() if name not in stored}
 
         _update_overrides_after_save(forget_old_values)
-        _cache.clear()
+        _forget_reads()
         headings = found["values"][0] + [name or "" for name in columns[len(found["values"][0]):]]
         saved_lead = _lead_in_row(_tab_columns(headings), new_cells, final_range, found["row"], found["is_sept"])
         _carry_notes(lead, saved_lead, final_range, row_num)
@@ -1513,7 +1553,7 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
                 **_local_changes(lead["_values"], fields, found["is_sept"]),
             }
             _save_overrides(overrides)
-            _cache.clear()
+            _forget_reads()
             saved_lead = _lead_in_row(own_columns, found["cells"], final_range, found["row"], found["is_sept"])
             _carry_notes(lead, saved_lead, final_range, row_num)
             return {"ok": True, "local_fallback": True, "row_version": row_version, "lead": _for_screens(saved_lead)}
@@ -1531,7 +1571,7 @@ def delete_lead_row(
         overrides = _load_overrides(for_saving=True)
         overrides["added"].remove(_find_added_lead(overrides, row_num))
         _save_overrides(overrides)
-        _cache.clear()
+        _forget_reads()
         return {"ok": True, "local_fallback": True}
 
     if not row_version:
@@ -1549,7 +1589,7 @@ def delete_lead_row(
         _delete_row(service, found)
         if same_lead:
             _delete_same_pr_lead(service, same_lead)
-        _cache.clear()
+        _forget_reads()
         return {"ok": True}
     except HttpError as e:
         if e.resp.status == 403:
@@ -1558,7 +1598,7 @@ def delete_lead_row(
             if key not in overrides["deleted"]:
                 overrides["deleted"].append(key)
             _save_overrides(overrides)
-            _cache.clear()
+            _forget_reads()
             return {"ok": True, "local_fallback": True}
         raise e
 

@@ -52,6 +52,10 @@ class FakeSheets:
         self.max_columns = max_columns  # How many columns each tab has. Sheets refuses to write outside them.
         self.read_error = None  # An exception for reads to raise, such as http_error(503, "Try again")
         self.on_read = lambda tab: None  # Called before a tab's cells are read, so a test can change them or fail
+        # Called with the tab (None for the tab list) once a read's reply is ready, while it's on its way to the app.
+        # A test can wait here, like a slow network, or change the sheet after the reply was made.
+        self.on_reply = lambda tab: None
+        self.reads = []  # Every read request, which Google counts against the account's 60 reads a minute
         self.write_error = None
         self.after_write = None  # Called once after a write request: someone else's change in the same sheet
 
@@ -76,15 +80,25 @@ class FakeSheets:
         return _Values(self)
 
     def get(self, spreadsheetId=None, ranges=None, fields=None):
+        """Each tab in `ranges`, or every tab. Sheets only sends what `fields` asks for, such as hidden rows."""
         def run():
+            self.reads.append(fields or "spreadsheet")
             self._require_read()
-            if ranges:
-                title, _ = self._parse(ranges[0])
-                hidden = self.hidden.get(title, set())
-                metadata = [{"hiddenByUser": True} if i + 1 in hidden else {} for i in range(len(self.tabs[title]))]
-                return {"sheets": [{"data": [{"rowMetadata": metadata}]}]}
-            return {"sheets": [{"properties": {"title": t, "sheetId": i}} for i, t in enumerate(self.tabs)]}
+            titles = [self._parse(ranges[0])[0]] if ranges else list(self.tabs)
+            reply = {"sheets": [self._sheet(title, fields) for title in titles]}
+            self.on_reply(None)
+            return reply
         return _Request(run)
+
+    def _sheet(self, title, fields):
+        sheet = {}
+        if not fields or "properties" in fields:
+            sheet["properties"] = {"title": title, "sheetId": list(self.tabs).index(title)}
+        if fields and "rowMetadata" in fields:
+            hidden = self.hidden.get(title, set())
+            metadata = [{"hiddenByUser": True} if i + 1 in hidden else {} for i in range(len(self.tabs[title]))]
+            sheet["data"] = [{"rowMetadata": metadata}]
+        return sheet
 
     def batchUpdate(self, spreadsheetId=None, body=None):
         def run():
@@ -156,7 +170,8 @@ class FakeSheets:
         """The reply to one written range. Sheets only adds the cells when the request asks for them."""
         reply = {"updatedRange": a1}
         if body.get("includeValuesInResponse"):
-            read = _Values(self).get(range=a1, valueRenderOption=body.get("responseValueRenderOption", "FORMATTED_VALUE"))
+            render = body.get("responseValueRenderOption", "FORMATTED_VALUE")
+            read = _Values(self).get(range=a1, valueRenderOption=render, is_request=False)
             reply["updatedData"] = read.execute()
         return reply
 
@@ -165,10 +180,13 @@ class _Values:
     def __init__(self, sheets):
         self.sheets = sheets
 
-    def get(self, spreadsheetId=None, range=None, valueRenderOption="FORMATTED_VALUE"):
+    def get(self, spreadsheetId=None, range=None, valueRenderOption="FORMATTED_VALUE", is_request=True):
+        """`is_request` is False for the cells a write's reply includes, which isn't a read request."""
         a1 = range
 
         def run():
+            if is_request:
+                self.sheets.reads.append(a1)
             self.sheets._require_read()
             title, cells = self.sheets._parse(a1)
             self.sheets.on_read(title)
@@ -197,6 +215,8 @@ class _Values:
                 result.append(shown)
             while result and not result[-1]:
                 result.pop()
+            if is_request:
+                self.sheets.on_reply(title)
             return {"range": a1, "values": result} if result else {"range": a1}
         return _Request(run)
 
