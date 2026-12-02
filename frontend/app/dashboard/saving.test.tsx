@@ -191,6 +191,20 @@ it("deletes the lead that was shown", async () => {
   expect(server["Active Leads"]).toMatchObject([{ Company: "Globex" }]);
 });
 
+// Reported after the merge of main (b1c2f04): deleting on Follow-Ups didn't delete the row in the sheet
+it("deletes a lead from Follow-Ups in the sheet too", async () => {
+  const { server, user } = await open("followups", {
+    "Active Leads": [lead({ Company: "Acme", "Follow up date": "16-11-2026" }), lead({ Company: "Globex", _row_num: 3 })],
+  });
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  const row = within(await screen.findByRole("table")).getByText("Acme").closest("tr")!;
+
+  await user.click(within(row).getByTitle("Permanently delete lead row from Google Sheet & CRM"));
+
+  expect(await screen.findByText("Lead deleted successfully")).toBeTruthy();
+  expect(server["Active Leads"]).toMatchObject([{ Company: "Globex" }]);
+});
+
 it("doesn't delete a lead that changed after it was shown", async () => {
   const { server, user } = await open("active_leads", { "Active Leads": [lead({ Company: "Acme" })] });
   server["Active Leads"][0]._row_version = "someone else's version";
