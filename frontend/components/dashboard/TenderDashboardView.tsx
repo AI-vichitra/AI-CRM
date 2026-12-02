@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
-import { SheetData } from "../../lib/types";
-import { withChanges } from "../../lib/shown-lead";
+import { SheetData, GraphConfig } from "../../lib/types";
+import { formatDate } from "../../lib/formatDate";
 import TenderVisualsWidget from "./TenderVisualsWidget";
 import { 
   FileText, 
@@ -89,18 +89,16 @@ const parseDate = (val: any): Date | null => {
   return isNaN(parsed) ? null : new Date(parsed);
 };
 
-const formatDisplayDate = (val: any): string => {
-  if (!val) return "—";
-  const str = String(val).trim();
-  if (!str || str === "—" || str.toLowerCase() === "placeholder") return "—";
-  const d = parseDate(str);
-  if (!d) return str;
+// Format Date as DD-MM-YY
+const formatDateStr = (d: Date | null): string => {
+  if (!d) return "—";
   const dd = String(d.getDate()).padStart(2, "0");
   const mm = String(d.getMonth() + 1).padStart(2, "0");
   const yy = String(d.getFullYear()).slice(-2);
   return `${dd}-${mm}-${yy}`;
 };
 
+// Format Date for HTML date inputs (YYYY-MM-DD)
 const formatDateForInput = (val: any): string => {
   const d = parseDate(val);
   if (!d) return "";
@@ -172,7 +170,8 @@ export default function TenderDashboardView({
     const hl = h.toLowerCase().trim();
     return hl === "client" || hl.includes("client") || hl === "organization" || hl.includes("organization") || hl === "company";
   })
-    // The "Govt Tender" tab has no Client column. It keeps the issuing authority under "Tender Name".
+    // The "Govt Tender" sheet has no dedicated Organization/Client column — it stores
+    // the issuing authority's name under "Tender Name" instead.
     || headers.find(h => h.toLowerCase().trim() === "tender name")
     || "Client";
   const orgCol = clientCol;
@@ -186,10 +185,16 @@ export default function TenderDashboardView({
   const nameCol = headers.find(h => h.toLowerCase().trim() === "requirement")
     || headers.find(h => {
       const hl = h.toLowerCase().trim();
-      // "Tender Name" is only the tender's name if it isn't the authority's column above.
+      // Only treat "Tender Name" as the description if it wasn't already claimed
+      // above as the organization column (the "Govt Tender" sheet reuses it for that).
       return (hl === "tender name" || hl.includes("tender name") || hl.includes("project")) && h !== clientCol;
     })
     || "Tender Name";
+
+  const linkCol = headers.find(h => {
+    const hl = h.toLowerCase().trim();
+    return hl === "tender link" || hl.includes("tender link") || hl === "brief link" || hl.includes("brief link") || hl === "link" || hl.includes("link") || hl === "url";
+  }) || "";
 
   const categoryCol = headers.find(h => {
     const hl = h.toLowerCase().trim();
@@ -229,7 +234,10 @@ export default function TenderDashboardView({
     return d;
   }, []);
 
-  // Every row of the "Govt Tender" tab is a tender, so only hidden rows are left out, unless they're turned on.
+  // Filter tenders from rows (strictly where Source is 'Tender' and unhidden by default)
+  // Every row in the dedicated "Govt Tender" sheet is already a tender — no
+  // Source === "Tender" filtering needed here (that only applied when this view
+  // was fed the shared "Active Leads" sheet). Just respect the archived toggle.
   const tenderRows = useMemo(() => {
     if (!sheetData?.rows) return [];
     return sheetData.rows.filter(row => includeArchivedTenders || !row._is_hidden);
@@ -238,7 +246,9 @@ export default function TenderDashboardView({
   // Process tenders with normalized fields, parsed submission dates, and days remaining countdown
   const processedTenders = useMemo<ProcessedTender[]>(() => {
     return tenderRows.map(row => {
-      const rawStage = String(row[stageCol] || "Tender Identified");
+      // The "Govt Tender" sheet has no dedicated Stage column — derive the pipeline
+      // stage from Status instead when Stage is absent.
+      const rawStage = String(row[stageCol] || row[statusCol] || "Tender Identified");
       const normStage = normalizeTenderStage(rawStage);
       
       const subDate = parseDate(row[submissionDateCol]);
@@ -271,7 +281,7 @@ export default function TenderDashboardView({
         _valNum: valNum,
       };
     });
-  }, [tenderRows, stageCol, submissionDateCol, valueCol, today]);
+  }, [tenderRows, stageCol, statusCol, submissionDateCol, valueCol, today]);
 
   const filteredTenders = useMemo(() => {
     return processedTenders.filter(t => {
@@ -730,10 +740,13 @@ export default function TenderDashboardView({
               {filteredTenders.length > 0 ? (
                 filteredTenders.map((tender, idx) => {
                   const rowNum = tender["_row_num"] || tender[idCol];
-                  const tenderId = String(tender[idCol] || `TND-${1000 + Number(rowNum)}`);
+                  // The sheet has no Tender ID column — show the row number rather
+                  // than fabricating an ID that looks like a real reference number.
+                  const tenderId = tender[idCol] ? String(tender[idCol]) : "—";
                   const client = String(tender[clientCol] || tender["Client"] || tender["Organization"] || tender["Company"] || "—");
                   const dateOfEntry = tender[dateOfEntryCol] || tender["Date of Entry"] || tender["Publish Date"] || tender["Date"] || "—";
                   const tenderName = String(tender[nameCol] || tender["Tender Name"] || "Unnamed Tender");
+                  const tenderLink = String(tender[linkCol] || "").trim();
                   const category = String(tender[categoryCol] || tender["Category"] || tender["Type of Project"] || "—");
                   const rawVal = tender[valueCol];
                   const submissionDate = tender[submissionDateCol] || tender["Submission Date"] || tender["Last Submission Date"] || tender["Deadline"] || "—";
@@ -757,7 +770,7 @@ export default function TenderDashboardView({
                       }`}
                     >
                       {/* 1. Tender ID */}
-                      <td className="py-3 px-4 font-mono font-semibold text-gray-900 dark:text-white whitespace-nowrap">
+                      <td className="py-3 px-4 font-semibold text-gray-900 dark:text-white whitespace-nowrap">
                         {tenderId}
                       </td>
 
@@ -768,18 +781,32 @@ export default function TenderDashboardView({
 
                       {/* 3. Date of Entry */}
                       <td className="py-3 px-4 font-mono text-gray-700 dark:text-gray-300 whitespace-nowrap">
-                        {formatDisplayDate(dateOfEntry)}
+                        {formatDate(dateOfEntry)}
                       </td>
 
                       {/* 4. Tender Name */}
                       <td className="py-3 px-4 font-bold text-gray-900 dark:text-white max-w-[240px]">
-                        <button
-                          onClick={() => setDetailTender(tender)}
-                          className="hover:text-amber-500 transition-colors text-left font-bold cursor-pointer block truncate"
-                          title="Open Tender Detail Page"
-                        >
-                          {tenderName}
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            onClick={() => setDetailTender(tender)}
+                            className="hover:text-amber-500 transition-colors text-left font-bold cursor-pointer truncate"
+                            title="Open Tender Detail Page"
+                          >
+                            {tenderName}
+                          </button>
+                          {tenderLink && (
+                            <a
+                              href={tenderLink}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              className="text-gray-400 hover:text-amber-500 transition-colors shrink-0"
+                              title="Open tender source link"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          )}
+                        </div>
                         {location && (
                           <span className="text-[10px] text-gray-400 font-normal flex items-center gap-1 mt-0.5">
                             <MapPin className="w-2.5 h-2.5" />
@@ -791,11 +818,11 @@ export default function TenderDashboardView({
                       {/* 5. Category */}
                       <td className="py-3 px-4 whitespace-nowrap">
                         {category && category !== "—" ? (
-                          <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-gray-100 dark:bg-white/5 text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-white/5">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-gray-100 dark:bg-white/5 text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-white/5">
                             {category}
                           </span>
                         ) : (
-                          <span className="text-gray-400 font-mono">—</span>
+                          <span className="text-gray-400">—</span>
                         )}
                       </td>
 
@@ -806,7 +833,7 @@ export default function TenderDashboardView({
 
                       {/* 7. Submission Date */}
                       <td className="py-3 px-4 font-mono text-gray-700 dark:text-gray-300 whitespace-nowrap">
-                        <div>{formatDisplayDate(submissionDate)}</div>
+                        <div>{formatDate(submissionDate)}</div>
                         {daysRemaining !== null && (
                           daysRemaining < 0 ? (
                             <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300 mt-0.5">
@@ -824,7 +851,7 @@ export default function TenderDashboardView({
 
                       {/* 8. Bid Opening Date */}
                       <td className="py-3 px-4 font-mono text-gray-700 dark:text-gray-300 whitespace-nowrap">
-                        {formatDisplayDate(bidOpeningDate)}
+                        {formatDate(bidOpeningDate)}
                       </td>
 
                       {/* 9. Stage */}
@@ -833,15 +860,7 @@ export default function TenderDashboardView({
                           disabled={updatingId === rowNum}
                           value={stage}
                           onChange={(e) => handleUpdateStage(tender, e.target.value as TenderStage)}
-                          className={`text-[10px] font-mono font-semibold px-2 py-1 rounded-lg border outline-none cursor-pointer ${
-                            stage === "Won"
-                              ? "bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/40"
-                              : stage === "Lost"
-                              ? "bg-rose-50 text-rose-700 border-rose-300 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/40"
-                              : stage === "Submitted"
-                              ? "bg-purple-50 text-purple-700 border-purple-300 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800/40"
-                              : "bg-gray-50 text-gray-800 border-gray-200 dark:bg-[#161622] dark:text-gray-200 dark:border-white/10"
-                          }`}
+                          className="w-full min-w-[130px] max-w-[175px] bg-white dark:bg-[#161622] text-gray-800 dark:text-gray-200 border border-gray-250 dark:border-white/10 rounded-lg px-2.5 py-1 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer shadow-xs hover:border-gray-400 dark:hover:border-white/20 transition-all"
                         >
                           {TENDER_STAGES.map(s => (
                             <option key={s} value={s}>{s}</option>
@@ -855,17 +874,7 @@ export default function TenderDashboardView({
                           disabled={updatingId === rowNum}
                           value={statusVal || ""}
                           onChange={(e) => handleUpdateStatus(tender, e.target.value)}
-                          className={`text-[10px] font-mono font-semibold px-2 py-1 rounded-lg border outline-none cursor-pointer ${
-                            statusVal.toLowerCase() === "hot"
-                              ? "bg-rose-50 text-rose-700 border-rose-300 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/40"
-                              : statusVal.toLowerCase() === "warm"
-                              ? "bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/40"
-                              : statusVal.toLowerCase() === "cold"
-                              ? "bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800/40"
-                              : statusVal.toLowerCase() === "active" || statusVal.toLowerCase() === "won"
-                              ? "bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/40"
-                              : "bg-gray-50 text-gray-800 border-gray-200 dark:bg-[#161622] dark:text-gray-200 dark:border-white/10"
-                          }`}
+                          className="w-full min-w-[120px] max-w-[155px] bg-white dark:bg-[#161622] text-gray-800 dark:text-gray-200 border border-gray-250 dark:border-white/10 rounded-lg px-2.5 py-1 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer shadow-xs hover:border-gray-400 dark:hover:border-white/20 transition-all"
                         >
                           <option value="">-- Status --</option>
                           <option value="Hot">Hot</option>
@@ -911,11 +920,22 @@ export default function TenderDashboardView({
                   <h3 className="font-bold text-base text-gray-900 dark:text-white flex items-center gap-2">
                     {detailTender[nameCol] || "Tender Record"}
                     <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-gray-100 dark:bg-white/5 text-gray-700 dark:text-gray-300">
-                      {detailTender[idCol] || `TND-${detailTender["_row_num"]}`}
+                      {detailTender[idCol] || "—"}
                     </span>
                   </h3>
-                  <p className="text-xs text-gray-400 dark:text-[#888899] mt-0.5">
+                  <p className="text-xs text-gray-400 dark:text-[#888899] mt-0.5 flex items-center gap-2">
                     Authority: <strong className="text-gray-700 dark:text-gray-200 font-semibold">{detailTender[orgCol] || "Unassigned"}</strong>
+                    {String(detailTender[linkCol] || "").trim() && (
+                      <a
+                        href={String(detailTender[linkCol]).trim()}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 hover:underline"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        Source
+                      </a>
+                    )}
                   </p>
                 </div>
               </div>
@@ -1015,7 +1035,7 @@ export default function TenderDashboardView({
                       Date of Entry
                     </span>
                     <p className="text-xs font-mono font-semibold text-gray-900 dark:text-white">
-                      {detailTender[dateOfEntryCol] || detailTender[publishDateCol] || "—"}
+                      {formatDate(detailTender[dateOfEntryCol] || detailTender[publishDateCol])}
                     </p>
                   </div>
 
@@ -1026,7 +1046,7 @@ export default function TenderDashboardView({
                       Submission Date
                     </span>
                     <p className="text-xs font-mono font-semibold text-rose-600 dark:text-rose-400">
-                      {detailTender[submissionDateCol] || "—"}
+                      {formatDate(detailTender[submissionDateCol])}
                     </p>
                   </div>
 
@@ -1037,7 +1057,7 @@ export default function TenderDashboardView({
                       Bid Opening Date
                     </span>
                     <p className="text-xs font-mono font-semibold text-purple-600 dark:text-purple-400">
-                      {detailTender[bidOpeningDateCol] || "—"}
+                      {formatDate(detailTender[bidOpeningDateCol])}
                     </p>
                   </div>
 

@@ -157,7 +157,7 @@ export default function RevenueAnalysisWidget({ sheetData }: RevenueAnalysisWidg
         <div className="py-2.5 px-3.5 rounded-2xl border border-gray-200/90 dark:border-white/10 bg-white dark:bg-[#111118] flex flex-col justify-between shadow-xs transition-all min-h-[68px]">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold text-gray-500 dark:text-[#888899] uppercase tracking-wider font-sans truncate">
-              {hasRevenueData ? "TOTAL EST. REVENUE" : "ACTIVE PIPELINE"}
+              TOTAL EST. REVENUE
             </span>
             <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 font-mono px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-500/10 shrink-0">
               Live
@@ -166,9 +166,9 @@ export default function RevenueAnalysisWidget({ sheetData }: RevenueAnalysisWidg
           <div className="mt-1 flex items-center">
             <span
               className="text-sm sm:text-base font-bold text-gray-900 dark:text-white font-sans tracking-tight truncate block"
-              title={hasRevenueData ? formatCurrency(totalEstimatedRevenue) : `${totalRowsCount} Leads`}
+              title={formatCurrency(totalEstimatedRevenue)}
             >
-              {hasRevenueData ? formatCurrency(totalEstimatedRevenue) : `${totalRowsCount} Leads`}
+              {formatCurrency(totalEstimatedRevenue)}
             </span>
           </div>
         </div>
@@ -187,35 +187,21 @@ export default function RevenueAnalysisWidget({ sheetData }: RevenueAnalysisWidg
           <div className="mt-1 flex items-center justify-between gap-3">
             <span
               className="text-sm sm:text-base font-bold text-gray-900 dark:text-white font-sans tracking-tight truncate shrink-0"
-              title={hasRevenueData ? formatCurrency(hotRevenue) : `${hotCount} Leads`}
+              title={formatCurrency(hotRevenue)}
             >
-              {hasRevenueData ? formatCurrency(hotRevenue) : `${hotCount} Leads`}
+              {formatCurrency(hotRevenue)}
             </span>
             <div className="flex items-center gap-2 flex-1 max-w-[130px]">
               <div className="w-full bg-gray-200/80 dark:bg-white/10 h-1.5 rounded-full overflow-hidden">
                 <div
                   className="bg-[#FF1744] h-full rounded-full transition-all duration-500"
                   style={{
-                    width: `${
-                      hasRevenueData
-                        ? totalEstimatedRevenue > 0
-                          ? (hotRevenue / totalEstimatedRevenue) * 100
-                          : 0
-                        : totalRowsCount > 0
-                        ? (hotCount / totalRowsCount) * 100
-                        : 0
-                    }%`,
+                    width: `${totalEstimatedRevenue > 0 ? (hotRevenue / totalEstimatedRevenue) * 100 : 0}%`,
                   }}
                 />
               </div>
               <span className="text-[10px] text-gray-400 dark:text-[#888899] font-mono shrink-0">
-                {hasRevenueData
-                  ? totalEstimatedRevenue > 0
-                    ? ((hotRevenue / totalEstimatedRevenue) * 100).toFixed(1)
-                    : 0
-                  : totalRowsCount > 0
-                  ? ((hotCount / totalRowsCount) * 100).toFixed(1)
-                  : 0}
+                {totalEstimatedRevenue > 0 ? ((hotRevenue / totalEstimatedRevenue) * 100).toFixed(1) : 0}
                 %
               </span>
             </div>
@@ -236,35 +222,21 @@ export default function RevenueAnalysisWidget({ sheetData }: RevenueAnalysisWidg
           <div className="mt-1 flex items-center justify-between gap-3">
             <span
               className="text-sm sm:text-base font-bold text-gray-900 dark:text-white font-sans tracking-tight truncate shrink-0"
-              title={hasRevenueData ? formatCurrency(warmRevenue) : `${warmCount} Leads`}
+              title={formatCurrency(warmRevenue)}
             >
-              {hasRevenueData ? formatCurrency(warmRevenue) : `${warmCount} Leads`}
+              {formatCurrency(warmRevenue)}
             </span>
             <div className="flex items-center gap-2 flex-1 max-w-[130px]">
               <div className="w-full bg-gray-200/80 dark:bg-white/10 h-1.5 rounded-full overflow-hidden">
                 <div
                   className="bg-[#FFD600] h-full rounded-full transition-all duration-500"
                   style={{
-                    width: `${
-                      hasRevenueData
-                        ? totalEstimatedRevenue > 0
-                          ? (warmRevenue / totalEstimatedRevenue) * 100
-                          : 0
-                        : totalRowsCount > 0
-                        ? (warmCount / totalRowsCount) * 100
-                        : 0
-                    }%`,
+                    width: `${totalEstimatedRevenue > 0 ? (warmRevenue / totalEstimatedRevenue) * 100 : 0}%`,
                   }}
                 />
               </div>
               <span className="text-[10px] text-gray-400 dark:text-[#888899] font-mono shrink-0">
-                {hasRevenueData
-                  ? totalEstimatedRevenue > 0
-                    ? ((warmRevenue / totalEstimatedRevenue) * 100).toFixed(1)
-                    : 0
-                  : totalRowsCount > 0
-                  ? ((warmCount / totalRowsCount) * 100).toFixed(1)
-                  : 0}
+                {totalEstimatedRevenue > 0 ? ((warmRevenue / totalEstimatedRevenue) * 100).toFixed(1) : 0}
                 %
               </span>
             </div>

@@ -30,6 +30,7 @@ import { notesKey } from "../../lib/notes-key";
 import { useTouchedFields } from "../../lib/use-touched-fields";
 import { STAGE_OPTIONS, SOURCE_OPTIONS, REQUIREMENT_OPTIONS } from "../../lib/lead-options";
 import { Conversation } from "../../lib/types";
+import { formatDate } from "../../lib/formatDate";
 import { toast } from "sonner";
 
 interface ActionConversationModalProps {
@@ -548,12 +549,12 @@ export default function ActionConversationModal({
                 <span>POC: {editCogPoc || "Unassigned"} • {editSource || "Direct"}</span>
                 {editFollowUpDate && (
                   <span className="inline-flex items-center gap-1 text-[10px] font-mono font-medium text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-950/40 px-2 py-0.5 rounded-full border border-purple-200/50 dark:border-purple-800/30">
-                    Follow-up: {formatDisplayDate(editFollowUpDate)}
+                    Follow-up: {formatDate(editFollowUpDate)}
                   </span>
                 )}
                 {editDeadline && (
                   <span className="inline-flex items-center gap-1 text-[10px] font-mono font-medium text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 px-2 py-0.5 rounded-full border border-red-200/50 dark:border-red-800/30">
-                    Deadline: {formatDisplayDate(editDeadline)}
+                    Deadline: {formatDate(editDeadline)}
                   </span>
                 )}
               </div>
@@ -1316,7 +1317,7 @@ export default function ActionConversationModal({
                                     {c.conversation_type}
                                   </span>
                                   <span className="text-[11px] font-mono text-gray-500 bg-gray-50 dark:bg-white/5 px-2 py-0.5 rounded border border-gray-100 dark:border-white/5">
-                                    {formatDisplayDate(c.date)}
+                                    {formatDate(c.date)}
                                   </span>
                                   {c.created_at && (
                                     <span className="text-[11px] text-gray-400 font-mono">

@@ -28,6 +28,7 @@ import {
   X
 } from "lucide-react";
 import { toast } from "sonner";
+import { formatDate } from "../../lib/formatDate";
 
 interface FollowUpDashboardViewProps {
   sheetData: SheetData;
@@ -95,23 +96,7 @@ export const parseFollowUpDate = (dateVal: any): Date | null => {
   return isNaN(parsed) ? null : new Date(parsed);
 };
 
-export const formatDisplayDate = (dateVal: any): string => {
-  if (!dateVal) return "—";
-  if (dateVal instanceof Date) {
-    if (isNaN(dateVal.getTime())) return "—";
-    const yy = String(dateVal.getFullYear()).slice(-2);
-    const mm = String(dateVal.getMonth() + 1).padStart(2, "0");
-    const dd = String(dateVal.getDate()).padStart(2, "0");
-    return `${dd}-${mm}-${yy}`;
-  }
-  const parsed = parseFollowUpDate(dateVal);
-  if (!parsed) return String(dateVal).trim() || "—";
-  const yy = String(parsed.getFullYear()).slice(-2);
-  const mm = String(parsed.getMonth() + 1).padStart(2, "0");
-  const dd = String(parsed.getDate()).padStart(2, "0");
-  return `${dd}-${mm}-${yy}`;
-};
-
+// Format a date cleanly as DD/MM/YYYY for storage
 export const formatDateString = (d: Date): string => {
   const yyyy = d.getFullYear();
   const mm = String(d.getMonth() + 1).padStart(2, "0");
@@ -1089,7 +1074,7 @@ export default function FollowUpDashboardView({
                   const poc = String(lead[pocCol] || "Unassigned");
                   const stage = String(lead[stageCol] || "");
                   const dateStr = getFollowUpVal(lead);
-                  const displayDate = formatDisplayDate(lead._parsedDate || dateStr);
+                  const displayDate = formatDate(lead._parsedDate || dateStr);
                   const daysDiff = lead._daysDiff;
                   const noteText = getCombinedNotes(lead);
 

@@ -2,7 +2,8 @@
 
 import React, { useState, useMemo } from "react";
 import { SheetData } from "../../lib/types";
-import { 
+import { formatDate } from "../../lib/formatDate";
+import {
   Send, 
   TrendingUp, 
   CheckCircle2, 
@@ -106,19 +107,6 @@ const parseDate = (dateVal: any): Date | null => {
   }
   const parsed = Date.parse(dateStr);
   return isNaN(parsed) ? null : new Date(parsed);
-};
-
-// Helper to format date cleanly as DD-MM-YY
-const formatDisplayDate = (dateVal: any): string => {
-  if (!dateVal) return "—";
-  const dateStr = String(dateVal).trim();
-  if (!dateStr || dateStr === "—" || dateStr.toLowerCase() === "placeholder") return "—";
-  const parsed = parseDate(dateStr);
-  if (!parsed) return dateStr;
-  const yy = String(parsed.getFullYear()).slice(-2);
-  const mm = String(parsed.getMonth() + 1).padStart(2, "0");
-  const dd = String(parsed.getDate()).padStart(2, "0");
-  return `${dd}-${mm}-${yy}`;
 };
 
 // Calculate proposal aging in days
@@ -762,7 +750,7 @@ export default function ProposalTrackerView({
                           ) : "—"}
                         </td>
                         <td className="py-3 px-4 font-mono text-gray-600 dark:text-gray-300">
-                          {formatDisplayDate(dateVal)}
+                          {formatDate(dateVal)}
                         </td>
                         <td className="py-3 px-4">
                           {aging !== null ? (

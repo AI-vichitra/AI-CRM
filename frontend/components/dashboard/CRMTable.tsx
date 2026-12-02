@@ -22,7 +22,7 @@ import { OWNER_EMAIL_COLUMNS } from "../../lib/owner-email";
 import { notesKey } from "../../lib/notes-key";
 import { STAGE_OPTIONS } from "../../lib/lead-options";
 import { Conversation } from "../../lib/types";
-import { parseDate } from "../../lib/parse-date";
+import { formatDate } from "../../lib/formatDate";
 
 interface CRMTableProps {
   headers: string[];
@@ -85,20 +85,61 @@ const getCampaignIcon = (name: string) => {
   );
 };
 
-const formatDisplayDate = (dateVal: any): string => {
-  if (!dateVal) return "—";
+// Helper to parse dates like DD/MM/YYYY, DD-MM-YYYY, or YYYY-MM-DD
+const parseDate = (dateVal: any): Date | null => {
+  if (!dateVal) return null;
   const dateStr = String(dateVal).trim();
-  if (!dateStr || dateStr === "—" || dateStr.toLowerCase() === "placeholder") return "—";
-  
-  const parsed = parseDate(dateStr);
-  if (!parsed) return dateStr;
-  
-  const yy = String(parsed.getFullYear()).slice(-2);
-  const mm = String(parsed.getMonth() + 1).padStart(2, '0');
-  const dd = String(parsed.getDate()).padStart(2, '0');
-  return `${dd}-${mm}-${yy}`;
+  if (!dateStr || dateStr === "—" || dateStr.toLowerCase() === "placeholder") return null;
+
+  // Handle Excel/Sheets serial numbers (e.g. 46216)
+  const numVal = Number(dateStr);
+  if (!isNaN(numVal) && numVal >= 30000 && numVal <= 65000) {
+    const utcDate = new Date((numVal - 25569) * 86400 * 1000);
+    return new Date(utcDate.getUTCFullYear(), utcDate.getUTCMonth(), utcDate.getUTCDate());
+  }
+
+  const datePart = dateStr.split(/\s+/)[0];
+  const parts = datePart.split(/[-/.]/);
+  if (parts.length === 3) {
+    const p0 = parseInt(parts[0], 10);
+    const p1 = parseInt(parts[1], 10);
+    const p2 = parseInt(parts[2], 10);
+
+    if (!isNaN(p0) && !isNaN(p1) && !isNaN(p2)) {
+      // YYYY-MM-DD
+      if (parts[0].length === 4) {
+        return new Date(p0, p1 - 1, p2);
+      }
+      // DD-MM-YYYY or DD/MM/YYYY
+      if (parts[2].length === 4) {
+        if (p0 <= 12 && p1 > 12) {
+          return new Date(p2, p0 - 1, p1);
+        }
+        return new Date(p2, p1 - 1, p0);
+      }
+      // DD-MM-YY or DD/MM/YY
+      if (parts[2].length === 2) {
+        const yr = p2 < 50 ? 2000 + p2 : 1900 + p2;
+        if (p0 <= 12 && p1 > 12) {
+          return new Date(yr, p0 - 1, p1);
+        }
+        return new Date(yr, p1 - 1, p0);
+      }
+    }
+  }
+  const parsed = Date.parse(dateStr);
+  return isNaN(parsed) ? null : new Date(parsed);
 };
 
+// Helper to retrieve or generate a unique Lead ID
+const getLeadId = (row: Record<string, any>): string => {
+  if (row["Lead ID"]) return String(row["Lead ID"]);
+  const rowNum = row._row_num;
+  if (!rowNum) return "—";
+  return `COG-${1000 + Number(rowNum)}`;
+};
+
+// Helper to retrieve row source value
 const getRowSource = (row: Record<string, any>): string => {
   for (const [k, v] of Object.entries(row)) {
     const kLower = k.toLowerCase().trim();
@@ -672,7 +713,7 @@ export default function CRMTable({
                       if (isDate && cellVal.trim() !== "") {
                         return (
                           <span className="font-mono text-gray-700 dark:text-[#dedee5]">
-                            {formatDisplayDate(cellVal)}
+                            {formatDate(cellVal)}
                           </span>
                         );
                       }
@@ -943,7 +984,7 @@ function LeadDetailsModal({
   const rowSource = lead["Lead Source"] || lead["Lead Type"] || getRowSource(lead) || "—";
   const rowStatus = getRowStatus(lead);
   const rawDate = getRowVal(lead, "Date") || "";
-  const dateVal = formatDisplayDate(rawDate);
+  const dateVal = formatDate(rawDate);
   const pocName = lead["POC Name"] || lead["Name"] || "—";
   const contactNo = lead["Contact No."] || lead["Phone"] || "—";
   const emailVal = lead["Email Id"] || lead["Email"] || "—";
@@ -1136,7 +1177,7 @@ function LeadDetailsModal({
                     Follow-up Date
                   </span>
                   <p className="text-xs font-bold text-gray-900 dark:text-white font-mono mt-0.5">
-                    {followUpDateVal ? formatDisplayDate(followUpDateVal) : "—"}
+                    {followUpDateVal ? formatDate(followUpDateVal) : "—"}
                   </p>
                 </div>
               </div>
@@ -1149,7 +1190,7 @@ function LeadDetailsModal({
                     Deadline Date
                   </span>
                   <p className="text-xs font-bold text-gray-900 dark:text-white font-mono mt-0.5">
-                    {deadlineDateVal ? formatDisplayDate(deadlineDateVal) : "—"}
+                    {deadlineDateVal ? formatDate(deadlineDateVal) : "—"}
                   </p>
                 </div>
               </div>

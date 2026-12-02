@@ -24,7 +24,66 @@ import { parseDate } from "../../lib/parse-date";
 import { changeShown, leadAfterSave, undoChanges, withChanges } from "../../lib/shown-lead";
 import { SheetData, DashboardSummary, GraphConfig } from "../../lib/types";
 import { toast } from "sonner";
-import { RefreshCw, Bell, X, Eye, EyeOff } from "lucide-react";
+import { RefreshCw, Search, Bell, X, AlertCircle, Eye, EyeOff } from "lucide-react";
+
+// Helper to parse dates like DD/MM/YYYY, DD-MM-YYYY, or YYYY-MM-DD
+const parseDate = (dateVal: any): Date | null => {
+  if (!dateVal) return null;
+  const dateStr = String(dateVal).trim();
+  if (!dateStr || dateStr === "—" || dateStr.toLowerCase() === "placeholder") return null;
+
+  // Handle Excel/Sheets serial numbers (e.g. 46216)
+  const numVal = Number(dateStr);
+  if (!isNaN(numVal) && numVal >= 30000 && numVal <= 65000) {
+    const utcDate = new Date((numVal - 25569) * 86400 * 1000);
+    return new Date(utcDate.getUTCFullYear(), utcDate.getUTCMonth(), utcDate.getUTCDate());
+  }
+
+  // Normalize manual-entry typos around the date separators before splitting:
+  // stray spaces next to a separator (e.g. "21- 09-2026") and doubled separators
+  // (e.g. "14//07/26"), both seen in the live sheet.
+  const normalizedStr = dateStr
+    .replace(/\s*([-/.])\s*/g, "$1")
+    .replace(/([-/.])\1+/g, "$1");
+
+  const datePart = normalizedStr.split(/\s+/)[0];
+  const parts = datePart.split(/[-/.]/);
+  if (parts.length === 3) {
+    const p0 = parseInt(parts[0], 10);
+    const p1 = parseInt(parts[1], 10);
+    const p2 = parseInt(parts[2], 10);
+
+    if (!isNaN(p0) && !isNaN(p1) && !isNaN(p2)) {
+      // YYYY-MM-DD
+      if (parts[0].length === 4) {
+        return new Date(p0, p1 - 1, p2);
+      }
+      // DD-MM-YYYY or DD/MM/YYYY
+      if (parts[2].length === 4) {
+        if (p0 <= 12 && p1 > 12) {
+          return new Date(p2, p0 - 1, p1);
+        }
+        return new Date(p2, p1 - 1, p0);
+      }
+      // DD-MM-YY or DD/MM/YY
+      if (parts[2].length === 2) {
+        const yr = p2 < 50 ? 2000 + p2 : 1900 + p2;
+        if (p0 <= 12 && p1 > 12) {
+          return new Date(yr, p0 - 1, p1);
+        }
+        return new Date(yr, p1 - 1, p0);
+      }
+    }
+  }
+
+  const parsed = Date.parse(normalizedStr);
+  if (!isNaN(parsed)) return new Date(parsed);
+
+  // Genuinely unresolvable (e.g. "08/0725" — missing a separator, ambiguous).
+  // Don't let it vanish from date-filtered views without a trace.
+  console.warn(`[Dashboard] Unparseable date value "${dateVal}" — row excluded from date-range filters.`);
+  return null;
+};
 
 // Parses revenue-like cell values, including expressions like "10,00,000 + 27,00,000 (4,50,000 X 6)"
 const parseRevenueValue = (raw: any): number => {
@@ -199,6 +258,7 @@ function DashboardContent() {
 
   const [internalLeadsData, setInternalLeadsData] = useState<SheetData | null>(null);
   const [prLeadsData, setPrLeadsData] = useState<SheetData | null>(null);
+  // Government tender tracker data, from the separate "Govt Tender" sheet tab
   const [govtTenderData, setGovtTenderData] = useState<SheetData | null>(null);
   const [leadsTrendMonths, setLeadsTrendMonths] = useState<string>("6");
   const [leadsByChannelMonths, setLeadsByChannelMonths] = useState<string>("6");
@@ -227,7 +287,7 @@ function DashboardContent() {
         api.getAuthStatus().catch(() => null),
         api.getSheetData(bypassCache, "Internal Leads").catch(() => null),
         api.getSheetData(bypassCache, "PR Leads").catch(() => null),
-        withTenders ? api.getSheetData(bypassCache, GOVT_TENDER_TAB).catch(() => null) : null,
+        api.getSheetData(bypassCache, "Govt Tender").catch(() => null),
       ]);
       // Opening another screen starts its own load, so this reply must not replace that screen's leads.
       if (leadsTab !== currentTab.current) return;
@@ -255,12 +315,9 @@ function DashboardContent() {
       if (keep) return true; // Tells the caller the leads on screen weren't replaced
       setSummary(sum);
       setSheetData(data);
-      // If only these failed, their saved local leads would be added to the real ones, so keep the last good ones.
-      const lastGood = (reply: SheetData | null) => (old: SheetData | null) =>
-        data.error ? reply : [reply, old].find(d => d && !d.error) ?? null;
-      setInternalLeadsData(lastGood(internalData));
-      setPrLeadsData(lastGood(prData));
-      if (withTenders) setGovtTenderData(lastGood(govtData && { ...govtData, rows: govtData.rows.filter(isGovtTender) }));
+      setInternalLeadsData(internalData);
+      setPrLeadsData(prData);
+      setGovtTenderData(govtData);
       if (authStatus?.authenticated) {
         let cleanName = authStatus.name || "";
         if (!cleanName && authStatus.email) {
@@ -393,8 +450,8 @@ function DashboardContent() {
 
     try {
       setRefreshing(true);
-      const targetTabRange = row._sheet_tab || leadsTabFor(tab);
-      await api.deleteLead(rowNum, targetTabRange, row._row_version);
+      const targetTabRange = row._sheet_tab || (tab === "pr_leads" ? "PR Leads" : tab === "tenders" ? "Govt Tender" : "Active Leads");
+      await api.deleteLead(rowNum, targetTabRange);
       toast.success("Lead deleted successfully");
       await loadData(false, true);
     } catch (err: any) {
@@ -409,11 +466,12 @@ function DashboardContent() {
     let shown: Record<string, any> | undefined;
     try {
       setRefreshing(true);
-      // Add and edit forms both save through here, and the last opened lead stays in state after
-      // its window closes. Only the submitted data says which row and tab this save is for.
-      const targetRowNum = leadDataInput._row_num;
-      const isNewTender = !leadDataInput._sheet_tab && tab === "tenders";
-      const targetTabRange = leadDataInput._sheet_tab || (isNewTender ? GOVT_TENDER_TAB : leadsTabFor(tab));
+      const targetRowNum =
+        leadDataInput._row_num ||
+        (selectedActionLead && selectedActionLead._row_num) ||
+        (selectedLead && selectedLead._row_num);
+
+      const targetTabRange = ((leadDataInput._sheet_tab || (selectedActionLead && selectedActionLead._sheet_tab) || (selectedLead && selectedLead._sheet_tab)) || (tab === "pr_leads" ? "PR Leads" : tab === "tenders" ? "Govt Tender" : "Active Leads"));
 
       if (targetRowNum) {
         const updated = leadAfterSave(leadDataInput, await api.updateLead(targetRowNum, leadDataInput, targetTabRange));
@@ -713,6 +771,8 @@ function DashboardContent() {
     const outboundCount = visibleAll.filter(row => isRowOutbound(row)).length;
     const inboundCount = visibleAll.filter(row => isRowInbound(row)).length;
     // Government tenders are the "Govt Tender" tab's rows, not Active Leads rows whose Source is "Tender".
+    // Government tenders live in their own dedicated "Govt Tender" sheet, not as
+    // Source === "Tender" rows within Active Leads.
     const govtCount = (govtTenderData?.rows || []).filter(row => (includeArchived || !row._is_hidden) && inRange(row, govtDateCol)).length;
     const prCount = (prLeadsData?.rows || []).filter(row => (includeArchived || !row._is_hidden) && inRange(row, prDateCol)).length;
 
@@ -854,6 +914,8 @@ function DashboardContent() {
     const inboundRows = allLeadsRows.filter(r => (includeArchived || !r._is_hidden) && isRowInbound(r));
     const prRows = (prLeadsData?.rows || []).filter(r => includeArchived || !r._is_hidden);
     // Government tenders are the "Govt Tender" tab's rows, not Active Leads rows whose Source is "Tender".
+    // Government tenders live in their own dedicated "Govt Tender" sheet, not as
+    // Source === "Tender" rows within Active Leads.
     const govtRows = (govtTenderData?.rows || []).filter(r => includeArchived || !r._is_hidden);
 
     const outboundDateCol = sheetData?.headers.find(h => h.toLowerCase().includes("date")) || "";
@@ -864,7 +926,7 @@ function DashboardContent() {
     const outboundRevenueCol = findRevenueHeader(sheetData?.headers);
     const inboundRevenueCol = findRevenueHeader(internalLeadsData?.headers) || outboundRevenueCol;
     const prRevenueCol = findRevenueHeader(prLeadsData?.headers);
-    // The "Govt Tender" tab has no revenue column, so this is usually 0.
+    // The "Govt Tender" sheet has no revenue column — this legitimately sums to 0.
     const govtRevenueCol = findRevenueHeader(govtTenderData?.headers);
 
     const sumRevenueForMonth = (rows: Record<string, any>[], dateCol: string, revenueCol: string, m: { year: number; month: number }) => {
@@ -892,6 +954,8 @@ function DashboardContent() {
     const outboundRows = allLeadsRows.filter(r => (includeArchived || !r._is_hidden) && isRowOutbound(r));
     const inboundRows = allLeadsRows.filter(r => (includeArchived || !r._is_hidden) && isRowInbound(r));
     const prRows = (prLeadsData?.rows || []).filter(r => includeArchived || !r._is_hidden);
+    // Government tenders live in their own dedicated "Govt Tender" sheet, not as
+    // Source === "Tender" rows within Active Leads.
     const govtRows = (govtTenderData?.rows || []).filter(r => includeArchived || !r._is_hidden);
 
     const outboundDateCol = sheetData?.headers.find(h => h.toLowerCase().includes("date")) || "";
@@ -1053,9 +1117,9 @@ function DashboardContent() {
             defaultCogPoc={currentUser?.name}
           />
         </>
-      ) : tab === "tenders" && sheetData ? (
+      ) : tab === "tenders" ? (
         <TenderDashboardView
-          sheetData={govtTenderData ?? { headers: [], rows: [], total: 0, configured: true }}
+          sheetData={govtTenderData || { headers: [], rows: [], total: 0, configured: true }}
           onRefresh={handleRefresh}
           onSaveLead={saveLead}
           onDeleteLead={handleDeleteLead}
@@ -1288,8 +1352,8 @@ function DashboardContent() {
           {/* Trends: Revenue & Lead by Channel over time */}
           <DashboardSection title="Trends">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <LeadsTrendWidget data={leadsTrendData} rangeMonths={leadsTrendMonths} onRangeMonthsChange={setLeadsTrendMonths} />
               <LeadsByChannelWidget data={leadsByChannelData} rangeMonths={leadsByChannelMonths} onRangeMonthsChange={setLeadsByChannelMonths} />
+              <LeadsTrendWidget data={leadsTrendData} rangeMonths={leadsTrendMonths} onRangeMonthsChange={setLeadsTrendMonths} />
             </div>
           </DashboardSection>
 
