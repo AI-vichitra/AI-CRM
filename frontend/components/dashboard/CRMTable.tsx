@@ -19,6 +19,7 @@ import {
 import ColumnManager from "./ColumnManager";
 import { api } from "../../lib/api";
 import { Conversation } from "../../lib/types";
+import { formatDate } from "../../lib/formatDate";
 
 interface CRMTableProps {
   headers: string[];
@@ -127,21 +128,6 @@ const parseDate = (dateVal: any): Date | null => {
   return isNaN(parsed) ? null : new Date(parsed);
 };
 
-// Helper to format date cleanly as DD-MM-YY
-const formatDisplayDate = (dateVal: any): string => {
-  if (!dateVal) return "—";
-  const dateStr = String(dateVal).trim();
-  if (!dateStr || dateStr === "—" || dateStr.toLowerCase() === "placeholder") return "—";
-  
-  const parsed = parseDate(dateStr);
-  if (!parsed) return dateStr;
-  
-  const yy = String(parsed.getFullYear()).slice(-2);
-  const mm = String(parsed.getMonth() + 1).padStart(2, '0');
-  const dd = String(parsed.getDate()).padStart(2, '0');
-  return `${dd}-${mm}-${yy}`;
-};
-
 // Helper to retrieve or generate a unique Lead ID
 const getLeadId = (row: Record<string, any>): string => {
   if (row["Lead ID"]) return String(row["Lead ID"]);
@@ -176,6 +162,13 @@ const getRowVal = (row: Record<string, any>, colName: string): any => {
   }
   if (colName === "Company" && row["Company Name"]) return row["Company Name"];
   if (colName === "Company Name" && row["Company"]) return row["Company"];
+  if (colName === "Tender ID" && (row["Tender ID"] || row["Lead ID"])) return row["Tender ID"] || row["Lead ID"];
+  if (colName === "Client" && (row["Client"] || row["Organization"] || row["Company"])) return row["Client"] || row["Organization"] || row["Company"];
+  if (colName === "Date of Entry" && (row["Date of Entry"] || row["Publish Date"] || row["Date"])) return row["Date of Entry"] || row["Publish Date"] || row["Date"];
+  if (colName === "Tender Name" && (row["Tender Name"] || row["Requirement"])) return row["Tender Name"] || row["Requirement"];
+  if (colName === "Tender Value" && (row["Tender Value"] || row["Value"] || row["Revenue Estimations"])) return row["Tender Value"] || row["Value"] || row["Revenue Estimations"];
+  if (colName === "Submission Date" && (row["Submission Date"] || row["Last Submission Date"] || row["Deadline"])) return row["Submission Date"] || row["Last Submission Date"] || row["Deadline"];
+  if (colName === "Bid Opening Date" && (row["Bid Opening Date"] || row["Follow up date"])) return row["Bid Opening Date"] || row["Follow up date"];
   if (colName === "Status" || colName === "Lead") {
     if (row["Status"] && String(row["Status"]).trim()) return row["Status"];
     if (row["Lead"] && String(row["Lead"]).trim()) return row["Lead"];
@@ -288,7 +281,7 @@ export default function CRMTable({
 
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
-  const [rowsPerPage, setRowsPerPage] = useState(8);
+  const [rowsPerPage, setRowsPerPage] = useState(50);
 
   // Dynamic Filters based on headers
   const typeColumn = headers.find(h => h.toLowerCase().includes("type") || h.toLowerCase().includes("channel"));
@@ -349,20 +342,19 @@ export default function CRMTable({
     // Date, Company Name, Requirement, Source, Stage, Status, Cog POC
     activeCols = ["Date", "Company", "Requirement", "Source", "Stage", "Status", "Cog POC"];
   } else if (isTenderDashboard) {
-    // For Tender Dashboard, remove specific columns
-    activeCols = activeCols.filter(col => {
-      const colLower = col.toLowerCase().trim();
-      if (
-        colLower === "source" || 
-        colLower === "sources" || 
-        colLower.includes("poc email") ||
-        colLower === "email" ||
-        colLower.includes("message from prospect")
-      ) {
-        return false;
-      }
-      return true;
-    });
+    // For Tender Dashboard (Government tab), strictly display the 10 requested columns
+    activeCols = [
+      "Tender ID",
+      "Client",
+      "Date of Entry",
+      "Tender Name",
+      "Category",
+      "Tender Value",
+      "Submission Date",
+      "Bid Opening Date",
+      "Stage",
+      "Status",
+    ];
   }
 
   // Sorting logic
@@ -738,7 +730,7 @@ export default function CRMTable({
                       if (isDate && cellVal.trim() !== "") {
                         return (
                           <span className="font-mono text-gray-700 dark:text-[#dedee5]">
-                            {formatDisplayDate(cellVal)}
+                            {formatDate(cellVal)}
                           </span>
                         );
                       }
@@ -754,12 +746,21 @@ export default function CRMTable({
                       // Interactive Stage dropdown (Image 3)
                       if (isStage) {
                         const effectiveVal = getEffectiveVal(row, col).trim();
+                        // const stageOptions = [
+                        //   "Lead",
+                        //   "Contacted",
+                        //   "Proposal sent",
+                        //   "Proposal to be Sent",
+                        //   "Negotiation",
+                        //   "Won",
+                        //   "Lost",
+                        // ];
                         const stageOptions = [
-                          "Lead",
                           "Contacted",
-                          "Proposal sent",
-                          "Proposal to be Sent",
-                          "Negotiation",
+                          "Discovery",
+                          "Pitch",
+                          "Proposal",
+                          "Contract",
                           "Won",
                           "Lost",
                         ];
@@ -794,6 +795,7 @@ export default function CRMTable({
                           "Hot",
                           "Warm",
                           "Cold",
+                          "Trial",
                         ];
                         const matchedOpt = statusOptions.find(o => o.toLowerCase() === effectiveVal.toLowerCase());
                         const selectVal = matchedOpt || effectiveVal;
@@ -904,7 +906,7 @@ export default function CRMTable({
             {Math.min(indexOfLastRow, sortedRows.length)} of {sortedRows.length}{" "}
             entries
           </span>
-          <div className="flex items-center gap-1.5 text-xs">
+          {/* <div className="flex items-center gap-1.5 text-xs">
             <span className="text-[10px] uppercase tracking-wider text-gray-400 dark:text-[#555566]">Per Page:</span>
             <select
               value={rowsPerPage}
@@ -920,7 +922,7 @@ export default function CRMTable({
                 </option>
               ))}
             </select>
-          </div>
+          </div> */}
         </div>
 
         {totalPages > 1 && (
@@ -1021,7 +1023,7 @@ function LeadDetailsModal({
   const rowSource = lead["Lead Source"] || lead["Lead Type"] || getRowSource(lead) || "—";
   const rowStatus = getRowStatus(lead);
   const rawDate = getRowVal(lead, "Date") || "";
-  const dateVal = formatDisplayDate(rawDate);
+  const dateVal = formatDate(rawDate);
   const pocName = lead["POC Name"] || lead["Name"] || "—";
   const contactNo = lead["Contact No."] || lead["Phone"] || "—";
   const emailVal = lead["Email Id"] || lead["Email"] || "—";
@@ -1224,7 +1226,7 @@ function LeadDetailsModal({
                     Follow-up Date
                   </span>
                   <p className="text-xs font-bold text-gray-900 dark:text-white font-mono mt-0.5">
-                    {followUpDateVal ? formatDisplayDate(followUpDateVal) : "—"}
+                    {followUpDateVal ? formatDate(followUpDateVal) : "—"}
                   </p>
                 </div>
               </div>
@@ -1237,7 +1239,7 @@ function LeadDetailsModal({
                     Deadline Date
                   </span>
                   <p className="text-xs font-bold text-gray-900 dark:text-white font-mono mt-0.5">
-                    {deadlineDateVal ? formatDisplayDate(deadlineDateVal) : "—"}
+                    {deadlineDateVal ? formatDate(deadlineDateVal) : "—"}
                   </p>
                 </div>
               </div>
