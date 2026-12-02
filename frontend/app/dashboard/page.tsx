@@ -144,6 +144,9 @@ const isToday = (dateVal: any): boolean => {
 
 // Government tenders are kept in their own sheet tab, whose real title ends with a space.
 const GOVT_TENDER_TAB = "Govt Tender";
+// The user's decision (2 Dec 2026): new leads made in the CRM go to this tab. PR leads still go to "PR Leads",
+// with their copy in "Active Leads", so edits and deletes keep the two copies in step. Tenders go to their tab.
+const NEW_LEADS_TAB = "Active Leads from Sept";
 // Only that tab's rows are tenders. Without the tab, the server sends the main tab's rows instead, and while the
 // sheet can't be read, saved local leads, which have no tab.
 const isGovtTender = (row: Record<string, any>) => String(row._sheet_tab ?? "").trim().toLowerCase() === "govt tender";
@@ -419,7 +422,8 @@ function DashboardContent() {
       // (Restored after the merge of main, b1c2f04, which dropped isNewTender, so every add failed.)
       const targetRowNum = leadDataInput._row_num;
       const isNewTender = !leadDataInput._sheet_tab && tab === "tenders";
-      const targetTabRange = leadDataInput._sheet_tab || (isNewTender ? GOVT_TENDER_TAB : leadsTabFor(tab));
+      const newLeadTab = tab === "pr_leads" ? "PR Leads" : NEW_LEADS_TAB;
+      const targetTabRange = leadDataInput._sheet_tab || (isNewTender ? GOVT_TENDER_TAB : targetRowNum ? leadsTabFor(tab) : newLeadTab);
 
       if (targetRowNum) {
         const updated = leadAfterSave(leadDataInput, await api.updateLead(targetRowNum, leadDataInput, targetTabRange));

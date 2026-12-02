@@ -7,6 +7,9 @@ import { goToScreen, govtTender, govtTenderTab, lead, openDashboard, renderDashb
 
 vi.mock("@/lib/api");
 
+// The user's decision (2 Dec 2026): every new lead made in the CRM goes to this tab, except PR leads and tenders
+const NEW_LEADS_TAB = "Active Leads from Sept";
+
 const rowFor = (company: string) => screen.getByRole("button", { name: company }).closest("tr")!;
 
 async function editLead(user: UserEvent, company: string) {
@@ -35,19 +38,19 @@ describe("saving leads", () => {
   const sheets = { "Active Leads": [acme], "PR Leads": [herald] };
 
   // Broken by the merge of main (b1c2f04), which dropped the line that says whether the new lead is a tender
-  it("adds a new lead on Outbound", async () => {
+  it("adds a new lead on Outbound to Active Leads from Sept", async () => {
     const user = await openDashboard("active_leads", sheets);
 
     await addLead(user, "Newco");
 
     await waitFor(() => expect(api.addLead).toHaveBeenCalledTimes(1));
-    expect(api.addLead).toHaveBeenCalledWith(expect.objectContaining({ Company: "Newco" }), "Active Leads");
+    expect(api.addLead).toHaveBeenCalledWith(expect.objectContaining({ Company: "Newco" }), NEW_LEADS_TAB);
     expect(api.updateLead).not.toHaveBeenCalled();
   });
 
   it.each([
-    { edited: "Acme", from: "active_leads", addOn: "active_leads", savedTo: "Active Leads" },
-    { edited: "Herald", from: "pr_leads", addOn: "active_leads", savedTo: "Active Leads" },
+    { edited: "Acme", from: "active_leads", addOn: "active_leads", savedTo: NEW_LEADS_TAB },
+    { edited: "Herald", from: "pr_leads", addOn: "active_leads", savedTo: NEW_LEADS_TAB },
     { edited: "Acme", from: "active_leads", addOn: "pr_leads", savedTo: "PR Leads" },
   ])("adds a new lead to $savedTo on $addOn after $edited was edited", async ({ edited, from, addOn, savedTo }) => {
     const user = await openDashboard(from, sheets);
@@ -361,7 +364,7 @@ describe("scheduling a follow-up", () => {
 
     expect(api.addLead).toHaveBeenCalledWith(
       expect.objectContaining({ "Follow up date": "2026-12-03", Date: "2026-11-15", Company: "Newco" }),
-      "Active Leads"
+      NEW_LEADS_TAB
     );
   });
 
@@ -381,7 +384,7 @@ describe("scheduling a follow-up", () => {
 
     await waitFor(() => expect(api.addLead).toHaveBeenCalledTimes(1));
     expect(api.addLead).toHaveBeenCalledWith(
-      expect.objectContaining({ Company: "Newco", "Follow up date": "2026-12-03" }), "Active Leads"
+      expect.objectContaining({ Company: "Newco", "Follow up date": "2026-12-03" }), NEW_LEADS_TAB
     );
     expect(api.updateLead).not.toHaveBeenCalled();
   });
@@ -480,7 +483,7 @@ describe("a new lead's form on Inbound", () => {
     expect(screen.getByText("Select requirements...")).toBeTruthy();
   });
 
-  it("adds the lead to Active Leads, where Inbound's leads are kept", async () => {
+  it("adds the lead to Active Leads from Sept, like the other new leads", async () => {
     const user = await openDashboard("internal_leads", { "Active Leads": [lead({ Company: "Acme" })] });
 
     await addLead(user, "Newco");
@@ -488,7 +491,7 @@ describe("a new lead's form on Inbound", () => {
     await waitFor(() => expect(api.addLead).toHaveBeenCalledTimes(1));
     expect(api.addLead).toHaveBeenCalledWith(
       expect.objectContaining({ Company: "Newco", Name: "Meera", "Cog POC": "Asha", Source: "Website", Requirement: "BRANDING" }),
-      "Active Leads"
+      NEW_LEADS_TAB
     );
   });
 });
@@ -545,7 +548,7 @@ it("saves Inbound's new lead under the headings that finished loading, even if i
 
   await waitFor(() => expect(api.addLead).toHaveBeenCalledTimes(1));
   const [saved, tab] = vi.mocked(api.addLead).mock.calls[0];
-  expect(tab).toBe("Active Leads");
+  expect(tab).toBe(NEW_LEADS_TAB);
   expect(saved).toMatchObject({ Date: "2026-11-15", Company: "Newco", "Cog POC Name": "Ravi" });
 });
 

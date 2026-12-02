@@ -71,6 +71,31 @@ def test_adding_a_lead_writes_one_row_with_both_names_of_each_field(use_sheet, a
     }
 
 
+def test_a_new_lead_from_the_crm_goes_to_the_september_tab_under_its_own_headings(use_sheet, api):
+    # The user's decision (2 Dec 2026): new leads made in the CRM go to "Active Leads from Sept ".
+    # The form sends the Active Leads names; the tab has its own ("Lead Source", "Contact No.", "Email Id", ...).
+    sheets = use_sheet(sheet_tabs())
+    before = copy.deepcopy(sheets.tabs)
+
+    response = api.post("/api/sheets/lead", params={"sheet_range": "Active Leads from Sept"}, json={
+        "Date": "02-12-2026", "Company": "Newco", "Name": "Ravi", "POC Name": "Ravi", "Email": "r@example.test",
+        "Phone": "901", "Cog POC": "Asha", "Source": "Website", "Requirement": "BRANDING", "Retainer cost": "1000",
+        "Retainer Cost": "1000", "Type of Project": "Retainer", "Follow up date": "05-12-2026",
+    })
+
+    assert response.status_code == 200, response.text
+    rows = sheets.tabs[SEPTEMBER]
+    assert rows[:2] == before[SEPTEMBER][:2] and len(rows) == 3
+    assert rows[0] == SEPTEMBER_HEADINGS  # no new columns
+    assert {k: v for k, v in sheets.tabs.items() if k != SEPTEMBER} == {k: v for k, v in before.items() if k != SEPTEMBER}
+    assert filled(rows[2], SEPTEMBER_HEADINGS) == {
+        (1, "Date"): "02-12-2026", (2, "Lead Source"): "Website", (3, "Company"): "Newco", (4, "POC Name"): "Ravi",
+        (5, "Contact No."): "901", (6, "Email Id"): "r@example.test", (7, "Requirement"): "BRANDING",
+        (8, "Type of Project"): "Retainer", (10, "Retainer Cost"): "1000", (13, "Cog POC"): "Asha",
+        (14, "Follow Up Date (Latest )"): "05-12-2026",
+    }
+
+
 def test_changing_stage_and_status_writes_only_their_cells(use_sheet, load, save):
     sheets = use_sheet(sheet_tabs())
     acme = next(lead for lead in load() if lead["Company"] == "Acme")
