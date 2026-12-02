@@ -11,7 +11,13 @@ export const parseDate = (dateVal: any): Date | null => {
     return new Date(utcDate.getUTCFullYear(), utcDate.getUTCMonth(), utcDate.getUTCDate());
   }
 
-  const datePart = dateStr.split(/\s+/)[0];
+  // Typing mistakes seen in the live sheet: stray spaces next to a separator ("21- 09-2026") and
+  // doubled separators ("14//07/26"). From main's 2a48629, which had its own copy of this parser.
+  const normalizedStr = dateStr
+    .replace(/\s*([-/.])\s*/g, "$1")
+    .replace(/([-/.])\1+/g, "$1");
+
+  const datePart = normalizedStr.split(/\s+/)[0];
   const parts = datePart.split(/[-/.]/);
   if (parts.length === 3) {
     const p0 = parseInt(parts[0], 10);
@@ -41,6 +47,6 @@ export const parseDate = (dateVal: any): Date | null => {
     }
   }
 
-  const parsed = Date.parse(dateStr);
+  const parsed = Date.parse(normalizedStr);
   return isNaN(parsed) ? null : new Date(parsed);
 };
