@@ -394,7 +394,7 @@ function DashboardContent() {
   };
 
   // Returns the saved lead, for screens that keep showing it
-  const saveLead = async (leadDataInput: Record<string, any>): Promise<Record<string, any> | undefined> => {
+  const saveLead = async (leadDataInput: Record<string, any>, fromEditWindow = false): Promise<Record<string, any> | undefined> => {
     let shown: Record<string, any> | undefined;
     try {
       setRefreshing(true);
@@ -407,7 +407,8 @@ function DashboardContent() {
         const updated = leadAfterSave(leadDataInput, await api.updateLead(targetRowNum, leadDataInput, targetTabRange));
         shown = updated;
         toast.success("Lead updated successfully");
-        setSelectedActionLead(prev =>
+        // A new lead object refills the open edit window. Only its own save may do that, not a postpone made beside it.
+        if (fromEditWindow) setSelectedActionLead(prev =>
           prev && prev._row_num === targetRowNum && prev._sheet_tab === leadDataInput._sheet_tab
             ? updated
             : prev
@@ -1515,7 +1516,7 @@ function DashboardContent() {
         isOpen={isActionModalOpen}
         onClose={() => setIsActionModalOpen(false)}
         lead={selectedActionLead}
-        onSaveLead={handleSaveLead}
+        onSaveLead={async (data) => { await saveLead(data, true); }}
         currentUser={currentUser}
       />
     </DashboardShell>

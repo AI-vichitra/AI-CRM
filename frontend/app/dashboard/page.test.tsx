@@ -566,3 +566,19 @@ it("keeps Outbound's leads when PR's reload after a save finishes last", async (
   expect(screen.getByRole("button", { name: "Acme" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Herald" })).toBeNull();
 });
+
+it("keeps a note being typed in the edit window when a Follow-Ups postpone saves", async () => {
+  const acme = lead({ Company: "Acme", "Follow up date": "16-11-2026" });
+  const user = await openDashboard("followups", { "Active Leads": [acme] });
+  let finishSave = () => {};
+  vi.mocked(api.updateLead).mockImplementation(() => new Promise((resolve) => { finishSave = () => resolve({ ok: true }); }));
+  const row = within(await screen.findByRole("table")).getByText("Acme").closest("tr")!;
+  await user.click(within(row).getByTitle("Reschedule +3 days"));
+  await user.click(within(row).getByTitle("Edit lead details"));
+  await user.type(await screen.findByPlaceholderText("Type your message..."), "Client wants a call on Friday");
+
+  await act(async () => finishSave());
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+
+  expect((screen.getByPlaceholderText("Type your message...") as HTMLInputElement).value).toBe("Client wants a call on Friday");
+});
