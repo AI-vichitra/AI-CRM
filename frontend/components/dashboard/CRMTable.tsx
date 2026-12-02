@@ -18,6 +18,9 @@ import {
 } from "lucide-react";
 import ColumnManager from "./ColumnManager";
 import { api } from "../../lib/api";
+import { OWNER_EMAIL_COLUMNS } from "../../lib/owner-email";
+import { notesKey } from "../../lib/notes-key";
+import { STAGE_OPTIONS } from "../../lib/lead-options";
 import { Conversation } from "../../lib/types";
 import { formatDate } from "../../lib/formatDate";
 
@@ -155,7 +158,6 @@ const getRowSource = (row: Record<string, any>): string => {
   return "";
 };
 
-// Helper to retrieve column value case-insensitively with alias support
 const getRowVal = (row: Record<string, any>, colName: string): any => {
   if (row[colName] !== undefined && row[colName] !== null && String(row[colName]).trim() !== "") {
     return row[colName];
@@ -192,12 +194,6 @@ const getRowVal = (row: Record<string, any>, colName: string): any => {
   return "";
 };
 
-// Clean uniform row styling without color differentiation across leads
-const getSourceRowClasses = (_sourceStr: string): string => {
-  return "bg-white dark:bg-[#111118] hover:bg-gray-50/80 dark:hover:bg-[rgba(255,255,255,0.03)]";
-};
-
-// Helper to retrieve row status value
 const getRowStatus = (row: Record<string, any>): string => {
   if (row["Status"] && String(row["Status"]).trim()) return String(row["Status"]).trim();
   if (row["Lead"] && String(row["Lead"]).trim()) return String(row["Lead"]).trim();
@@ -234,16 +230,21 @@ export default function CRMTable({
   const [isManagerOpen, setIsManagerOpen] = useState(false);
   const [optimisticValues, setOptimisticValues] = useState<Record<string, string>>({});
 
+  // Every sheet tab numbers its own rows, so a row number alone can match leads on several tabs.
+  const getOptimisticKey = (row: Record<string, any>, col: string) => `${row._sheet_tab}_${row._row_num}_${col}`;
+
   const handleDropdownChange = async (row: Record<string, any>, col: string, newValue: string) => {
-    const rowNum = row._row_num;
-    const optKey = `${rowNum}_${col}`;
+    const optKey = getOptimisticKey(row, col);
     setOptimisticValues(prev => ({ ...prev, [optKey]: newValue }));
     if (onQuickUpdate) {
       try {
         await onQuickUpdate(row, col, newValue);
       } catch (err) {
-        // Rollback optimistic update on failure
+        // onQuickUpdate has already shown the error
+      } finally {
+        // Once the save ends, the sheet's value is the right one. A newer choice still has its own save running.
         setOptimisticValues(prev => {
+          if (prev[optKey] !== newValue) return prev;
           const next = { ...prev };
           delete next[optKey];
           return next;
@@ -253,8 +254,7 @@ export default function CRMTable({
   };
 
   const getEffectiveVal = (row: Record<string, any>, col: string) => {
-    const rowNum = row._row_num;
-    const optKey = `${rowNum}_${col}`;
+    const optKey = getOptimisticKey(row, col);
     if (optimisticValues[optKey] !== undefined) {
       return optimisticValues[optKey];
     }
@@ -273,17 +273,14 @@ export default function CRMTable({
   const [sortColumn, setSortColumn] = useState<string | null>("Date");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
 
-  // Reset to default latest date first when tab changes
   useEffect(() => {
     setSortColumn("Date");
     setSortDirection("desc");
   }, [currentTab]);
 
-  // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(50);
 
-  // Dynamic Filters based on headers
   const typeColumn = headers.find(h => h.toLowerCase().includes("type") || h.toLowerCase().includes("channel"));
   const uniqueTypes = typeColumn 
     ? Array.from(new Set(rows.map(r => String(r[typeColumn] || "").trim()).filter(Boolean)))
@@ -303,12 +300,10 @@ export default function CRMTable({
 
   const activeSearch = searchTerm !== undefined ? searchTerm : localSearchTerm;
 
-  // Reset pagination index on search / sort / filter change
   useEffect(() => {
     setCurrentPage(1);
   }, [activeSearch, sortColumn, sortDirection, selectedType, selectedStatus, selectedSource]);
 
-  // Determine active columns and order
   const displayCols = (columnOrder.length > 0 ? columnOrder : [...headers]).filter(
     (col) => col !== "Lead ID" && col.toLowerCase() !== "lead id"
   );
@@ -318,15 +313,13 @@ export default function CRMTable({
     return (visibleColumns.includes(col) || (headers.includes(col) && !columnOrder.includes(col))) && headers.includes(col);
   });
 
-  // Include missing headers that aren't in columnOrder yet
   headers.forEach((h) => {
     if (h !== "Lead ID" && h.toLowerCase() !== "lead id" && !displayCols.includes(h)) {
       displayCols.push(h);
-      activeColsRaw.push(h); // Make it visible by default since it is brand new
+      activeColsRaw.push(h);
     }
   });
 
-  // Clean active columns and ensure Date is first if present
   const cleanedCols = activeColsRaw.filter((col) => col !== "Lead ID" && col.toLowerCase() !== "lead id");
   let activeCols = cleanedCols.includes("Date")
     ? ["Date", ...cleanedCols.filter((col) => col !== "Date")]
@@ -357,7 +350,6 @@ export default function CRMTable({
     ];
   }
 
-  // Sorting logic
   const handleSort = (col: string) => {
     const activeCol = sortColumn || (activeCols.find(isDateColumn) || null);
     const activeDir = sortColumn ? sortDirection : "desc";
@@ -371,7 +363,6 @@ export default function CRMTable({
     }
   };
 
-  // Filter rows based on search and selected options
   const filteredRows = rows.filter((row) => {
     const matchesSearch = Object.values(row).some((val) =>
       String(val).toLowerCase().includes(activeSearch.toLowerCase())
@@ -399,7 +390,6 @@ export default function CRMTable({
     return matchesSearch && matchesType && matchesStatus && matchesSource;
   });
 
-  // Sort filtered rows
   const sortedRows = [...filteredRows];
   const effectiveSortCol = sortColumn || (activeCols.find(isDateColumn) || null);
   const effectiveSortDir = sortColumn ? sortDirection : "desc";
@@ -409,7 +399,6 @@ export default function CRMTable({
       let valA = getRowVal(a, effectiveSortCol) ?? "";
       let valB = getRowVal(b, effectiveSortCol) ?? "";
 
-      // 1. If Date column, sort chronologically by timestamp (latest first when desc)
       if (isDateColumn(effectiveSortCol)) {
         const dateA = parseDate(valA);
         const dateB = parseDate(valB);
@@ -423,7 +412,6 @@ export default function CRMTable({
         return 0;
       }
 
-      // 2. If Numeric column, sort numerically
       const numA = parseFloat(String(valA).replace(/[^0-9.-]/g, ""));
       const numB = parseFloat(String(valB).replace(/[^0-9.-]/g, ""));
       
@@ -431,14 +419,12 @@ export default function CRMTable({
         return effectiveSortDir === "asc" ? numA - numB : numB - numA;
       }
       
-      // 3. Fallback: String alphabetical
       return effectiveSortDir === "asc" 
         ? String(valA).localeCompare(String(valB)) 
         : String(valB).localeCompare(String(valA));
     });
   }
 
-  // Slice rows for current page
   const indexOfLastRow = currentPage * rowsPerPage;
   const indexOfFirstRow = indexOfLastRow - rowsPerPage;
   const currentRows = sortedRows.slice(indexOfFirstRow, indexOfLastRow);
@@ -605,8 +591,8 @@ export default function CRMTable({
             />
           </div>
 
-          {/* Configure Columns Trigger */}
-          {!isActiveLeadsTab && !isInternalLeadsTab && (
+          {/* Configure Columns Trigger (hidden where the columns are fixed, because saved choices can't change them) */}
+          {!isActiveLeadsTab && !isInternalLeadsTab && !isPrLeadsTab && (
             <button
               onClick={() => setIsManagerOpen(true)}
               className="p-1.5 bg-white hover:bg-gray-50 dark:bg-[#161622] dark:hover:bg-[#1C1C2D] border border-gray-200 dark:border-[rgba(255,255,255,0.08)] text-gray-500 dark:text-[#888899] hover:text-gray-900 dark:hover:text-white rounded-lg transition-colors cursor-pointer"
@@ -652,8 +638,7 @@ export default function CRMTable({
           <tbody>
             {currentRows.length > 0 ? (
               currentRows.map((row, rowIdx) => {
-                const rowSource = getRowSource(row);
-                const rowClass = getSourceRowClasses(rowSource);
+                const rowClass = "bg-white dark:bg-[#111118] hover:bg-gray-50/80 dark:hover:bg-[rgba(255,255,255,0.03)]";
                 return (
                   <tr 
                     key={rowIdx}
@@ -685,7 +670,6 @@ export default function CRMTable({
 
                     const isRight = isNumericColumn(col) && col.toLowerCase() !== "no.";
                     
-                    // Render formatted cells
                     const renderCellContent = () => {
                       if (isPrLeadsTab && col.toLowerCase().trim() === "requirement") {
                         return (
@@ -707,7 +691,6 @@ export default function CRMTable({
                         );
                       }
                       if (isValue) {
-                        // Apply currency formatting prefix if not already present
                         const cleanVal = cellVal.replace(/[₹$,\s]/g, "");
                         const numericVal = parseFloat(cleanVal);
                         const formatted = !isNaN(numericVal) 
@@ -743,28 +726,9 @@ export default function CRMTable({
                         );
                       }
 
-                      // Interactive Stage dropdown (Image 3)
                       if (isStage) {
                         const effectiveVal = getEffectiveVal(row, col).trim();
-                        // const stageOptions = [
-                        //   "Lead",
-                        //   "Contacted",
-                        //   "Proposal sent",
-                        //   "Proposal to be Sent",
-                        //   "Negotiation",
-                        //   "Won",
-                        //   "Lost",
-                        // ];
-                        const stageOptions = [
-                          "Contacted",
-                          "Discovery",
-                          "Pitch",
-                          "Proposal",
-                          "Contract",
-                          "Won",
-                          "Lost",
-                        ];
-                        const matchedOpt = stageOptions.find(o => o.toLowerCase() === effectiveVal.toLowerCase());
+                        const matchedOpt = STAGE_OPTIONS.find(o => o.toLowerCase() === effectiveVal.toLowerCase());
                         const selectVal = matchedOpt || effectiveVal;
                         const hasCustom = effectiveVal !== "" && !matchedOpt;
 
@@ -776,7 +740,7 @@ export default function CRMTable({
                             className="w-full min-w-[130px] max-w-[175px] bg-white dark:bg-[#161622] text-gray-800 dark:text-gray-200 border border-gray-250 dark:border-white/10 rounded-lg px-2.5 py-1 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer shadow-xs hover:border-gray-400 dark:hover:border-white/20 transition-all"
                           >
                             <option value="">-- Select Stage --</option>
-                            {stageOptions.map((opt) => (
+                            {STAGE_OPTIONS.map((opt) => (
                               <option key={opt} value={opt}>
                                 {opt}
                               </option>
@@ -788,7 +752,6 @@ export default function CRMTable({
                         );
                       }
 
-                      // Interactive Status dropdown (Image 4)
                       if (isStatus) {
                         const effectiveVal = getEffectiveVal(row, col).trim();
                         const statusOptions = [
@@ -821,7 +784,6 @@ export default function CRMTable({
                         );
                       }
                       
-                      // Render type as Indigo/Purple badge
                       if (isType && cellVal.trim() !== "" && cellVal.length <= 20) {
                         const valLower = cellVal.toLowerCase().trim();
                         let badgeClass = "bg-purple-50 text-purple-700 border border-purple-100 dark:bg-purple-500/10 dark:text-purple-400 dark:border-purple-500/20";
@@ -835,7 +797,6 @@ export default function CRMTable({
                         );
                       }
 
-                      // Truncate long notes or description texts
                       if (cellVal.length > 25) {
                         return (
                           <span className="block truncate max-w-[220px] text-gray-700 dark:text-[#dedee5] cursor-help" title={cellVal}>
@@ -1030,7 +991,6 @@ function LeadDetailsModal({
   const requirement = currentTab === "pr_leads" ? "PR" : (getRowVal(lead, "Requirement") || "—");
   const stageVal = getRowVal(lead, "Stage") || "—";
   const cogPoc = getRowVal(lead, "Cog POC") || "—";
-  const cogPocEmail = lead["POC email"] || lead["Cog POC Email"] || "";
   const remarks = lead["Remarks /Updates"] || lead["Last Update"] || "—";
   const messageFromProspect = lead["Message from Prospect"] || "";
   const followUpDateVal = lead["Follow up date"] || lead["Follow-up Date"] || lead["follow up date"] || "";
@@ -1045,14 +1005,13 @@ function LeadDetailsModal({
     lead["Retainer cost"] ||
     "—";
 
-  // Fetch touchpoints / conversations for this lead
   useEffect(() => {
     let active = true;
-    const leadId = lead._row_num ? `lead_row_${lead._row_num}` : String(companyName).trim();
+    const leadId = notesKey(lead);
     if (leadId) {
       setLoadingConversations(true);
       api
-        .getConversations(leadId, undefined, String(companyName).trim())
+        .getConversations(leadId, undefined, leadId)
         .then((res) => {
           if (active) setConversations(res || []);
         })
@@ -1068,7 +1027,6 @@ function LeadDetailsModal({
     };
   }, [lead, companyName]);
 
-  // Collect extra fields
   const coreKeys = new Set([
     "Company",
     "Company Name",
@@ -1098,10 +1056,8 @@ function LeadDetailsModal({
     "S. No. ",
     "No.",
   ]);
-  if (cogPocEmail) {
-    coreKeys.add("POC email");
-    coreKeys.add("Cog POC Email");
-  }
+  // The Cog owner's email is never shown.
+  OWNER_EMAIL_COLUMNS.forEach((name) => coreKeys.add(name));
   if (messageFromProspect) {
     coreKeys.add("Message from Prospect");
   }
@@ -1206,11 +1162,6 @@ function LeadDetailsModal({
               <p className="text-xs font-semibold text-gray-900 dark:text-white mt-0.5">
                 {cogPoc}
               </p>
-              {cogPocEmail && (
-                <p className="text-[9px] text-gray-400 dark:text-[#888899] font-mono truncate mt-0.5" title={cogPocEmail}>
-                  {cogPocEmail}
-                </p>
-              )}
             </div>
           </div>
 

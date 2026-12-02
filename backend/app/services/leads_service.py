@@ -2,7 +2,7 @@ import sqlite3
 import json
 import httpx
 from datetime import datetime
-from app.services.db_service import DB_PATH, init_db, SUPABASE_URL, SUPABASE_KEY, is_supabase_enabled
+from app.services.db_service import DB_PATH, SUPABASE_URL, SUPABASE_KEY, is_supabase_enabled
 from app.services import config_service
 
 def _supabase_headers():
@@ -53,16 +53,14 @@ def get_all_leads() -> dict:
                     db_rows = res.json()
                     for r in db_rows:
                         lead_data = r.get("data") or {}
-                        lead_data["_row_num"] = r["id"] # Map primary key id to _row_num
+                        lead_data["_row_num"] = r["id"]
                         rows.append(lead_data)
                 else:
                     print(f"Supabase leads fetch failed ({res.status_code}): {res.text}. Falling back to SQLite.")
                     raise RuntimeError("Supabase error")
         except Exception as e:
             print(f"Error querying Supabase leads: {e}. Falling back to SQLite.")
-            # Let it fall through to SQLite fallback below
 
-    # SQLite fallback (if Supabase query failed or disabled)
     if not is_supabase_enabled() or not rows:
         try:
             conn = get_db_connection()
@@ -71,7 +69,6 @@ def get_all_leads() -> dict:
             db_rows = cursor.fetchall()
             conn.close()
             
-            # If SQLite has rows, parse them
             if db_rows:
                 rows = []
                 for r in db_rows:
@@ -84,8 +81,8 @@ def get_all_leads() -> dict:
         except Exception as sqlite_err:
             print(f"SQLite fallback query failed: {sqlite_err}")
 
-    # Seed mock data if completely empty
-    if not rows and (not cfg.get("sheet_url") or cfg.get("sheet_url") == "mock"):
+    # Only a chosen "mock" source gets sample leads: a new install must show the setup screen instead.
+    if not rows and cfg.get("sheet_url") == "mock":
         mock_headers = ["No.", "Campaign", "Visitors", "Contacts", "Companies", "Leads", "Value"]
         mock_rows = [
             {"No.": "1", "Campaign": "ROQ\nSearch/brand", "Visitors": "1,181", "Contacts": "217", "Companies": "150", "Leads": "28.9", "Value": "$78.29"},
@@ -121,7 +118,6 @@ def add_lead(lead_data: dict) -> dict:
         except Exception as e:
             print(f"Error inserting to Supabase: {e}. Falling back to SQLite.")
 
-    # SQLite fallback
     conn = get_db_connection()
     cursor = conn.cursor()
     now_str = datetime.utcnow().isoformat()
@@ -154,7 +150,6 @@ def update_lead(lead_id: int, lead_data: dict) -> dict:
         except Exception as e:
             print(f"Error updating Supabase lead: {e}. Falling back to SQLite.")
 
-    # SQLite fallback
     conn = get_db_connection()
     cursor = conn.cursor()
     now_str = datetime.utcnow().isoformat()
@@ -183,7 +178,6 @@ def delete_lead(lead_id: int) -> dict:
         except Exception as e:
             print(f"Error deleting Supabase lead: {e}. Falling back to SQLite.")
 
-    # SQLite fallback
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute("DELETE FROM leads WHERE id = ?", (lead_id,))
@@ -202,12 +196,10 @@ def import_leads(headers: list, rows: list):
         
         try:
             with httpx.Client(timeout=15.0) as client:
-                # 1. Clear existing rows
                 del_res = client.delete(delete_url, headers=_supabase_headers(), params={"id": "not.is.null"})
                 if del_res.status_code not in [200, 204]:
                     print(f"Warning: Supabase truncate did not return success code: {del_res.text}")
                 
-                # 2. Bulk Insert rows
                 bulk_payload = []
                 now_str = datetime.utcnow().isoformat()
                 for row in rows:
@@ -223,7 +215,6 @@ def import_leads(headers: list, rows: list):
                     if ins_res.status_code not in [200, 201]:
                         raise RuntimeError(f"Supabase bulk insert failed ({ins_res.status_code}): {ins_res.text}")
                         
-            # Update config headers and exit early if Supabase succeeded
             config_service.update_config({
                 "headers": headers,
                 "visible_columns": headers,
@@ -235,7 +226,6 @@ def import_leads(headers: list, rows: list):
         except Exception as e:
             print(f"Failed to bulk import to Supabase: {e}. Seeding to SQLite fallback.")
 
-    # SQLite fallback
     conn = get_db_connection()
     cursor = conn.cursor()
     now_str = datetime.utcnow().isoformat()

@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo } from "react";
 import { SheetData } from "../../lib/types";
+import { withChanges } from "../../lib/shown-lead";
 import { 
   Calendar as CalendarIcon, 
   Phone, 
@@ -15,19 +16,16 @@ import {
   User, 
   Building2, 
   CalendarDays, 
-  ListFilter, 
   Plus, 
   Edit3, 
   RefreshCw, 
   ExternalLink,
   PhoneCall,
   Video,
-  ArrowRight,
   Trash2,
   CalendarX,
   Eye,
-  X,
-  Info
+  X
 } from "lucide-react";
 import { toast } from "sonner";
 import { formatDate } from "../../lib/formatDate";
@@ -75,18 +73,15 @@ export const parseFollowUpDate = (dateVal: any): Date | null => {
     const p2 = parseInt(parts[2], 10);
 
     if (!isNaN(p0) && !isNaN(p1) && !isNaN(p2)) {
-      // YYYY-MM-DD
       if (parts[0].length === 4) {
         return new Date(p0, p1 - 1, p2);
       }
-      // DD-MM-YYYY or DD/MM/YYYY
       if (parts[2].length === 4) {
         if (p0 <= 12 && p1 > 12) {
           return new Date(p2, p0 - 1, p1);
         }
         return new Date(p2, p1 - 1, p0);
       }
-      // YY format (DD-MM-YY or DD/MM/YY)
       if (parts[2].length === 2) {
         const fullYear = p2 < 50 ? 2000 + p2 : 1900 + p2;
         if (p0 <= 12 && p1 > 12) {
@@ -118,7 +113,6 @@ export default function FollowUpDashboardView({
   onRefresh,
   refreshing = false,
 }: FollowUpDashboardViewProps) {
-  // Calendar current view month
   const [currentDate, setCurrentDate] = useState(() => new Date());
   const [selectedCalendarDate, setSelectedCalendarDate] = useState<string>(() => {
     const now = new Date();
@@ -133,30 +127,21 @@ export default function FollowUpDashboardView({
 
   // Column headers matching (dynamically inferred from spreadsheet headers)
   const headers = sheetData?.headers || [];
+  // "Follow-up updates" contains "date", but these are for text
+  const isNotes = (name: string) => /update|note|remark|comment/i.test(name);
   const followUpCol = headers.find(h => {
     const hl = h.toLowerCase().trim();
-    return hl === "follow up date" || hl.includes("follow up") || hl.includes("followup");
+    return !isNotes(h) && (hl === "follow up date" || hl.includes("follow up") || hl.includes("followup"));
   }) || "Follow up date";
 
-  const deadlineCol = headers.find(h => h.toLowerCase().includes("deadline") || h.toLowerCase().includes("due")) || "Deadline";
   const introCallCol = headers.find(h => h.toLowerCase().includes("intro call") || h.toLowerCase().includes("call") || h.toLowerCase().includes("meeting")) || "Intro Call";
   const companyCol = headers.find(h => ["company", "campaign", "client", "account"].some(x => h.toLowerCase().includes(x))) || "Company";
   const pocCol = headers.find(h => ["cog poc", "poc", "owner", "rep", "assignee"].some(x => h.toLowerCase().includes(x))) || "Cog POC";
-  const pocEmailCol = headers.find(h => h.toLowerCase().includes("poc email") || h.toLowerCase().includes("email")) || "POC email";
   const nameCol = headers.find(h => h.toLowerCase() === "name" || h.toLowerCase().includes("contact")) || "Name";
   const phoneCol = headers.find(h => h.toLowerCase() === "phone" || h.toLowerCase().includes("phone") || h.toLowerCase().includes("mobile")) || "Phone";
   const emailCol = headers.find(h => h.toLowerCase() === "email" || h.toLowerCase().includes("email")) || "Email";
   const statusCol = headers.find(h => h.toLowerCase() === "status" || h.toLowerCase().includes("status")) || "Status";
   const stageCol = headers.find(h => h.toLowerCase() === "stage" || h.toLowerCase().includes("stage")) || "Stage";
-  const valueCol = headers.find(h => ["value", "amount", "revenue"].some(x => h.toLowerCase().includes(x))) || "Value";
-  const lastUpdateCol = headers.find(h => {
-    const hl = h.toLowerCase().trim();
-    return hl === "last update" || hl.includes("update") || hl.includes("notes");
-  }) || "Last Update";
-  const followUpNotesCol = headers.find(h => {
-    const hl = h.toLowerCase().trim();
-    return (hl.includes("follow") && !hl.includes("date")) || hl === "follow-up";
-  }) || "Follow-up";
 
   // Dynamically discover ALL note / update / follow-up text columns so any newly added note columns are automatically reflected
   const noteColumns = useMemo(() => {
@@ -175,9 +160,12 @@ export default function FollowUpDashboardView({
 
   const getCombinedNotes = (lead: Record<string, any>): string => {
     const parts: string[] = [];
+    const seen = new Set<string>();
     noteColumns.forEach(col => {
       const val = String(lead[col] || "").trim();
-      if (val && val !== "—") {
+      // Leads show the same note under each name that means notes
+      if (val && val !== "—" && !seen.has(val)) {
+        seen.add(val);
         if (noteColumns.length > 1 && col.toLowerCase() !== "last update") {
           parts.push(`${col}: ${val}`);
         } else {
@@ -196,21 +184,21 @@ export default function FollowUpDashboardView({
   }, []);
 
   // Helper to extract actual follow-up / scheduled date across follow-up column aliases (excluding proposal deadlines)
-  const getFollowUpVal = (row: Record<string, any>): string => {
-    if (row[followUpCol] && String(row[followUpCol]).trim() !== "" && String(row[followUpCol]).trim() !== "—") {
-      return String(row[followUpCol]).trim();
-    }
-    for (const [k, v] of Object.entries(row)) {
+  const getFollowUpNames = (row: Record<string, any>): string[] => {
+    const others = Object.keys(row).filter((k) => {
       const kl = k.toLowerCase().replace(/[\s_-]+/g, "");
-      if ((kl.includes("followup") || kl.includes("follow")) && kl.includes("date") && !kl.includes("deadline") && !kl.includes("due")) {
-        const val = String(v || "").trim();
-        if (val && val !== "—") return val;
-      }
-    }
-    return "";
+      return k !== followUpCol && !isNotes(k) && kl.includes("follow") && kl.includes("date") && !kl.includes("deadline") && !kl.includes("due");
+    });
+    return [followUpCol, ...others].filter((name) => !["", "—"].includes(String(row[name] || "").trim()));
+  };
+  const getFollowUpVal = (row: Record<string, any>): string => String(row[getFollowUpNames(row)[0]] || "").trim();
+
+  // A lead stays in the list if any of its follow-up dates is left, so clear them all.
+  const withoutFollowUpDates = (lead: Record<string, any>) => {
+    const names = getFollowUpNames(lead).filter((name) => parseFollowUpDate(lead[name]));
+    return withChanges(lead, Object.fromEntries(names.map((name) => [name, ""])));
   };
 
-  // Process and classify all leads with follow-up dates
   const processedLeads = useMemo<ProcessedLead[]>(() => {
     if (!sheetData?.rows) return [];
 
@@ -235,7 +223,6 @@ export default function FollowUpDashboardView({
         x => stageVal.includes(x) || statusVal.includes(x)
       );
 
-      // Exclude closed/won/lost/dropped deals from the active follow-up dashboard & calendar
       if (isClosed) return;
 
       let isToday = false;
@@ -253,7 +240,7 @@ export default function FollowUpDashboardView({
       // Check if it has a meeting or call scheduled
       const introCallVal = String(row[introCallCol] || "").trim().toLowerCase();
       const isMeeting = introCallVal.includes("meeting") || introCallVal.includes("scheduled") || introCallVal.includes("demo");
-      const isCall = !isMeeting; // Default interaction type
+      const isCall = !isMeeting;
 
       leads.push({
         ...row,
@@ -268,7 +255,6 @@ export default function FollowUpDashboardView({
       });
     });
 
-    // Default sort by scheduled date descending (most recent date first)
     leads.sort((a, b) => {
       const timeA = a._parsedDate.getTime();
       const timeB = b._parsedDate.getTime();
@@ -279,7 +265,6 @@ export default function FollowUpDashboardView({
     return leads;
   }, [sheetData, followUpCol, stageCol, statusCol, introCallCol, today]);
 
-  // Unique POC list
   const uniquePOCs = useMemo(() => {
     const s = new Set<string>();
     processedLeads.forEach(l => {
@@ -289,7 +274,6 @@ export default function FollowUpDashboardView({
     return Array.from(s).sort();
   }, [processedLeads, pocCol]);
 
-  // Filtered leads based on search across ALL columns, POC, and active filter tab
   const filteredLeads = useMemo(() => {
     const list = processedLeads.filter(lead => {
       const q = searchTerm.toLowerCase().trim();
@@ -307,14 +291,12 @@ export default function FollowUpDashboardView({
       return matchesSearch && matchesPOC && matchesTab;
     });
 
-    // Default sort by scheduled date descending (most recent date first)
     list.sort((a, b) => {
       const timeA = a._parsedDate ? a._parsedDate.getTime() : 0;
       const timeB = b._parsedDate ? b._parsedDate.getTime() : 0;
       if (timeA !== timeB) {
-        return timeB - timeA; // Recent date first
+        return timeB - timeA;
       }
-      // Secondary fallback: newest row first
       const rowA = Number(a._row_num) || 0;
       const rowB = Number(b._row_num) || 0;
       return rowB - rowA;
@@ -323,7 +305,6 @@ export default function FollowUpDashboardView({
     return list;
   }, [processedLeads, searchTerm, selectedPOC, activeTab, pocCol]);
 
-  // Top Metrics
   const stats = useMemo(() => {
     let callsToday = 0;
     let meetingsToday = 0;
@@ -352,7 +333,6 @@ export default function FollowUpDashboardView({
     };
   }, [processedLeads, selectedPOC, pocCol]);
 
-  // Calendar Day Events Mapping
   const calendarEventsMap = useMemo(() => {
     const map: Record<string, { calls: number; meetings: number; overdue: number; leads: typeof processedLeads }> = {};
     processedLeads.forEach(l => {
@@ -373,7 +353,6 @@ export default function FollowUpDashboardView({
     return map;
   }, [processedLeads, selectedPOC, pocCol]);
 
-  // Calendar Days Matrix Generation
   const calendarDays = useMemo(() => {
     const year = currentDate.getFullYear();
     const month = currentDate.getMonth();
@@ -386,7 +365,6 @@ export default function FollowUpDashboardView({
 
     const days = [];
 
-    // Previous month padding days
     const prevMonthLastDay = new Date(year, month, 0).getDate();
     for (let i = startingDayIndex - 1; i >= 0; i--) {
       const d = prevMonthLastDay - i;
@@ -401,7 +379,6 @@ export default function FollowUpDashboardView({
       });
     }
 
-    // Current month days
     const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
     for (let d = 1; d <= totalDays; d++) {
       const dateKey = `${year}-${String(month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
@@ -414,7 +391,6 @@ export default function FollowUpDashboardView({
       });
     }
 
-    // Next month padding to fill 35 or 42 grid cells
     const remaining = 35 - days.length > 0 ? 35 - days.length : (42 - days.length > 0 ? 42 - days.length : 0);
     for (let i = 1; i <= remaining; i++) {
       const nextDate = new Date(year, month + 1, i);
@@ -431,13 +407,11 @@ export default function FollowUpDashboardView({
     return days;
   }, [currentDate, calendarEventsMap, today]);
 
-  // Leads for the selected day in calendar
   const selectedDayLeads = useMemo(() => {
     if (!selectedCalendarDate) return [];
     return calendarEventsMap[selectedCalendarDate]?.leads || [];
   }, [selectedCalendarDate, calendarEventsMap]);
 
-  // Quick Reschedule action
   const handleQuickReschedule = async (lead: Record<string, any>, daysToAdd: number) => {
     if (!onSaveLead) return;
     const rowNum = lead["_row_num"];
@@ -452,7 +426,8 @@ export default function FollowUpDashboardView({
 
     setUpdatingId(rowNum);
     try {
-      const updated = { ...lead, [followUpCol]: newDateStr };
+      // Always send the date, even if it's the one shown. An earlier change may still be saving.
+      const updated = withChanges(lead, { [getFollowUpNames(lead)[0]]: newDateStr });
       await onSaveLead(updated);
       toast.success(`Follow-up rescheduled to ${newDateStr}`);
     } catch (err: any) {
@@ -479,7 +454,7 @@ export default function FollowUpDashboardView({
 
     setUpdatingId(rowNum);
     try {
-      const updated: Record<string, any> = { ...lead, [followUpCol]: "" };
+      const updated = withoutFollowUpDates(lead);
       await onSaveLead(updated);
       toast.success(`Follow-up cleared for ${company}`);
     } catch (err: any) {

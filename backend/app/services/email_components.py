@@ -4,7 +4,7 @@ Clean, minimalist design with generous whitespace and clear typographic hierarch
 580px fixed container, zero horizontal overflow, mobile-first.
 """
 
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Optional
 
 FONT_STACK = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica Neue, Arial, sans-serif"
 ACCENT = "#111827"
@@ -83,7 +83,6 @@ def render_kpi_strip(kpis: List[Dict[str, str]]) -> str:
             </div>
         </td>"""
 
-    # Build row 1 (first 2 KPIs)
     row1 = ""
     row2 = ""
     for i, kpi in enumerate(kpis[:4]):
@@ -180,17 +179,6 @@ def render_status_badge(label: str, style_type: str = "neutral") -> str:
         f'font-size:10px; font-weight:600; color:{tc}; background-color:{bc}; '
         f'padding:3px 8px; border-radius:20px; white-space:nowrap;">{label}</span>'
     )
-
-# Keep legacy render_chip as alias
-def render_chip(label: str, style_type: str = "neutral") -> str:
-    return render_status_badge(label, style_type)
-
-def render_owner_tag(owner_name: str) -> str:
-    """Owner label: normal text if set, amber if unassigned."""
-    clean = (owner_name or "").strip()
-    if not clean or clean.lower() in ["unassigned", "none", "—", "not set", ""]:
-        return render_status_badge("No Owner", "unassigned")
-    return f'<span style="font-family:{FONT_STACK}; font-size:11px; color:{TEXT_MUTED}; font-weight:500;">{clean}</span>'
 
 def render_lead_card(
     index: int,

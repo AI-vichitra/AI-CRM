@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, Suspense } from "react";
+import React, { useState, useEffect, useRef, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import DashboardShell from "../../components/dashboard/DashboardShell";
@@ -20,6 +20,8 @@ import ProposalTrackerView from "../../components/dashboard/ProposalTrackerView"
 import FollowUpDashboardView from "../../components/dashboard/FollowUpDashboardView";
 import TenderDashboardView from "../../components/dashboard/TenderDashboardView";
 import { api } from "../../lib/api";
+import { parseDate } from "../../lib/parse-date";
+import { changeShown, leadAfterSave, undoChanges, withChanges } from "../../lib/shown-lead";
 import { SheetData, DashboardSummary, GraphConfig } from "../../lib/types";
 import { toast } from "sonner";
 import { RefreshCw, Search, Bell, X, AlertCircle, Eye, EyeOff } from "lucide-react";
@@ -134,7 +136,6 @@ const getRangeMonths = (rangeKey: string): { label: string; year: number; month:
   });
 };
 
-// Groups a set of Dashboard cards/widgets under a labeled, visually distinct section
 function DashboardSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="rounded-2xl border border-gray-200 dark:border-[rgba(255,255,255,0.06)] bg-gray-50/60 dark:bg-white/[0.02] p-5">
@@ -187,7 +188,6 @@ const getPresetRange = (filter: DateFilterValue): { start: Date; end: Date } | n
   return null;
 };
 
-// Helper function to check if a date string is today's date
 const isToday = (dateVal: any): boolean => {
   const d = parseDate(dateVal);
   if (!d) return false;
@@ -200,6 +200,20 @@ const isToday = (dateVal: any): boolean => {
 };
 
 
+
+// Government tenders are kept in their own sheet tab, whose real title ends with a space.
+const GOVT_TENDER_TAB = "Govt Tender";
+// Only that tab's rows are tenders. Without the tab, the server sends the main tab's rows instead, and while the
+// sheet can't be read, saved local leads, which have no tab.
+const isGovtTender = (row: Record<string, any>) => String(row._sheet_tab ?? "").trim().toLowerCase() === "govt tender";
+
+// Stages and statuses can each be under two names.
+const OTHER_NAME: Record<string, string[]> = {
+  Stage: ["Lead Status"],
+  "Lead Status": ["Stage"],
+  Status: ["Lead"],
+  Lead: ["Status"],
+};
 
 export default function DashboardPage() {
   return (
@@ -229,6 +243,10 @@ function DashboardContent() {
   const tab = searchParams.get("tab") || "dashboard";
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [sheetData, setSheetData] = useState<SheetData | null>(null);
+  const hasLoaded = useRef(false);
+  // What the main table shows: its tab, and whether those are saved local leads instead of the sheet's.
+  const shown = useRef<{ tab: string; local: boolean } | null>(null);
+  const [cantLoad, setCantLoad] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [isBuilderOpen, setIsBuilderOpen] = useState(false);
@@ -238,7 +256,6 @@ function DashboardContent() {
   const [includeArchived, setIncludeArchived] = useState(false);
   const [selectedKpiTab, setSelectedKpiTab] = useState<string>("Total Leads");
 
-  // Source-breakdown data for the Dashboard cards (Inbound / Outbound / PR / Govt)
   const [internalLeadsData, setInternalLeadsData] = useState<SheetData | null>(null);
   const [prLeadsData, setPrLeadsData] = useState<SheetData | null>(null);
   // Government tender tracker data, from the separate "Govt Tender" sheet tab
@@ -246,28 +263,56 @@ function DashboardContent() {
   const [leadsTrendMonths, setLeadsTrendMonths] = useState<string>("6");
   const [leadsByChannelMonths, setLeadsByChannelMonths] = useState<string>("6");
 
-  // Current logged in user
   const [currentUser, setCurrentUser] = useState<{ name?: string; email?: string } | null>(null);
 
-  // Lead modal states
   const [isLeadModalOpen, setIsLeadModalOpen] = useState(false);
   const [selectedLead, setSelectedLead] = useState<Record<string, any> | null>(null);
   const [modalTitle, setModalTitle] = useState("Add New Lead");
 
-  // Action / Conversation modal states
   const [isActionModalOpen, setIsActionModalOpen] = useState(false);
   const [selectedActionLead, setSelectedActionLead] = useState<Record<string, any> | null>(null);
 
+  // The screen that is open now, which an earlier, slower load may no longer be for.
+  const currentTab = useRef("");
+  const leadsTabFor = (screen: string) => (screen === "pr_leads" ? "PR Leads" : "Active Leads");
+
   async function loadData(showToast = false, bypassCache = false) {
+    const leadsTab = currentTab.current;
+    // Google allows 60 reads a minute, so only the screens that show tenders load them.
+    const withTenders = tab === "dashboard" || tab === "tenders";
     try {
       const [sum, data, authStatus, internalData, prData, govtData] = await Promise.all([
         api.getDashboardSummary(bypassCache),
-        api.getSheetData(bypassCache, tab === "pr_leads" ? "PR Leads" : "Active Leads"),
+        api.getSheetData(bypassCache, leadsTab),
         api.getAuthStatus().catch(() => null),
         api.getSheetData(bypassCache, "Internal Leads").catch(() => null),
         api.getSheetData(bypassCache, "PR Leads").catch(() => null),
         api.getSheetData(bypassCache, "Govt Tender").catch(() => null),
       ]);
+      // Opening another screen starts its own load, so this reply must not replace that screen's leads.
+      if (leadsTab !== currentTab.current) return;
+      hasLoaded.current = true;
+      // The server answers with saved local leads and an error when the sheet can't be read. Those must not
+      // replace this tab's leads that are already on screen.
+      const keep = !!data.error && shown.current?.tab === currentTab.current;
+      if (!keep) shown.current = data.rows.length ? { tab: leadsTab, local: !!data.error } : null;
+      // A fixed id keeps one warning on screen however many loads fail.
+      // It stays until closed, so it sits at the bottom centre, clear of the toolbar, page and Save buttons.
+      const loadError = data.error || internalData?.error || prData?.error || govtData?.error;
+      if (loadError) {
+        const what = !data.error
+          ? "Some leads couldn't be loaded"
+          : !shown.current
+            ? "No leads could be loaded"
+            : shown.current.local
+              ? "Showing saved local leads"
+              : "Leads couldn't be refreshed";
+        toast.warning(`${what}: ${loadError}`, { id: "load-error", duration: Infinity, position: "bottom-center" });
+      } else {
+        toast.dismiss("load-error");
+      }
+      setCantLoad(!!data.error && !shown.current);
+      if (keep) return true; // Tells the caller the leads on screen weren't replaced
       setSummary(sum);
       setSheetData(data);
       setInternalLeadsData(internalData);
@@ -281,11 +326,10 @@ function DashboardContent() {
         }
         setCurrentUser({ name: cleanName, email: authStatus.email });
       }
-      if (showToast) {
+      if (showToast && !loadError) {
         toast.success("CRM dashboard synchronized");
       }
       
-      // Check if there are due leads and open the panel automatically
       if (data && data.rows) {
         const deadlineHeader = data.headers.find(h => {
           const hl = h.toLowerCase();
@@ -299,15 +343,23 @@ function DashboardContent() {
         }
       }
     } catch (err: any) {
-      toast.error(err.message || "Failed to load CRM data");
+      // The shell only redirects signed-out people when the page opens. Once leads are showing, a hidden 401
+      // would make old leads look current. Loads can overlap, so this is a ref: state could be out of date.
+      if (err.status !== 401 || hasLoaded.current) {
+        toast.error(err.message || "Failed to load CRM data");
+      }
+      // With no leads on screen, a failed load must not look like an empty CRM, which shows setup.
+      if (err.status !== 401) setCantLoad(shown.current?.tab !== currentTab.current);
     } finally {
-      setLoading(false);
+      // A skipped load leaves nothing on screen yet, so the screen that is open keeps loading until its own load ends.
+      if (leadsTab === currentTab.current) setLoading(false);
       setRefreshing(false);
     }
   }
 
   useEffect(() => {
     setSelectedKpiTab("Total Leads");
+    currentTab.current = leadsTabFor(tab);
     loadData(false, false);
   }, [tab]);
 
@@ -409,7 +461,9 @@ function DashboardContent() {
     }
   };
 
-  const handleSaveLead = async (leadDataInput: Record<string, any>) => {
+  // Returns the saved lead, for screens that keep showing it
+  const saveLead = async (leadDataInput: Record<string, any>, fromEditWindow = false): Promise<Record<string, any> | undefined> => {
+    let shown: Record<string, any> | undefined;
     try {
       setRefreshing(true);
       const targetRowNum =
@@ -420,25 +474,31 @@ function DashboardContent() {
       const targetTabRange = ((leadDataInput._sheet_tab || (selectedActionLead && selectedActionLead._sheet_tab) || (selectedLead && selectedLead._sheet_tab)) || (tab === "pr_leads" ? "PR Leads" : tab === "tenders" ? "Govt Tender" : "Active Leads"));
 
       if (targetRowNum) {
-        const baseLead =
-          (selectedActionLead && selectedActionLead._row_num === targetRowNum)
-            ? selectedActionLead
-            : selectedLead;
-        const mergedData = baseLead ? { ...baseLead, ...leadDataInput } : leadDataInput;
-        await api.updateLead(targetRowNum, mergedData, targetTabRange);
+        const updated = leadAfterSave(leadDataInput, await api.updateLead(targetRowNum, leadDataInput, targetTabRange));
+        shown = updated;
         toast.success("Lead updated successfully");
-        if (selectedActionLead && selectedActionLead._row_num === targetRowNum) {
-          setSelectedActionLead(mergedData);
-        }
+        // A new lead object refills the open edit window. Only its own save may do that, not a postpone made beside it.
+        if (fromEditWindow) setSelectedActionLead(prev =>
+          prev && prev._row_num === targetRowNum && prev._sheet_tab === leadDataInput._sheet_tab
+            ? updated
+            : prev
+        );
       } else {
-        await api.addLead(leadDataInput, targetTabRange);
+        // The tender form names its fields after the tab's columns. Without them, it uses names the tab doesn't
+        // have, and the server would add those as new columns.
+        if (isNewTender && !govtTenderData?.headers.length) {
+          throw new Error("The Govt Tender tab hasn't loaded yet, so nothing was saved. Click refresh and try again.");
+        }
+        // Without the tab, the server would add a tender to the main tab, so it must refuse instead.
+        if (isNewTender) await api.addLead(leadDataInput, targetTabRange, true);
+        else await api.addLead(leadDataInput, targetTabRange);
         toast.success("Lead added successfully");
-        // Reset filters so the newly added lead is immediately visible
         setDateFilter({ preset: "all", startDate: "", endDate: "" });
         setSelectedKpiTab("Total Leads");
         setSearchTerm("");
       }
       await loadData(false, true);
+      return shown;
     } catch (err: any) {
       toast.error(err.message || "Failed to save lead");
       throw err;
@@ -447,7 +507,11 @@ function DashboardContent() {
     }
   };
 
-  const handleQuickUpdateStage = async (row: Record<string, any>, newStage: string) => {
+  const handleSaveLead = async (leadDataInput: Record<string, any>) => {
+    await saveLead(leadDataInput);
+  };
+
+  const handleQuickUpdateStage = async (row: Record<string, any>, newStage: string, col: string) => {
     try {
       setRefreshing(true);
       const rowNum = row._row_num;
@@ -455,19 +519,18 @@ function DashboardContent() {
         toast.error("Invalid lead row index");
         return;
       }
-      const targetTabRange = row._sheet_tab || (tab === "pr_leads" ? "PR Leads" : "Active Leads");
-      const updatedRow = { ...row, Stage: newStage, "Lead Status": newStage };
+      const targetTabRange = row._sheet_tab || leadsTabFor(tab);
+      const changes = changeShown(row, col, newStage, OTHER_NAME[col]);
 
-      // Optimistic update in local state for instantaneous feedback
       setSheetData((prev) => {
         if (!prev) return prev;
         const newRows = prev.rows.map((r) =>
-          r._row_num === rowNum ? { ...r, Stage: newStage, "Lead Status": newStage } : r
+          r._row_num === rowNum && r._sheet_tab === row._sheet_tab ? { ...r, ...changes } : r
         );
         return { ...prev, rows: newRows };
       });
 
-      await api.updateLead(rowNum, updatedRow, targetTabRange);
+      await api.updateLead(rowNum, withChanges(row, changes), targetTabRange);
       toast.success(`Proposal stage moved to "${newStage}"`);
       await loadData(false, true);
     } catch (err: any) {
@@ -479,39 +542,40 @@ function DashboardContent() {
   };
 
   const handleQuickUpdateField = async (row: Record<string, any>, col: string, newValue: string) => {
+    let changes: Record<string, any> = {};
     try {
       const rowNum = row._row_num;
       if (!rowNum) {
         toast.error("Invalid lead row index");
         return;
       }
-      const updatedRow: Record<string, any> = { ...row, [col]: newValue };
-      if (col === "Stage") {
-        updatedRow["Lead Status"] = newValue;
-      } else if (col === "Lead Status") {
-        updatedRow["Stage"] = newValue;
-      } else if (col === "Status") {
-        updatedRow["Lead"] = newValue;
-      } else if (col === "Lead") {
-        updatedRow["Status"] = newValue;
-      }
-      const targetTabRange = row._sheet_tab || (tab === "pr_leads" ? "PR Leads" : "Active Leads");
+      changes = changeShown(row, col, newValue, OTHER_NAME[col]);
+      const targetTabRange = row._sheet_tab || leadsTabFor(tab);
 
-      // Optimistic update in local state
       setSheetData((prev) => {
         if (!prev) return prev;
         const newRows = prev.rows.map((r) =>
-          r._row_num === rowNum ? { ...r, ...updatedRow } : r
+          r._row_num === rowNum && r._sheet_tab === row._sheet_tab ? { ...r, ...changes } : r
         );
         return { ...prev, rows: newRows };
       });
 
-      await api.updateLead(rowNum, updatedRow, targetTabRange);
+      await api.updateLead(rowNum, withChanges(row, changes), targetTabRange);
       toast.success(`${col} updated to "${newValue || "None"}"`);
       await loadData(false, true);
     } catch (err: any) {
       toast.error(err.message || `Failed to update ${col}`);
-      await loadData(false, true);
+      // When the reload keeps the rows on screen, the edit that didn't save would stay shown as if it had.
+      // It goes back to what the user was last shown, not to `row`, which may hold an earlier unsaved edit.
+      // A field that a newer edit has changed since is left alone.
+      if (await loadData(false, true)) {
+        setSheetData((prev) => prev && {
+          ...prev,
+          rows: prev.rows.map((r) =>
+            r._row_num === row._row_num && r._sheet_tab === row._sheet_tab ? undoChanges(r, changes) : r
+          ),
+        });
+      }
       throw err;
     }
   };
@@ -520,19 +584,12 @@ function DashboardContent() {
 
   // Dynamic default graph configuration based on sheet headers
   const dateCol = sheetData?.headers.find(h => h.toLowerCase().includes("date")) || sheetData?.headers[5] || "";
-  const valCol = sheetData?.headers.find(h => {
-    const hl = h.toLowerCase();
-    return hl.includes("value") || hl.includes("amount") || hl.includes("revenue") || hl.includes("deal size");
-  }) || sheetData?.headers[3] || "";
-  const stageCol = sheetData?.headers.find(h => h.toLowerCase().includes("stage") || h.toLowerCase().includes("status")) || sheetData?.headers[2] || "";
 
-  // Resolved date range from the active preset/custom date filter
   const activeDateRange = React.useMemo(() => getPresetRange(dateFilter), [dateFilter]);
 
   const isTendersTab = tab === "tenders";
   const isInternalLeadsTab = tab === "internal_leads";
   const isPrLeadsTab = tab === "pr_leads";
-  const isOutboundTab = tab === "active_leads";
 
   // Lead Source classification from config (defaults to ["LinkedIn"] as Outbound, others as Inbound)
   const outboundSources = React.useMemo(() => {
@@ -615,7 +672,6 @@ function DashboardContent() {
     return list;
   }, [sheetData?.rows, internalLeadsData?.rows]);
 
-  // Filter rows by tab (lead type) and selected month
   const filteredRows = React.useMemo(() => {
     if (!sheetData) return [];
 
@@ -627,19 +683,15 @@ function DashboardContent() {
     }
 
     if (isTendersTab) {
-      // Tender Section: strictly rows where Source is 'Tender'
       rows = rows.filter(row => isRowTender(row));
     } else if (isPrLeadsTab) {
-      // PR Leads Section
       rows = (prLeadsData?.rows || []).filter(row => includeArchived || !row._is_hidden);
       if (rows.length === 0) {
         rows = allLeadsRows.filter(row => isRowPr(row));
       }
     } else if (isInternalLeadsTab) {
-      // Inbound Section: strictly rows where Source is classified as Inbound (e.g. Website, Referral, Direct, etc.)
       rows = rows.filter(row => isRowInbound(row));
     } else {
-      // Outbound (Active Leads) Section: strictly rows where Source is classified as Outbound (e.g. LinkedIn)
       rows = rows.filter(row => isRowOutbound(row));
     }
 
@@ -652,7 +704,6 @@ function DashboardContent() {
       });
     }
 
-    // Default sort by Date descending (latest leads first, then older ones)
     if (dateCol) {
       return [...finalRows].sort((a, b) => {
         const dateA = parseDate(a[dateCol]);
@@ -675,7 +726,18 @@ function DashboardContent() {
     };
   }, [sheetData, filteredRows]);
 
-  // Active Leads non-tender sheet data slice (used by Proposal Tracker & Follow-Ups to exclude Tenders)
+  // Non-tender sheet data for the Proposal Tracker. It keeps hidden rows, because the tracker has its
+  // own switch for them and only shows the switch when it receives some.
+  const nonTenderSheetData = React.useMemo<SheetData | null>(() => {
+    if (!sheetData) return null;
+    const nonTenders = allLeadsRows.filter(row => !isRowTender(row));
+    return {
+      ...sheetData,
+      rows: nonTenders,
+      total: nonTenders.length
+    };
+  }, [sheetData, allLeadsRows, isRowTender]);
+
   const activeLeadsSheetData = React.useMemo<SheetData | null>(() => {
     if (!sheetData) return null;
     const nonTenders = allLeadsRows.filter(row => {
@@ -690,7 +752,6 @@ function DashboardContent() {
     };
   }, [sheetData, allLeadsRows, includeArchived, isRowTender]);
 
-  // Source breakdown for the Dashboard cards: Inbound, Outbound, PR, Govt
   const sourceBreakdown = React.useMemo(() => {
     const outboundDateCol = sheetData?.headers.find(h => h.toLowerCase().includes("date")) || "";
     const prDateCol = prLeadsData?.headers.find(h => h.toLowerCase().includes("date")) || "";
@@ -709,6 +770,7 @@ function DashboardContent() {
 
     const outboundCount = visibleAll.filter(row => isRowOutbound(row)).length;
     const inboundCount = visibleAll.filter(row => isRowInbound(row)).length;
+    // Government tenders are the "Govt Tender" tab's rows, not Active Leads rows whose Source is "Tender".
     // Government tenders live in their own dedicated "Govt Tender" sheet, not as
     // Source === "Tender" rows within Active Leads.
     const govtCount = (govtTenderData?.rows || []).filter(row => (includeArchived || !row._is_hidden) && inRange(row, govtDateCol)).length;
@@ -723,14 +785,15 @@ function DashboardContent() {
   }, [allLeadsRows, prLeadsData, govtTenderData, sheetData?.headers, includeArchived, activeDateRange, isRowOutbound, isRowInbound]);
 
   // Combined revenue data for the Dashboard tab's Revenue Analysis widget:
-  // Active Leads (Outbound + Govt/Tender) + Internal Leads (Inbound) + PR Leads (PR), all summed together
+  // Active Leads (Outbound) + Internal Leads (Inbound) + PR Leads (PR) + Govt Tender (Government), all summed together.
+  // Rows of the lead tabs whose Source is "Tender" are left out, like on every other screen, so no tender counts twice.
   const dashboardRevenueSheetData = React.useMemo<SheetData | null>(() => {
     if (!sheetData) return null;
 
-    const byMonth = (rows: Record<string, any>[]) => {
-      if (!activeDateRange || !dateCol) return rows;
+    const byMonth = (rows: Record<string, any>[], col = dateCol) => {
+      if (!activeDateRange || !col) return rows;
       return rows.filter(row => {
-        const d = parseDate(row[dateCol]);
+        const d = parseDate(row[col]);
         if (!d) return false;
         return d >= activeDateRange.start && d <= activeDateRange.end;
       });
@@ -738,11 +801,43 @@ function DashboardContent() {
 
     const visible = (rows: Record<string, any>[]) => rows.filter(row => includeArchived || !row._is_hidden);
 
-    const combinedRows = [
-      ...byMonth(visible(sheetData.rows || [])),
-      ...byMonth(visible(internalLeadsData?.rows || [])),
-      ...byMonth(visible(prLeadsData?.rows || [])),
-    ];
+    // Local leads come back for every tab, and a PR lead may be typed into both Active Leads and PR Leads.
+    // Each lead counts once, by tab and row (local leads have no tab). A PR row is the same deal as an Active
+    // row with the same company and date that is marked PR, and each Active row can match only one PR row,
+    // so a company's real repeat deals still count.
+    const seen = new Set<string>();
+    const unique = (rows: Record<string, any>[]) =>
+      rows.filter(row => {
+        const key = `${row._sheet_tab ?? ""}|${row._row_num}`;
+        return !seen.has(key) && !!seen.add(key);
+      });
+    const notTender = (rows: Record<string, any>[]) => rows.filter(row => !isRowTender(row));
+    const activeRows = unique(byMonth(visible(notTender(sheetData.rows || []))));
+    const internalRows = unique(byMonth(visible(notTender(internalLeadsData?.rows || []))));
+    const govtDateCol = govtTenderData?.headers.find(h => h.toLowerCase().includes("date")) || "";
+    const govtRows = unique(byMonth(visible(govtTenderData?.rows || []), govtDateCol));
+    // Without both a company and a date, two rows can't be told apart from two separate deals.
+    const dealKey = (row: Record<string, any>) => {
+      const company = String(row.Company ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+      const date = parseDate(row[dateCol])?.getTime();
+      return company && date ? `${company}|${date}` : null;
+    };
+    const unmatchedPrEntries = new Map<string, number>();
+    activeRows.forEach(row => {
+      const key = dealKey(row);
+      if (key && /\bPR\b/i.test(String(row.Requirement ?? ""))) {
+        unmatchedPrEntries.set(key, (unmatchedPrEntries.get(key) ?? 0) + 1);
+      }
+    });
+    const prRows = unique(byMonth(visible(prLeadsData?.rows || []))).filter(row => {
+      const key = dealKey(row);
+      const waiting = (key && unmatchedPrEntries.get(key)) || 0;
+      if (!key || waiting === 0) return true;
+      unmatchedPrEntries.set(key, waiting - 1);
+      return false;
+    });
+
+    const combinedRows = [...activeRows, ...internalRows, ...prRows, ...govtRows];
 
     const headerSet = new Set<string>([
       ...sheetData.headers,
@@ -756,39 +851,59 @@ function DashboardContent() {
       rows: combinedRows,
       total: combinedRows.length,
     };
-  }, [sheetData, internalLeadsData, prLeadsData, includeArchived, activeDateRange, dateCol]);
+  }, [sheetData, internalLeadsData, prLeadsData, govtTenderData, includeArchived, activeDateRange, dateCol, isRowTender]);
 
-  // Helper to categorize lead rows
   const getLeadCategory = (row: Record<string, any>): "won" | "lost" | "active" => {
-    const stgVals: string[] = [];
+    // "Lead Status" holds a stage and "Lead" holds a status, despite their names. Cold means Lost only as
+    // a stage. As a status, it's just how interested the lead is.
+    const stgVals: { stg: string; isStage: boolean }[] = [];
     for (const [k, v] of Object.entries(row)) {
       const kl = k.toLowerCase().trim();
-      if (kl === "stage" || kl.includes("stage") || kl === "status" || kl.includes("status")) {
+      const isStage = kl.includes("stage") || kl.includes("lead status");
+      if (isStage || kl.includes("status") || kl === "lead") {
         const val = String(v || "").toLowerCase().trim();
-        if (val) stgVals.push(val);
+        if (val) stgVals.push({ stg: val, isStage });
       }
     }
 
     let isWon = false;
     let isLost = false;
-    let isActive = false;
 
-    stgVals.forEach(stg => {
+    stgVals.forEach(({ stg, isStage }) => {
       if (["won", "closed won", "converted", "completed", "hired", "success"].some(x => stg.includes(x))) {
         isWon = true;
       }
-      if (["lost", "closed lost", "dead", "cold", "dropped", "not qualified", "spam"].some(x => stg.includes(x))) {
+      if (["lost", "closed lost", "dead", "dropped", "not qualified", "spam"].some(x => stg.includes(x)) || (isStage && stg.includes("cold"))) {
         isLost = true;
-      }
-      if (["proposal", "negotiation", "active", "discovery", "follow-up", "warm", "hot", "contacted", "lead", "meeting", "portfolio"].some(x => stg.includes(x))) {
-        isActive = true;
       }
     });
 
     if (isWon) return "won";
     if (isLost) return "lost";
-    if (isActive) return "active";
     return "active";
+  };
+
+  // The four total cards for a list of leads
+  const totalCards = (rows: Record<string, any>[]) => {
+    const totalRows = rows.length;
+
+    let activeCount = 0;
+    let closedWonCount = 0;
+    let closedLostCount = 0;
+
+    rows.forEach(row => {
+      const cat = getLeadCategory(row);
+      if (cat === "won") closedWonCount++;
+      else if (cat === "lost") closedLostCount++;
+      else activeCount++;
+    });
+
+    return [
+      { label: "Total Leads", value: totalRows.toLocaleString("en-IN") },
+      { label: "Active Leads", value: activeCount.toLocaleString("en-IN") },
+      { label: "Won", value: closedWonCount.toLocaleString("en-IN") },
+      { label: "Lost", value: closedLostCount.toLocaleString("en-IN") },
+    ];
   };
 
   // Dashboard "Leads" trend: Inbound / Outbound / PR / Government estimated revenue for the selected duration
@@ -798,6 +913,7 @@ function DashboardContent() {
     const outboundRows = allLeadsRows.filter(r => (includeArchived || !r._is_hidden) && isRowOutbound(r));
     const inboundRows = allLeadsRows.filter(r => (includeArchived || !r._is_hidden) && isRowInbound(r));
     const prRows = (prLeadsData?.rows || []).filter(r => includeArchived || !r._is_hidden);
+    // Government tenders are the "Govt Tender" tab's rows, not Active Leads rows whose Source is "Tender".
     // Government tenders live in their own dedicated "Govt Tender" sheet, not as
     // Source === "Tender" rows within Active Leads.
     const govtRows = (govtTenderData?.rows || []).filter(r => includeArchived || !r._is_hidden);
@@ -867,90 +983,33 @@ function DashboardContent() {
   // Calculate display KPIs dynamically based on filtered rows (strictly 4 tabs: Total Leads, Active Leads, Closed Won, Closed Lost)
   const displayKpis = React.useMemo(() => {
     if (!sheetData) return [];
-    const rows = filteredRows;
-    const totalRows = rows.length;
-
-    let activeCount = 0;
-    let closedWonCount = 0;
-    let closedLostCount = 0;
-
-    rows.forEach(row => {
-      const cat = getLeadCategory(row);
-      if (cat === "won") closedWonCount++;
-      else if (cat === "lost") closedLostCount++;
-      else activeCount++;
-    });
-
-    return [
-      { label: "Total Leads", value: totalRows.toLocaleString("en-IN")},
-      { label: "Active Leads", value: activeCount.toLocaleString("en-IN")},
-      { label: "Won", value: closedWonCount.toLocaleString("en-IN")},
-      { label: "Lost", value: closedLostCount.toLocaleString("en-IN") }
-    ];
+    return totalCards(filteredRows);
   }, [filteredRows, sheetData]);
 
   // Dashboard "Lead Overview" KPIs: Total/Active/Won/Lost combined across all 4 channels
   // (Inbound + Outbound + PR + Government), reusing the same combined dataset as the Revenue chart
   const dashboardOverviewKpis = React.useMemo(() => {
     if (!dashboardRevenueSheetData) return [];
-    const rows = dashboardRevenueSheetData.rows;
-    const totalRows = rows.length;
-
-    let activeCount = 0;
-    let closedWonCount = 0;
-    let closedLostCount = 0;
-
-    rows.forEach(row => {
-      const cat = getLeadCategory(row);
-      if (cat === "won") closedWonCount++;
-      else if (cat === "lost") closedLostCount++;
-      else activeCount++;
-    });
-
-    return [
-      { label: "Total Leads", value: totalRows.toLocaleString("en-IN") },
-      { label: "Active Leads", value: activeCount.toLocaleString("en-IN") },
-      { label: "Won", value: closedWonCount.toLocaleString("en-IN") },
-      { label: "Lost", value: closedLostCount.toLocaleString("en-IN") },
-    ];
+    return totalCards(dashboardRevenueSheetData.rows);
   }, [dashboardRevenueSheetData]);
 
-  // Table rows filtered by the selected KPI tab
   const tableRows = React.useMemo(() => {
     if (selectedKpiTab === "Active Leads") {
       return filteredRows.filter(r => getLeadCategory(r) === "active");
     }
-    if (selectedKpiTab === "Closed Won") {
+    // These must match the card labels in totalCards, because clicking a card selects its label.
+    if (selectedKpiTab === "Won") {
       return filteredRows.filter(r => getLeadCategory(r) === "won");
     }
-    if (selectedKpiTab === "Closed Lost") {
+    if (selectedKpiTab === "Lost") {
       return filteredRows.filter(r => getLeadCategory(r) === "lost");
     }
     return filteredRows;
   }, [filteredRows, selectedKpiTab]);
 
-  const defaultLineGraph: GraphConfig = {
-    id: "default-line",
-    type: "line",
-    title: "Deals & Revenue History",
-    x_col: dateCol,
-    y_col: valCol
-  };
-
-  const defaultPieGraph: GraphConfig = {
-    id: "default-pie",
-    type: "pie",
-    title: "Lead Status Breakdown",
-    x_col: "Status",
-    y_col: ""
-  };
-
   const userGraphs = summary?.graphs || [];
   const lineGraphs = userGraphs.filter(g => g.type !== "pie");
   const pieGraphs = userGraphs.filter(g => g.type === "pie");
-
-  const primaryLineGraph = lineGraphs[0] || defaultLineGraph;
-  const primaryPieGraph = pieGraphs[0] || defaultPieGraph;
 
   const extraGraphs = [
     ...lineGraphs.slice(1),
@@ -988,10 +1047,21 @@ function DashboardContent() {
 
   return (
     <DashboardShell>
-      {!isConfigured ? (
+      {cantLoad ? (
+        <div className="flex flex-col items-center justify-center py-24 gap-4">
+          <p className="text-sm text-gray-700 dark:text-white">Couldn&apos;t load the CRM.</p>
+          <button
+            onClick={handleRefresh}
+            disabled={refreshing}
+            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      ) : !isConfigured ? (
         <EmptyState onLoadMock={handleLoadMock} />
       ) : tab === "data" && sheetData ? (
-        <DataPlatformView sheetData={sheetData} onRefresh={() => loadData(false, true)} />
+        <DataPlatformView sheetData={sheetData} onRefresh={() => loadData(false, true).then(() => {})} />
       ) : tab === "followups" && sheetData ? (
         <>
           <FollowUpDashboardView
@@ -1015,6 +1085,7 @@ function DashboardContent() {
             initialData={selectedLead}
             onSave={handleSaveLead}
             title={modalTitle}
+            currentTab={tab}
             mandatoryColumns={summary?.mandatory_columns || []}
             defaultCogPoc={currentUser?.name}
           />
@@ -1022,7 +1093,7 @@ function DashboardContent() {
       ) : tab === "proposals" && sheetData ? (
         <>
           <ProposalTrackerView
-            sheetData={activeLeadsSheetData || sheetData}
+            sheetData={nonTenderSheetData || sheetData}
             onEditLead={handleEditLead}
             onAddLead={() => {
               setSelectedLead({ Stage: "Proposal sent" });
@@ -1050,7 +1121,7 @@ function DashboardContent() {
         <TenderDashboardView
           sheetData={govtTenderData || { headers: [], rows: [], total: 0, configured: true }}
           onRefresh={handleRefresh}
-          onSaveLead={handleSaveLead}
+          onSaveLead={saveLead}
           onDeleteLead={handleDeleteLead}
           refreshing={refreshing}
         />
@@ -1059,41 +1130,36 @@ function DashboardContent() {
           <div className="flex items-center justify-between">
             <div>
               <h1 className="font-sans text-2xl text-gray-900 dark:text-white font-bold tracking-tight">Help & Documentation</h1>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Learn how to manage your workspace, sync Google Sheets, and configure CRM metrics.</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Learn how to find your way around the CRM and keep your leads up to date.</p>
             </div>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="p-5 bg-white dark:bg-[#111118] border border-gray-200 dark:border-[rgba(255,255,255,0.06)] rounded-2xl shadow-sm space-y-2">
               <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Connecting Google Sheets</h3>
               <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-                To sync live lead data, navigate to <strong className="text-emerald-500">Settings</strong> and paste your Google Sheet URL. Ensure your sheet is shared with View permissions.
+                A CRM administrator sets up the Google Sheet. To save lead changes to the sheet, the Google account connected to the CRM needs <strong className="text-emerald-500">Editor</strong> access.
               </p>
             </div>
             <div className="p-5 bg-white dark:bg-[#111118] border border-gray-200 dark:border-[rgba(255,255,255,0.06)] rounded-2xl shadow-sm space-y-2">
               <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Managing Sidebar Categories</h3>
               <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-                The sidebar categorizes your leads into <strong>Active Leads</strong>, <strong>Internal Leads</strong>, <strong>Tender</strong>, and <strong>Data Platform</strong>.
+                The sidebar groups your leads into <strong>Outbound</strong>, <strong>Inbound</strong>, <strong>PR</strong>, and <strong>Government</strong>, plus <strong>Data Platform</strong> and <strong>Follow-Ups</strong>.
               </p>
             </div>
             <div className="p-5 bg-white dark:bg-[#111118] border border-gray-200 dark:border-[rgba(255,255,255,0.06)] rounded-2xl shadow-sm space-y-2">
               <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Adding & Updating Leads</h3>
               <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-                Click <strong className="text-emerald-500">+ Add Lead</strong> on the dashboard to push new rows directly into your connected Google Sheet in real-time.
-              </p>
-            </div>
-            <div className="p-5 bg-white dark:bg-[#111118] border border-gray-200 dark:border-[rgba(255,255,255,0.06)] rounded-2xl shadow-sm space-y-2">
-              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Custom Charts & Widgets</h3>
-              <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-                Click <strong className="text-emerald-500">+ Add Widget</strong> to build interactive line charts and pie breakdowns based on any column in your spreadsheet.
+                Click <strong className="text-emerald-500">+ Add Lead</strong> on the Outbound, Inbound or PR page, or <strong className="text-emerald-500">+ New Tender</strong> on the Government page, to add a row to your connected Google Sheet.
               </p>
             </div>
           </div>
         </div>
       ) : tab === "dashboard" && sheetData ? (
         <div className="space-y-6 relative">
-          {/* Due Today Alert Box floating in the top right */}
+          {/* Due Today Alert Box floating in the top right. It starts below the toolbar, whose buttons share
+              this corner. The toolbar fits on one row at xl, but wraps on narrower screens, and its own buttons can wrap below md. */}
           {dueTodayLeads.length > 0 && showAlertPanel && (
-            <div className="fixed top-6 right-6 z-50 w-80 bg-red-50/95 dark:bg-[#1E0D10]/95 border border-red-200 dark:border-red-900/50 rounded-2xl border-l-4 border-l-red-500 p-4 shadow-2xl animate-fade-in transition-all flex flex-col gap-2.5">
+            <div className="fixed top-52 md:top-36 xl:top-20 right-6 z-50 w-80 bg-red-50/95 dark:bg-[#1E0D10]/95 border border-red-200 dark:border-red-900/50 rounded-2xl border-l-4 border-l-red-500 p-4 shadow-2xl animate-fade-in transition-all flex flex-col gap-2.5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <div className="relative flex h-2 w-2">
@@ -1303,21 +1369,12 @@ function DashboardContent() {
             mandatoryColumns={summary?.mandatory_columns || []}
             defaultCogPoc={currentUser?.name}
           />
-
-          {/* Action Conversation Modal */}
-          <ActionConversationModal
-            isOpen={isActionModalOpen}
-            onClose={() => setIsActionModalOpen(false)}
-            lead={selectedActionLead}
-            onSaveLead={handleSaveLead}
-            currentUser={currentUser}
-          />
         </div>
       ) : (
         <div className="space-y-6 relative">
           {/* Due Today Alert Box floating in the top right */}
           {dueTodayLeads.length > 0 && showAlertPanel && (
-            <div className="fixed top-6 right-6 z-50 w-80 bg-red-50/95 dark:bg-[#1E0D10]/95 border border-red-200 dark:border-red-900/50 rounded-2xl border-l-4 border-l-red-500 p-4 shadow-2xl animate-fade-in transition-all flex flex-col gap-2.5">
+            <div className="fixed top-52 md:top-36 xl:top-20 right-6 z-50 w-80 bg-red-50/95 dark:bg-[#1E0D10]/95 border border-red-200 dark:border-red-900/50 rounded-2xl border-l-4 border-l-red-500 p-4 shadow-2xl animate-fade-in transition-all flex flex-col gap-2.5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <div className="relative flex h-2 w-2">
@@ -1544,17 +1601,18 @@ function DashboardContent() {
               defaultCogPoc={currentUser?.name}
             />
           )}
-
-          {/* Action Conversation Modal (triggered by clicking edit on any lead row) */}
-          <ActionConversationModal
-            isOpen={isActionModalOpen}
-            onClose={() => setIsActionModalOpen(false)}
-            lead={selectedActionLead}
-            onSaveLead={handleSaveLead}
-            currentUser={currentUser}
-          />
         </div>
       )}
+
+      {/* Leads can be edited from several screens, so this window can't belong to any one of them.
+          Otherwise, Edit does nothing on the others, and the window opens on the next screen that has it. */}
+      <ActionConversationModal
+        isOpen={isActionModalOpen}
+        onClose={() => setIsActionModalOpen(false)}
+        lead={selectedActionLead}
+        onSaveLead={async (data) => { await saveLead(data, true); }}
+        currentUser={currentUser}
+      />
     </DashboardShell>
   );
 }

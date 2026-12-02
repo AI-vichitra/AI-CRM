@@ -441,7 +441,9 @@ export default function SheetConfigurator() {
     try {
       const cfg = await api.getConfig();
       setConfig(cfg);
-      if (cfg.email_test_mode !== undefined) setEmailTestMode(cfg.email_test_mode);
+      // The backend sends to production unless test mode was saved, so an unsaved mode shows as Production.
+      // Test stays the starting value so a send before this loads uses the test address.
+      setEmailTestMode(cfg.email_test_mode ?? false);
       if (cfg.email_test_recipient) setTestRecipientInput(cfg.email_test_recipient);
       if (cfg.email_prod_recipients && cfg.email_prod_recipients.length > 0) {
         setProdRecipients(cfg.email_prod_recipients);

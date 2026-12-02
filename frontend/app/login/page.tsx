@@ -4,6 +4,7 @@ import React, { useState, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { LogIn, ShieldAlert, Sparkles, RefreshCw } from "lucide-react";
 import { api } from "@/lib/api";
+import { getSafePath } from "@/lib/utils";
 import { toast } from "sonner";
 
 // Check if email domain is a public/personal email provider
@@ -33,24 +34,22 @@ function LoginContent() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    // 1. Parse query parameter errors
     const errorParam = searchParams.get("error");
     const authParam = searchParams.get("auth");
 
     if (errorParam) {
-      setErrorMsg(decodeURIComponent(errorParam));
+      setErrorMsg(errorParam);
     } else if (authParam === "failure") {
       setErrorMsg("Google Sign-In failed. Please try again.");
     }
 
-    // 2. Check if already authenticated
     async function checkExistingAuth() {
       try {
         const status = await api.getAuthStatus();
         if (status.authenticated && status.email) {
           if (isWorkEmail(status.email)) {
-            // Already logged in with work email, send to dashboard
-            router.replace("/dashboard");
+            // Already logged in with work email, send to the page they were opening
+            router.replace(getSafePath(searchParams.get("next")));
           } else {
             // Logged in with personal email, sign out immediately
             await api.signOut();
@@ -71,7 +70,7 @@ function LoginContent() {
   const handleGoogleSignIn = () => {
     setSigningIn(true);
     setErrorMsg(null);
-    const redirectUrl = `${window.location.origin}/dashboard`;
+    const redirectUrl = `${window.location.origin}${getSafePath(searchParams.get("next"))}`;
     const backendUrl = "";
     window.location.href = `${backendUrl}/api/sheets/auth?redirect_url=${encodeURIComponent(redirectUrl)}&mode=login`;
   };

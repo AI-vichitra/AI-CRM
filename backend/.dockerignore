@@ -6,6 +6,10 @@ __pycache__/
 *.pyc
 token.json
 config_store.json
+config_store.json.tmp
 *.db
 alerts.db
 .git
+tests/
+pytest.ini
+requirements-dev.txt

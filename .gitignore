@@ -5,6 +5,7 @@ backend/token.json
 backend/__pycache__/
 backend/config_store.json
 config_store.json
+config_store.json.tmp
 *.pyc
 
 # Root client secrets

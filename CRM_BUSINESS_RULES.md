@@ -13,7 +13,7 @@ Leads are classified into three overarching categories (**Active**, **Won**, or 
 | Category | Qualification Criteria (Case-Insensitive) | Effect on Dashboard |
 | :--- | :--- | :--- |
 | **Closed Won** | Stage contains: `won`, `closed won`, `converted`, `completed`, `hired`, `success` | Increments **Closed Won** KPI card. Excluded from overdue follow-up alerts. |
-| **Closed Lost** | Stage contains: `lost`, `closed lost`, `dead`, `cold`, `dropped`, `not qualified`, `spam` | Increments **Closed Lost** KPI card. Excluded from overdue follow-up alerts. |
+| **Closed Lost** | Stage contains: `lost`, `closed lost`, `dead`, `cold`, `dropped`, `not qualified`, `spam`. A `Cold` Status alone doesn't count. | Increments **Closed Lost** KPI card. Excluded from overdue follow-up alerts. |
 | **Active Leads** | Any stage/status that is neither Won nor Lost (e.g. `lead`, `contacted`, `proposal to be sent`, `proposal sent`, `negotiation`, `discovery`, `warm`, `hot`, `meeting`) | Increments **Active Leads** KPI card. Tracked for follow-ups and aging. |
 | **Total Leads** | Total count of all non-tender, non-archived lead rows in the current view. | Displays total pipeline volume. |
 
@@ -24,7 +24,7 @@ Leads are classified into three overarching categories (**Active**, **Won**, or 
 ### Status (Lead Temperature)
 * **Hot**: High purchase intent, immediate priority. Included in the Executive Hot Pipeline email digest.
 * **Warm**: Engaged prospect under active discussion.
-* **Cold**: Low engagement or unresponsive, but not yet marked as Lost.
+* **Cold**: Low engagement or unresponsive. The lead stays Active unless its Stage makes it Won or Lost.
 
 ### Stage (Sales Lifecycle)
 1. **Lead**: Newly identified contact or inbound inquiry.
@@ -149,7 +149,7 @@ To avoid mixing public/corporate tenders with standard sales accounts:
 
 ---
 
-## 8. Daily Automated Email Alerts (11:30 AM IST)
+## 8. Daily Automated Email Alerts (10:00 AM IST)
 
 ### Template 1: Daily Leads Digest
 * **Hot Pipeline Table**:

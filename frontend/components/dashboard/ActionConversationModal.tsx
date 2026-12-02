@@ -16,17 +16,19 @@ import {
   CalendarCheck,
   Building,
   User,
-  Info,
   Edit3,
   Save,
   Check,
-  Tag,
   DollarSign,
   Layers,
   FileText,
   ExternalLink,
 } from "lucide-react";
 import { api } from "../../lib/api";
+import { changeShown, withChanges } from "../../lib/shown-lead";
+import { notesKey } from "../../lib/notes-key";
+import { useTouchedFields } from "../../lib/use-touched-fields";
+import { STAGE_OPTIONS, SOURCE_OPTIONS, REQUIREMENT_OPTIONS } from "../../lib/lead-options";
 import { Conversation } from "../../lib/types";
 import { formatDate } from "../../lib/formatDate";
 import { toast } from "sonner";
@@ -55,41 +57,51 @@ const MONTH_NAMES = [
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-const SOURCE_OPTIONS = [
-  "Referral",
-  "LinkedIn",
-  "Website",
-  "Inbound",
-  "Internal",
-  "Direct",
-  "Direct mail",
-  "Outbound",
-  "Tender",
-];
-
-const REQUIREMENT_OPTIONS = [
-  "SOCIAL MEDIA",
-  "PERORMANCE MRKT",
-  "WEBSITE",
-  "SEO/GEO/AEO",
-  "BRANDING",
-  "PR",
-  "VIDEO SHOOTS",
-];
-
-const STAGE_OPTIONS = [
-  "Lead",
-  "Contacted",
-  "Proposal sent",
-  "Proposal to be Sent",
-  "Negotiation",
-  "Won",
-  "Lost",
-];
-
 const STATUS_OPTIONS = ["Hot", "Warm", "Cold"];
 
-// Helper to format Date object into YYYY-MM-DD
+const REVENUE = "Revenue Estimation (In INR) (Oct 26 - Mar 27)";
+
+// Each field shows the first of these names that has a value, and is saved under that same name.
+// Otherwise, it could replace a value the user wasn't shown.
+const FORM_NAMES = {
+  company: ["Company", "Company Name"],
+  date: ["Date", "date"],
+  cogPoc: ["Cog POC", "Cog POC Name"],
+  source: ["Lead Source", "Source", "Sources"],
+  requirement: ["Requirement", "requirements"],
+  pocName: ["POC Name", "Name"],
+  phone: ["Contact No.", "Phone"],
+  email: ["Email Id", "Email"],
+  projectType: ["Type of Project"],
+  retainerCost: ["Retainer Cost", "Retainer cost"],
+  revenue: [REVENUE, "Revenue Estimations", "Revenue Estimation"],
+  stage: ["Stage", "Lead Status"],
+  status: ["Status", "Lead"],
+  followUpDate: ["Follow up date", "Follow-up Date", "follow up date"],
+  deadline: ["Deadline", "deadline", "Due Date", "Due"],
+  remarks: ["Remarks /Updates", "Last Update"],
+  messageFromProspect: ["Message from Prospect"],
+  introCall: ["Intro Call"],
+  followUp1: ["Follow-up 1"],
+  followUp2: ["Follow-up 2"],
+  adLink: ["Linkedin Ad Link", "Lead Source Link"],
+};
+type FormField = keyof typeof FORM_NAMES;
+
+// These are also saved under other names, unless those hold something else. A failed quick change can leave its
+// value under both names for a stage or status. If only one is replaced, the other wins.
+const FORM_COPIES: Partial<Record<FormField, string[]>> = {
+  company: ["Company Name"],
+  source: ["Lead Source", "Source"],
+  revenue: ["Revenue Estimation"],
+  stage: ["Lead Status"],
+  status: ["Lead"],
+  deadline: ["Due Date"],
+};
+
+const shownName = (lead: Record<string, any>, field: FormField) =>
+  FORM_NAMES[field].find((name) => lead[name]) ?? FORM_NAMES[field][0];
+
 const formatDateStr = (d: Date): string => {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -97,7 +109,6 @@ const formatDateStr = (d: Date): string => {
   return `${y}-${m}-${day}`;
 };
 
-// Helper to parse and format any date string cleanly as YYYY-MM-DD for HTML date inputs
 const formatDateForInput = (val: any): string => {
   if (!val) return "";
   const str = String(val).trim();
@@ -145,7 +156,28 @@ const formatDateForInput = (val: any): string => {
   return str;
 };
 
-// Helper to parse string dates into Date
+// Date boxes can't show text like "TBD", so it's a blank here. Then clearing the box doesn't clear the text.
+const dateForInput = (val: any): string => {
+  const date = formatDateForInput(val);
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : "";
+};
+
+// The lead's own values, as the form shows them, without the defaults it fills in
+const readForm = (lead: Record<string, any>): Record<FormField, string> => {
+  const form = Object.fromEntries(
+    Object.keys(FORM_NAMES).map((field) => [field, String(lead[shownName(lead, field as FormField)] || "")])
+  ) as Record<FormField, string>;
+  return {
+    ...form,
+    date: dateForInput(form.date),
+    followUpDate: dateForInput(form.followUpDate),
+    deadline: dateForInput(form.deadline),
+    requirement: form.requirement.split(/[,;/]+/).map((s) => s.trim()).filter(Boolean).join(", "),
+    retainerCost: form.retainerCost.replace(/^[₹$,\s]+/, ""),
+    revenue: form.revenue.replace(/^[₹$,\s]+/, ""),
+  };
+};
+
 const parseDateSafe = (val: any): Date => {
   if (!val) return new Date();
   const str = String(val).trim();
@@ -175,6 +207,18 @@ const parseDateSafe = (val: any): Date => {
   return isNaN(parsed) ? new Date() : new Date(parsed);
 };
 
+const formatDisplayDate = (val: any): string => {
+  if (!val) return "—";
+  const str = String(val).trim();
+  if (!str || str === "—" || str.toLowerCase() === "placeholder") return "—";
+  const parsed = parseDateSafe(str);
+  if (!parsed || isNaN(parsed.getTime())) return str;
+  const yy = String(parsed.getFullYear()).slice(-2);
+  const mm = String(parsed.getMonth() + 1).padStart(2, "0");
+  const dd = String(parsed.getDate()).padStart(2, "0");
+  return `${dd}-${mm}-${yy}`;
+};
+
 export default function ActionConversationModal({
   isOpen,
   onClose,
@@ -182,7 +226,6 @@ export default function ActionConversationModal({
   onSaveLead,
   currentUser,
 }: ActionConversationModalProps) {
-  // Navigation & view modes
   const [activeTab, setActiveTab] = useState<"new" | "history" | "edit">("new");
   const [selectedType, setSelectedType] = useState<ConversationTypeId>("Call");
   const [message, setMessage] = useState("");
@@ -190,17 +233,14 @@ export default function ActionConversationModal({
   const [loading, setLoading] = useState(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
 
-  // Calendar state: month index (0-11) and full year
   const [currentYear, setCurrentYear] = useState<number>(() => new Date().getFullYear());
   const [currentMonth, setCurrentMonth] = useState<number>(() => new Date().getMonth());
   const [selectedDate, setSelectedDate] = useState<string>(() => formatDateStr(new Date()));
 
-  // Lead Edit Form States
   const [savingLead, setSavingLead] = useState(false);
   const [editCompany, setEditCompany] = useState("");
   const [editDate, setEditDate] = useState("");
   const [editCogPoc, setEditCogPoc] = useState("");
-  const [editCogPocEmail, setEditCogPocEmail] = useState("");
   const [editSource, setEditSource] = useState("");
   const [editPocName, setEditPocName] = useState("");
   const [editPhone, setEditPhone] = useState("");
@@ -220,12 +260,37 @@ export default function ActionConversationModal({
   const [editFollowUp1, setEditFollowUp1] = useState("");
   const [editFollowUp2, setEditFollowUp2] = useState("");
   const [editLinkedinAdLink, setEditLinkedinAdLink] = useState("");
+  const [timesFilled, setTimesFilled] = useState(0);
 
-  // Resolve lead identifier
+  const getForm = (): Record<FormField, string> => ({
+    company: editCompany,
+    date: editDate,
+    cogPoc: editCogPoc,
+    source: editSource,
+    requirement: editRequirements.join(", "),
+    pocName: editPocName,
+    phone: editPhone,
+    email: editEmail,
+    projectType: editProjectType,
+    retainerCost: editRetainerCost,
+    revenue: editRevenueEst,
+    stage: editStage,
+    status: editStatus,
+    followUpDate: editFollowUpDate,
+    deadline: editDeadline,
+    remarks: editRemarks,
+    messageFromProspect: editMessageFromProspect,
+    introCall: editIntroCall,
+    followUp1: editFollowUp1,
+    followUp2: editFollowUp2,
+    adLink: editLinkedinAdLink,
+  });
+
+  const { touched } = useTouchedFields(getForm(), timesFilled);
+
   const leadId = useMemo(() => {
     if (!lead) return "";
-    if (lead._row_num) return `lead_row_${lead._row_num}`;
-    return String(lead["Company"] || lead["Company Name"] || "lead").trim();
+    return notesKey(lead);
   }, [lead]);
 
   const companyName = useMemo(() => {
@@ -233,10 +298,8 @@ export default function ActionConversationModal({
     return lead["Company"] || lead["Company Name"] || lead["Campaign"] || "Lead";
   }, [lead]);
 
-  // Initialize or reset state when modal opens
   useEffect(() => {
     if (isOpen && lead) {
-      // Determine initial calendar month and selected date based on lead date or today
       const leadDateRaw = lead["Date"] || lead["date"];
       const initialDateObj = leadDateRaw ? parseDateSafe(leadDateRaw) : new Date();
       setCurrentYear(initialDateObj.getFullYear());
@@ -246,60 +309,42 @@ export default function ActionConversationModal({
       setActiveTab("new");
       loadConversations();
 
-      // Populate lead edit fields
-      setEditCompany(lead["Company"] || lead["Company Name"] || "");
-      setEditDate(formatDateForInput(lead["Date"] || lead["date"] || formatDateStr(new Date())));
-      setEditCogPoc(lead["Cog POC"] || lead["Cog POC Name"] || currentUser?.name || "");
-      setEditCogPocEmail(lead["POC email"] || lead["Cog POC Email"] || currentUser?.email || "");
-      setEditSource(lead["Lead Source"] || lead["Source"] || lead["Sources"] || "");
-      setEditPocName(lead["POC Name"] || lead["Name"] || "");
-      setEditPhone(lead["Contact No."] || lead["Phone"] || "");
-      setEditEmail(lead["Email Id"] || lead["Email"] || "");
+      const form = readForm(lead);
+      setEditCompany(form.company);
+      setEditDate(lead[shownName(lead, "date")] ? form.date : formatDateStr(new Date()));
+      setEditCogPoc(form.cogPoc || currentUser?.name || "");
+      setEditSource(form.source);
+      setEditPocName(form.pocName);
+      setEditPhone(form.phone);
+      setEditEmail(form.email);
 
-      // Requirements
-      const rawReq = String(lead["Requirement"] || lead["requirements"] || "");
-      if (rawReq) {
-        const parsed = rawReq.split(/[,;/]+/).map((s) => s.trim()).filter(Boolean);
-        setEditRequirements(parsed);
-      } else {
-        setEditRequirements([]);
-      }
+      setEditRequirements(form.requirement ? form.requirement.split(", ") : []);
       setOtherReqInput("");
 
-      // Commercials
-      const projType = lead["Type of Project"] || (lead["Retainer Cost"] ? "Retainer" : "Project");
-      setEditProjectType(projType);
-      
-      const rawRetainer = String(lead["Retainer Cost"] || lead["Retainer cost"] || "").replace(/^[₹$,\s]+/, "");
-      setEditRetainerCost(rawRetainer);
+      setEditProjectType(form.projectType || (lead["Retainer Cost"] ? "Retainer" : "Project"));
+      setEditRetainerCost(form.retainerCost);
+      setEditRevenueEst(form.revenue);
 
-      const rawRev = String(
-        lead["Revenue Estimation (In INR) (Oct 26 - Mar 27)"] ||
-        lead["Revenue Estimations"] ||
-        lead["Revenue Estimation"] ||
-        ""
-      ).replace(/^[₹$,\s]+/, "");
-      setEditRevenueEst(rawRev);
-
-      // Advanced Pipeline
-      setEditStage(lead["Stage"] || lead["Lead Status"] || "Lead");
-      setEditStatus(lead["Status"] || lead["Lead"] || "Hot");
-      setEditFollowUpDate(formatDateForInput(lead["Follow up date"] || lead["Follow-up Date"] || lead["follow up date"] || ""));
-      setEditDeadline(formatDateForInput(lead["Deadline"] || lead["deadline"] || lead["Due Date"] || lead["Due"] || ""));
-      setEditRemarks(lead["Remarks /Updates"] || lead["Last Update"] || "");
-      setEditMessageFromProspect(lead["Message from Prospect"] || "");
-      setEditIntroCall(lead["Intro Call"] || "");
-      setEditFollowUp1(lead["Follow-up 1"] || "");
-      setEditFollowUp2(lead["Follow-up 2"] || "");
-      setEditLinkedinAdLink(lead["Linkedin Ad Link"] || lead["Lead Source Link"] || "");
+      setEditStage(form.stage || "Lead");
+      setEditStatus(form.status || "Hot");
+      setEditFollowUpDate(form.followUpDate);
+      setEditDeadline(form.deadline);
+      setEditRemarks(form.remarks);
+      setEditMessageFromProspect(form.messageFromProspect);
+      setEditIntroCall(form.introCall);
+      setEditFollowUp1(form.followUp1);
+      setEditFollowUp2(form.followUp2);
+      setEditLinkedinAdLink(form.adLink);
+      setTimesFilled((times) => times + 1);
     }
-  }, [isOpen, lead, currentUser]);
+    // currentUser is left out: every reload makes a new one, which would clear what the user is typing.
+  }, [isOpen, lead]);
 
   const loadConversations = async () => {
     if (!leadId) return;
     try {
       setLoading(true);
-      const data = await api.getConversations(leadId, undefined, String(companyName).trim());
+      const data = await api.getConversations(leadId, undefined, leadId);
       setConversations(data || []);
     } catch (err: any) {
       console.error("Failed to load conversations:", err);
@@ -309,7 +354,6 @@ export default function ActionConversationModal({
     }
   };
 
-  // Month navigation handlers
   const handlePrevMonth = () => {
     if (currentMonth === 0) {
       setCurrentMonth(11);
@@ -328,7 +372,6 @@ export default function ActionConversationModal({
     }
   };
 
-  // Build calendar matrix (leading, current, trailing days)
   const calendarDays = useMemo(() => {
     const firstDay = new Date(currentYear, currentMonth, 1);
     const startDayOfWeek = firstDay.getDay(); // 0 for Sunday
@@ -341,7 +384,6 @@ export default function ActionConversationModal({
       isCurrentMonth: boolean;
     }[] = [];
 
-    // Leading days from previous month
     for (let i = startDayOfWeek - 1; i >= 0; i--) {
       const d = totalDaysInPrevMonth - i;
       const prevDate = new Date(currentYear, currentMonth - 1, d);
@@ -352,7 +394,6 @@ export default function ActionConversationModal({
       });
     }
 
-    // Days in current month
     for (let d = 1; d <= totalDaysInCurrentMonth; d++) {
       const curDate = new Date(currentYear, currentMonth, d);
       days.push({
@@ -362,7 +403,6 @@ export default function ActionConversationModal({
       });
     }
 
-    // Trailing days from next month to complete rows of 7
     const totalCellsNeeded = Math.ceil(days.length / 7) * 7;
     const trailingCount = totalCellsNeeded - days.length;
     for (let d = 1; d <= trailingCount; d++) {
@@ -377,7 +417,6 @@ export default function ActionConversationModal({
     return days;
   }, [currentYear, currentMonth]);
 
-  // Set of dates that have recorded conversations
   const recordedDatesSet = useMemo(() => {
     const set = new Set<string>();
     conversations.forEach((c) => {
@@ -386,12 +425,10 @@ export default function ActionConversationModal({
     return set;
   }, [conversations]);
 
-  // Conversations on the currently selected date
   const selectedDateConversations = useMemo(() => {
     return conversations.filter((c) => c.date === selectedDate);
   }, [conversations, selectedDate]);
 
-  // Save new conversation
   const handleSaveConversation = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!message.trim()) {
@@ -414,7 +451,7 @@ export default function ActionConversationModal({
         date: selectedDate,
         conversation_type: selectedType,
         message: message.trim(),
-        lead_key: String(companyName).trim(),
+        lead_key: leadId,
         author: authorName,
       });
 
@@ -429,7 +466,6 @@ export default function ActionConversationModal({
     }
   };
 
-  // Delete conversation
   const handleDeleteConversation = async (id: number) => {
     if (!window.confirm("Are you sure you want to delete this conversation entry?")) return;
     try {
@@ -441,7 +477,6 @@ export default function ActionConversationModal({
     }
   };
 
-  // Toggle requirement item
   const toggleRequirement = (req: string) => {
     setEditRequirements((prev) =>
       prev.includes(req) ? prev.filter((r) => r !== req) : [...prev, req]
@@ -457,7 +492,6 @@ export default function ActionConversationModal({
     setOtherReqInput("");
   };
 
-  // Save Lead Details
   const handleSaveLeadDetails = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!lead) return;
@@ -468,37 +502,13 @@ export default function ActionConversationModal({
 
     try {
       setSavingLead(true);
-      const updatedPayload: Record<string, any> = {
-        ...lead,
-        "Company": editCompany,
-        "Company Name": editCompany,
-        "Date": editDate,
-        "Cog POC": editCogPoc,
-        "POC email": editCogPocEmail,
-        "Lead Source": editSource,
-        "Source": editSource,
-        "Requirement": editRequirements.join(", "),
-        "POC Name": editPocName,
-        "Contact No.": editPhone,
-        "Email Id": editEmail,
-        "Type of Project": editProjectType,
-        "Retainer Cost": editRetainerCost,
-        "Revenue Estimation (In INR) (Oct 26 - Mar 27)": editRevenueEst,
-        "Revenue Estimation": editRevenueEst,
-        "Stage": editStage,
-        "Status": editStatus,
-        "Follow up date": editFollowUpDate,
-        "Deadline": editDeadline,
-        "Due Date": editDeadline,
-        "Remarks /Updates": editRemarks,
-        "Message from Prospect": editMessageFromProspect,
-        "Intro Call": editIntroCall,
-        "Follow-up 1": editFollowUp1,
-        "Follow-up 2": editFollowUp2,
-        "Linkedin Ad Link": editLinkedinAdLink,
-      };
-
-      await onSaveLead(updatedPayload);
+      // The form fills in blanks, like today's date and your name. Those are only saved if the user chose them.
+      const form = getForm();
+      const real = readForm(lead);
+      const changes = (Object.keys(form) as FormField[])
+        .filter((field) => touched.current.has(field) && form[field] !== real[field])
+        .map((field) => changeShown(lead, shownName(lead, field), form[field], FORM_COPIES[field]));
+      await onSaveLead(withChanges(lead, Object.assign({}, ...changes)));
       setActiveTab("new");
     } catch (err: any) {
       console.error("Failed to update lead details:", err);
@@ -509,6 +519,8 @@ export default function ActionConversationModal({
   };
 
   if (!isOpen) return null;
+
+  const matchedStage = STAGE_OPTIONS.find((o) => o.toLowerCase() === editStage.trim().toLowerCase());
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/60 backdrop-blur-xs animate-fade-in">
@@ -664,19 +676,6 @@ export default function ActionConversationModal({
                       placeholder="e.g. Your name"
                       value={editCogPoc}
                       onChange={(e) => setEditCogPoc(e.target.value)}
-                      className="w-full px-3 py-2 text-xs bg-white dark:bg-[#161622] border border-gray-200 dark:border-white/10 rounded-lg text-gray-900 dark:text-white outline-none focus:border-blue-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-[11px] font-semibold text-gray-700 dark:text-gray-300 block mb-1">
-                      Cog POC Email
-                    </label>
-                    <input
-                      type="email"
-                      placeholder="e.g. poc@cogculture.com"
-                      value={editCogPocEmail}
-                      onChange={(e) => setEditCogPocEmail(e.target.value)}
                       className="w-full px-3 py-2 text-xs bg-white dark:bg-[#161622] border border-gray-200 dark:border-white/10 rounded-lg text-gray-900 dark:text-white outline-none focus:border-blue-500"
                     />
                   </div>
@@ -841,6 +840,9 @@ export default function ActionConversationModal({
                     >
                       <option value="Retainer">Retainer</option>
                       <option value="Project">Project</option>
+                      {!["Retainer", "Project"].includes(editProjectType) && (
+                        <option value={editProjectType}>{editProjectType}</option>
+                      )}
                     </select>
                   </div>
 
@@ -895,7 +897,7 @@ export default function ActionConversationModal({
                       Stage
                     </label>
                     <select
-                      value={editStage}
+                      value={matchedStage || editStage}
                       onChange={(e) => setEditStage(e.target.value)}
                       className="w-full px-3 py-2 text-xs bg-white dark:bg-[#161622] border border-gray-200 dark:border-white/10 rounded-lg text-gray-900 dark:text-white outline-none focus:border-purple-500 font-semibold cursor-pointer"
                     >
@@ -904,6 +906,9 @@ export default function ActionConversationModal({
                           {stg}
                         </option>
                       ))}
+                      {editStage && !matchedStage && (
+                        <option value={editStage}>{editStage}</option>
+                      )}
                     </select>
                   </div>
 
@@ -921,6 +926,8 @@ export default function ActionConversationModal({
                           {st}
                         </option>
                       ))}
+                      {/* Otherwise, it would look like the first choice, and the user would replace a value they can't see. */}
+                      {!STATUS_OPTIONS.includes(editStatus) && <option value={editStatus}>{editStatus}</option>}
                     </select>
                   </div>
 

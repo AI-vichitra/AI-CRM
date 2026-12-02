@@ -10,22 +10,17 @@ import {
   Search, 
   Calendar, 
   Building2, 
-  CheckCircle2, 
   XCircle, 
   Clock, 
   AlertTriangle, 
-  ArrowRight, 
   Edit3, 
   Trash2, 
-  ExternalLink, 
   MapPin, 
   DollarSign, 
   Tag, 
   RefreshCw,
   Eye,
   X,
-  ChevronRight,
-  TrendingUp,
   Award,
   Layers,
   FileCheck
@@ -49,7 +44,6 @@ export const TENDER_STAGES = [
 export type TenderStage = typeof TENDER_STAGES[number];
 
 export const TENDER_TYPES = ["Open", "Limited", "RFP", "RFQ"] as const;
-export type TenderType = typeof TENDER_TYPES[number];
 
 export interface ProcessedTender extends Record<string, any> {
   _normStage: TenderStage;
@@ -63,12 +57,11 @@ export interface ProcessedTender extends Record<string, any> {
 interface TenderDashboardViewProps {
   sheetData: SheetData;
   onRefresh?: () => Promise<void>;
-  onSaveLead?: (data: Record<string, any>) => Promise<void>;
+  onSaveLead?: (data: Record<string, any>) => Promise<Record<string, any> | undefined>;
   onDeleteLead?: (lead: Record<string, any>) => Promise<void>;
   refreshing?: boolean;
 }
 
-// Helper to normalize and parse date strings
 const parseDate = (val: any): Date | null => {
   if (!val) return null;
   const str = String(val).trim();
@@ -115,7 +108,6 @@ const formatDateForInput = (val: any): string => {
   return `${yyyy}-${mm}-${dd}`;
 };
 
-// Format currency to Indian Rupee notation (₹ Lakhs / Crores / Standard)
 const formatCurrency = (val: any): string => {
   if (!val && val !== 0) return "—";
   const clean = String(val).replace(/[^0-9.]/g, "");
@@ -130,7 +122,6 @@ const formatCurrency = (val: any): string => {
   return `₹${num.toLocaleString("en-IN")}`;
 };
 
-// Map existing or loose stages to canonical Tender Stages
 const normalizeTenderStage = (rawStage: string): TenderStage => {
   const s = (rawStage || "").trim().toLowerCase();
   if (s.includes("won")) return "Won";
@@ -155,14 +146,12 @@ export default function TenderDashboardView({
   onDeleteLead,
   refreshing = false,
 }: TenderDashboardViewProps) {
-  // Navigation & Filtering States
   const [activeFilterTab, setActiveFilterTab] = useState<"all" | "active" | "submitted" | "urgent" | "won" | "lost">("all");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedStageFilter, setSelectedStageFilter] = useState<string>("All");
   const [selectedTypeFilter, setSelectedTypeFilter] = useState<string>("All");
   const [includeArchivedTenders, setIncludeArchivedTenders] = useState(false);
   
-  // Modals
   const [detailTender, setDetailTender] = useState<Record<string, any> | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingTender, setEditingTender] = useState<Record<string, any> | null>(null);
@@ -227,16 +216,18 @@ export default function TenderDashboardView({
     return hl === "bid opening date" || hl.includes("bid opening") || hl.includes("opening") || hl === "follow up date";
   }) || "Bid Opening Date";
 
-  const stageCol = headers.find(h => h.toLowerCase().trim() === "stage" || h.toLowerCase().includes("stage")) || "Stage";
   const statusCol = headers.find(h => {
     const hl = h.toLowerCase().trim();
     return hl === "status" || hl.includes("status") || hl === "lead status" || hl === "tender status";
   }) || "Status";
+  // The "Govt Tender" tab has no Stage column, so its stage is shown from Status and saved there. A stage
+  // saved to a column the tab doesn't have would be dropped, although the user is told it was saved.
+  const stageCol = headers.find(h => h.toLowerCase().trim() === "stage" || h.toLowerCase().includes("stage"))
+    || (headers.includes(statusCol) ? statusCol : "Stage");
   const stateCol = headers.find(h => ["state", "location", "region", "city"].some(x => h.toLowerCase().includes(x))) || "State / Location";
   const typeCol = headers.find(h => ["tender type", "type", "lead type"].some(x => h.toLowerCase().includes(x))) || "Tender Type";
   const notesCol = headers.find(h => ["notes / remarks", "notes", "remarks", "last update", "follow-up"].some(x => h.toLowerCase().includes(x))) || "Notes / Remarks";
 
-  // Today reference
   const today = useMemo(() => {
     const d = new Date();
     d.setHours(0, 0, 0, 0);
@@ -277,7 +268,6 @@ export default function TenderDashboardView({
         }
       }
 
-      // Clean raw value
       const rawVal = row[valueCol] || "";
       const valNum = parseFloat(String(rawVal).replace(/[^0-9.]/g, "")) || 0;
 
@@ -293,7 +283,6 @@ export default function TenderDashboardView({
     });
   }, [tenderRows, stageCol, statusCol, submissionDateCol, valueCol, today]);
 
-  // Filtered tenders based on search, tab, stage dropdown, and tender type
   const filteredTenders = useMemo(() => {
     return processedTenders.filter(t => {
       const q = searchTerm.toLowerCase().trim();
@@ -324,7 +313,6 @@ export default function TenderDashboardView({
     });
   }, [processedTenders, searchTerm, selectedStageFilter, selectedTypeFilter, activeFilterTab, stageCol, typeCol]);
 
-  // Top Metrics Calculation
   const stats = useMemo(() => {
     let identified = 0;
     let active = 0;
@@ -366,7 +354,6 @@ export default function TenderDashboardView({
 
 
 
-  // Handle stage change (1-click transition)
   const handleUpdateStage = async (tender: Record<string, any>, newStage: TenderStage) => {
     if (!onSaveLead) return;
     const rowNum = tender["_row_num"];
@@ -377,16 +364,11 @@ export default function TenderDashboardView({
 
     setUpdatingId(rowNum);
     try {
-      const updated = {
-        ...tender,
-        [stageCol]: newStage,
-        Source: tender["Source"] || "Tender",
-        [typeCol]: tender[typeCol] || "Tender",
-      };
-      await onSaveLead(updated);
+      const updated = withChanges(tender, { [stageCol]: newStage });
+      const saved = await onSaveLead(updated);
       toast.success(`Tender stage updated to "${newStage}"`);
       if (detailTender && detailTender._row_num === rowNum) {
-        setDetailTender({ ...detailTender, ...updated, _normStage: newStage });
+        setDetailTender({ ...(saved ?? updated), _normStage: newStage });
       }
     } catch (err: any) {
       toast.error(err.message || "Failed to update stage");
@@ -395,7 +377,6 @@ export default function TenderDashboardView({
     }
   };
 
-  // Handle status change (1-click transition)
   const handleUpdateStatus = async (tender: Record<string, any>, newStatus: string) => {
     if (!onSaveLead) return;
     const rowNum = tender["_row_num"];
@@ -406,15 +387,11 @@ export default function TenderDashboardView({
 
     setUpdatingId(rowNum);
     try {
-      const updated = {
-        ...tender,
-        [statusCol]: newStatus,
-        Source: tender["Source"] || "Tender",
-      };
-      await onSaveLead(updated);
+      const updated = withChanges(tender, { [statusCol]: newStatus });
+      const saved = await onSaveLead(updated);
       toast.success(`Tender status updated to "${newStatus}"`);
       if (detailTender && detailTender._row_num === rowNum) {
-        setDetailTender({ ...detailTender, ...updated });
+        setDetailTender(saved ?? updated);
       }
     } catch (err: any) {
       toast.error(err.message || "Failed to update status");
@@ -423,28 +400,28 @@ export default function TenderDashboardView({
     }
   };
 
-  // Handle Save from Tender Detail / Edit Modal
   const handleSaveTenderDetails = async (formData: Record<string, any>) => {
     if (!onSaveLead) return;
     try {
-      await onSaveLead({
-        ...formData,
+      // Only a new tender needs these. On an edit, they'd save values the user didn't change. A tab without
+      // these columns doesn't get them, as the server adds a column for a value that has none.
+      const newTenderFields = formData._row_num ? {} : Object.fromEntries(Object.entries({
         Source: formData["Source"] || "Tender",
         [typeCol]: formData[typeCol] || formData["Tender Type"] || "Open",
-      });
+      }).filter(([name]) => headers.includes(name)));
+      const saved = await onSaveLead({ ...formData, ...newTenderFields });
       toast.success("Tender saved successfully");
       setIsEditModalOpen(false);
       setIsAddModalOpen(false);
       setEditingTender(null);
       if (detailTender && formData._row_num === detailTender._row_num) {
-        setDetailTender(formData);
+        setDetailTender(saved ?? formData);
       }
     } catch (err: any) {
       toast.error(err.message || "Failed to save tender");
     }
   };
 
-  // Handle Delete Tender
   const handleDeleteTenderClick = async (tender: Record<string, any>) => {
     if (!onDeleteLead) return;
     const name = tender[nameCol] || tender[orgCol] || "this tender";
@@ -644,8 +621,6 @@ export default function TenderDashboardView({
         tenders={processedTenders}
         orgCol={orgCol}
         nameCol={nameCol}
-        valueCol={valueCol}
-        stageCol={stageCol}
       />
 
       {/* Row 3: Master Tenders Table with Urgency, Search, and Filtering */}
@@ -1189,6 +1164,7 @@ export default function TenderDashboardView({
             setEditingTender(null);
           }}
           onSave={handleSaveTenderDetails}
+          columns={headers}
           fieldNames={{
             id: idCol,
             name: nameCol,
@@ -1212,13 +1188,21 @@ export default function TenderDashboardView({
   );
 }
 
-// Standalone Modal Form for Tender Creation and Editing
+// A lead's own value might not be one of a dropdown's choices. Without it, the dropdown would show the first
+// choice, and the user would replace a value they can't see.
+function OwnValueOption({ value, choices }: { value: string | undefined; choices: readonly string[] }) {
+  return value && !choices.includes(value) ? <option value={value}>{value}</option> : null;
+}
+
+const STATUS_CHOICES = ["Active", "Hot", "Warm", "Cold", "Pending", "Won", "Lost"];
+
 function TenderFormModal({
   isOpen,
   initialData,
   title,
   onClose,
   onSave,
+  columns,
   fieldNames,
 }: {
   isOpen: boolean;
@@ -1226,6 +1210,8 @@ function TenderFormModal({
   title: string;
   onClose: () => void;
   onSave: (data: Record<string, any>) => Promise<void>;
+  /** The tab's columns. A new tender only starts with values for these. */
+  columns: string[];
   fieldNames: Record<string, string>;
 }) {
   const [formData, setFormData] = useState<Record<string, any>>({});
@@ -1240,14 +1226,18 @@ function TenderFormModal({
         [fieldNames.bidOpeningDate]: formatDateForInput(initialData[fieldNames.bidOpeningDate]),
       });
     } else {
-      setFormData({
+      // The server adds a column for a value that has none, so a default the user didn't choose mustn't add one.
+      const defaults = {
         [fieldNames.stage]: "Tender Identified",
         [fieldNames.status]: "Active",
         [fieldNames.type]: "Open",
         [fieldNames.dateOfEntry || fieldNames.publishDate]: formatDateForInput(new Date()),
-      });
+      };
+      setFormData(Object.fromEntries(Object.entries(defaults).filter(([name]) => columns.includes(name))));
     }
-  }, [initialData, isOpen, fieldNames]);
+  // fieldNames is a new object on every parent render, so it can't be a dependency: a re-render during a
+  // failed save would refill the form and lose what was typed.
+  }, [initialData, isOpen]);
 
   if (!isOpen) return null;
 
@@ -1255,7 +1245,14 @@ function TenderFormModal({
     e.preventDefault();
     setSaving(true);
     try {
-      await onSave(formData);
+      const data = { ...formData };
+      if (initialData) {
+        // The date inputs can't show text like "TBD", so they show a blank. Don't save that over the text.
+        [fieldNames.dateOfEntry || fieldNames.publishDate, fieldNames.submissionDate, fieldNames.bidOpeningDate]
+          .filter((field) => formData[field] === formatDateForInput(initialData[field]))
+          .forEach((field) => { data[field] = initialData[field]; });
+      }
+      await onSave(data);
     } finally {
       setSaving(false);
     }
@@ -1415,6 +1412,7 @@ function TenderFormModal({
                 {TENDER_STAGES.map(s => (
                   <option key={s} value={s}>{s}</option>
                 ))}
+                <OwnValueOption value={formData[fieldNames.stage]} choices={TENDER_STAGES} />
               </select>
             </div>
 
@@ -1435,6 +1433,7 @@ function TenderFormModal({
                 <option value="Pending">Pending</option>
                 <option value="Won">Won</option>
                 <option value="Lost">Lost</option>
+                <OwnValueOption value={formData[fieldNames.status]} choices={STATUS_CHOICES} />
               </select>
             </div>
 
@@ -1465,6 +1464,7 @@ function TenderFormModal({
                 {TENDER_TYPES.map(t => (
                   <option key={t} value={t}>{t}</option>
                 ))}
+                <OwnValueOption value={formData[fieldNames.type]} choices={TENDER_TYPES} />
               </select>
             </div>
 

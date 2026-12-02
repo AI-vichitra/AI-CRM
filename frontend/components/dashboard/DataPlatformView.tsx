@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { SheetData } from "@/lib/types";
-import { Search, Calendar, AlertTriangle, CheckCircle2, Clock, DollarSign, Users } from "lucide-react";
+import { Search, Calendar, AlertTriangle, Clock, DollarSign, Users } from "lucide-react";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import LeadFormModal from "./LeadFormModal";
@@ -13,7 +13,6 @@ interface DataPlatformViewProps {
   onRefresh: () => Promise<void>;
 }
 
-// Helper to parse dates like DD/MM/YYYY or DD-MM-YYYY
 const parseDate = (dateVal: any): Date | null => {
   if (!dateVal) return null;
   const dateStr = String(dateVal).trim();
@@ -33,15 +32,12 @@ const parseDate = (dateVal: any): Date | null => {
     const p2 = parseInt(parts[2], 10);
 
     if (!isNaN(p0) && !isNaN(p1) && !isNaN(p2)) {
-      // YYYY-MM-DD
       if (parts[0].length === 4) {
         return new Date(p0, p1 - 1, p2);
       }
-      // DD-MM-YYYY or DD/MM/YYYY
       if (parts[2].length === 4) {
         return new Date(p2, p1 - 1, p0);
       }
-      // DD-MM-YY or DD/MM/YY
       if (parts[2].length === 2) {
         const yr = p2 < 50 ? 2000 + p2 : 1900 + p2;
         return new Date(yr, p1 - 1, p0);
@@ -58,7 +54,6 @@ export default function DataPlatformView({ sheetData, onRefresh }: DataPlatformV
   const [selectedLead, setSelectedLead] = useState<Record<string, any> | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
 
-  // Column detection
   const dateCol = sheetData.headers.find(h => h.toLowerCase().includes("date")) || "";
   const companyCol = sheetData.headers.find(h => h.toLowerCase() === "company" || h.toLowerCase().includes("company")) || "";
   const statusCol = sheetData.headers.find(h => h.toLowerCase() === "status" || h.toLowerCase().includes("status")) || "";
@@ -70,8 +65,13 @@ export default function DataPlatformView({ sheetData, onRefresh }: DataPlatformV
     return hl.includes("value") || hl.includes("amount") || hl.includes("revenue") || hl.includes("estimations") || hl.includes("deal size");
   }) || "";
 
-  // Group leads by category based on current local date: 2026-06-04
-  const today = new Date(2026, 5, 4); // June 4, 2026 (local context is 2026-06-04)
+  // The page can stay open for days, so the day has to move on by itself, in the user's own time zone.
+  const [today, setToday] = useState(startOfToday);
+  useEffect(() => {
+    const nextMidnight = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+    const timer = setTimeout(() => setToday(startOfToday()), nextMidnight.getTime() - Date.now());
+    return () => clearTimeout(timer);
+  }, [today]);
 
   const categorizedLeads = useMemo(() => {
     const categories = {
@@ -105,9 +105,8 @@ export default function DataPlatformView({ sheetData, onRefresh }: DataPlatformV
     });
 
     return categories;
-  }, [sheetData, deadlineCol]);
+  }, [sheetData, deadlineCol, today]);
 
-  // Filter current active list by search term
   const displayedLeads = useMemo(() => {
     const list = categorizedLeads[activeFilter];
     if (!searchTerm.trim()) return list;
@@ -119,7 +118,6 @@ export default function DataPlatformView({ sheetData, onRefresh }: DataPlatformV
     });
   }, [categorizedLeads, activeFilter, searchTerm]);
 
-  // Calculate metrics for active category
   const metrics = useMemo(() => {
     const list = categorizedLeads[activeFilter];
     let totalRevenue = 0;
@@ -152,11 +150,13 @@ export default function DataPlatformView({ sheetData, onRefresh }: DataPlatformV
   const handleSaveLead = async (leadDataInput: Record<string, any>) => {
     if (!selectedLead || !selectedLead._row_num) return;
     try {
-      await api.updateLead(selectedLead._row_num, leadDataInput);
+      await api.updateLead(selectedLead._row_num, leadDataInput, selectedLead._sheet_tab);
       toast.success("Lead updated successfully");
       await onRefresh();
     } catch (err: any) {
       toast.error(err.message || "Failed to update lead");
+      // The form closes itself after a save that doesn't throw, which would lose what was typed.
+      throw err;
     }
   };
 

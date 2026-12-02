@@ -1,5 +1,7 @@
-from fastapi import APIRouter, Header, HTTPException
+from typing import Optional
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException
 from app.services import config_service, sheets_service
+from app.session import require_session
 
 def format_indian_currency(val: float) -> str:
     """Format a numeric value using the Indian Numbering System (Lakh/Crore layout)."""
@@ -36,6 +38,7 @@ def format_indian_currency(val: float) -> str:
         return f"{sign}₹{formatted_int}.{dec_part}"
 
 router = APIRouter()
+cron_router = APIRouter()  # Routes that a scheduler can call with the cron key
 
 @router.get("/summary")
 def get_summary(bypass_cache: bool = False):
@@ -46,18 +49,14 @@ def get_summary(bypass_cache: bool = False):
     is_configured = bool(sheet_url)
 
     try:
-        data = sheets_service.fetch_sheet_data(sheet_url or "mock", range_name, bypass_cache=bypass_cache)
+        data = sheets_service.fetch_sheet_data(sheet_url or "", range_name, bypass_cache=bypass_cache)
     except Exception as e:
         print(f"Warning: Failed to fetch sheet data for summary: {e}. Falling back to local database/mock.")
-        from app.services import leads_service
-        data = leads_service.get_all_leads()
-        is_configured = False
+        data = sheets_service.local_leads(range_name)
     total_rows = data["total"]
 
-    # Dynamic columns scan
     visitor_col = None
     contact_col = None
-    lead_col = None
     value_col = None
     stage_col = None
     status_col = None
@@ -69,10 +68,6 @@ def get_summary(bypass_cache: bool = False):
             if not visitor_col: visitor_col = h
         if any(x in h_low for x in ["contact", "signup", "subscriber", "registration"]):
             if not contact_col: contact_col = h
-        if any(x in h_low for x in ["lead", "deal", "company", "customer", "conversion"]):
-            # Avoid conflict with value or stage
-            if not any(x in h_low for x in ["value", "amount", "revenue", "stage", "phase", "status"]):
-                if not lead_col: lead_col = h
         if any(x in h_low for x in ["value", "amount", "revenue", "deal size", "price"]):
             if not value_col: value_col = h
         if any(x in h_low for x in ["stage", "phase"]):
@@ -82,10 +77,8 @@ def get_summary(bypass_cache: bool = False):
         if "company" in h_low:
             company_col = h
 
-    # Initialize aggregators
     total_visitors = 0.0
     total_contacts = 0.0
-    total_leads = 0.0
     total_value = 0.0
     closed_won_count = 0
     active_count = 0
@@ -105,8 +98,6 @@ def get_summary(bypass_cache: bool = False):
             total_visitors += parse_float(row.get(visitor_col))
         if contact_col:
             total_contacts += parse_float(row.get(contact_col))
-        if lead_col:
-            total_leads += parse_float(row.get(lead_col))
         if value_col:
             total_value += parse_float(row.get(value_col))
         if company_col:
@@ -114,13 +105,11 @@ def get_summary(bypass_cache: bool = False):
             if comp_name:
                 unique_companies.add(comp_name)
 
-        # Stage and Status check
         stg_vals = []
         if stage_col:
             stg_vals.append(str(row.get(stage_col, "")).lower())
         if status_col:
             # Note: headers could have multiple 'Status' columns (like in user's sheet: Status, Lead Type, Status)
-            # Fetch all matching keys for 'Status' to be safe
             for k, v in row.items():
                 if k.lower() == "status":
                     stg_vals.append(str(v).lower())
@@ -145,10 +134,8 @@ def get_summary(bypass_cache: bool = False):
         kpis.append({"label": "Attributable Deals", "value": "57.0", "delta": "+12.6%"})
         kpis.append({"label": "Revenue", "value": "$10,622.21", "delta": "+15.2%"})
     else:
-        # First KPI: Total Leads/Rows
         kpis.append({"label": "Total Leads", "value": f"{total_rows:,}", "delta": "+12%"})
         
-        # Second KPI: Pipeline Value or Unique Companies
         if value_col:
             kpis.append({"label": "Pipeline Value", "value": format_indian_currency(total_value), "delta": "+8%"})
         elif company_col:
@@ -156,10 +143,8 @@ def get_summary(bypass_cache: bool = False):
         else:
             kpis.append({"label": "Pipeline Value", "value": "₹0", "delta": "+0%"})
             
-        # Third KPI: Active Leads
         kpis.append({"label": "Active Leads", "value": f"{active_count:,}", "delta": "+4%"})
             
-        # Fourth KPI: Closed Won, Contacts or Visitors
         if closed_won_count > 0:
             kpis.append({"label": "Closed Won", "value": f"{closed_won_count:,}", "delta": "+15%"})
         elif contact_col:
@@ -181,7 +166,15 @@ def get_summary(bypass_cache: bool = False):
     }
 
 
-@router.post("/trigger-reminders")
+def require_cron_key_or_session(x_cron_key: Optional[str] = Header(None), user_session: Optional[str] = Cookie(None)):
+    import hmac
+    import os
+    expected_key = os.environ.get("CRON_SECRET_KEY")
+    if expected_key and hmac.compare_digest((x_cron_key or "").encode(), expected_key.encode()):
+        return
+    require_session(user_session)
+
+@cron_router.post("/trigger-reminders", dependencies=[Depends(require_cron_key_or_session)])
 def trigger_reminders(x_cron_key: str = Header(None)):
     """Manual trigger to scan and send deadline email reminders immediately, secured by secret key in production."""
     import os

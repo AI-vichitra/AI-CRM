@@ -20,7 +20,6 @@ export default function MetricCard({
   const [displayValue, setDisplayValue] = React.useState("0");
 
   React.useEffect(() => {
-    // Basic animation for numeric values
     const numericPart = value.replace(/[^0-9]/g, "");
     if (!numericPart) {
       setDisplayValue(value);
@@ -32,7 +31,7 @@ export default function MetricCard({
     const suffix = value.match(/[0-9]*([^0-9]*)$/)?.[1] || "";
 
     let start = 0;
-    const duration = 800; // ms
+    const duration = 800;
     const startTime = performance.now();
 
     function animate(time: number) {

@@ -12,31 +12,23 @@ from email.mime.text import MIMEText
 from email.header import Header
 
 from app.config import settings
+from app.dates import parse_date_before_text
 from app.services import config_service, sheets_service
 from app.services.email_components import (
-    render_preheader,
     render_test_mode_banner,
     render_header,
     render_kpi_strip,
     render_executive_summary_box,
     render_section_title,
     render_status_badge,
-    render_chip,
-    render_owner_tag,
     render_lead_card,
     render_cta_button,
     render_footer,
     wrap_email_document,
     FONT_STACK,
     TEXT_MUTED,
-    TEXT_BODY,
-    TEXT_HEADING,
-    BORDER,
 )
 
-# ---------------------------------------------------------------------------
-# Core SMTP Dispatch
-# ---------------------------------------------------------------------------
 
 def send_email(
     to_email: Union[str, List[str]],
@@ -83,7 +75,11 @@ def send_email(
         server.starttls()
         server.login(settings.smtp_user, settings.smtp_password)
         server.sendmail(settings.smtp_user, all_envelope_recipients, msg.as_string())
-        server.quit()
+        try:
+            server.quit()
+        except Exception as e:
+            # The email has already been accepted. Reporting a failure here would send it again later.
+            print(f"Failed to close the email connection ({type(e).__name__})")
         safe_sub = clean_subject.encode("ascii", "replace").decode("ascii")
         bcc_info = f" (BCC: {', '.join(bcc_list)})" if bcc_list else ""
         print(f"Sent '{safe_sub}' to {to_header}{bcc_info}")
@@ -120,36 +116,6 @@ def get_email_recipients(override_recipient: Optional[str] = None) -> Tuple[List
         valid_prod = [r.strip() for r in prod_recipients if r and r.strip()]
         return valid_prod or ["kanishk@cogculture.agency"], valid_bcc, False
 
-
-# ---------------------------------------------------------------------------
-# Formatting & Parsing Helpers
-# ---------------------------------------------------------------------------
-
-def robust_parse_date(date_val: Any) -> Optional[datetime.date]:
-    """Parse common CRM date formats into datetime.date."""
-    if not date_val:
-        return None
-    date_str = str(date_val).strip()
-    if not date_str or date_str in ["—", "-", "placeholder", "nan", "none"]:
-        return None
-
-    clean = re.sub(r'[\/\.]', '-', date_str.split()[0].strip())
-    for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d-%m-%y", "%m-%d-%Y", "%m-%d-%y"):
-        try:
-            return datetime.strptime(clean, fmt).date()
-        except ValueError:
-            pass
-
-    parts = clean.split("-")
-    if len(parts) == 3:
-        try:
-            p1, p2, p3 = int(parts[0]), int(parts[1]), int(parts[2])
-            if p3 < 100: p3 += 2000
-            if p1 > 1900: return datetime(p1, p2, p3).date()
-            if p3 > 1900: return datetime(p3, p2, p1).date()
-        except Exception:
-            pass
-    return None
 
 
 def parse_num(val: Any) -> float:
@@ -192,9 +158,6 @@ def is_test_record(company_name: str) -> bool:
     return clean in ["ldmckjvc r", "test", "test lead", "placeholder", "demo", "sample"]
 
 
-# ---------------------------------------------------------------------------
-# Data Collection & Dynamic Pipeline Analytics
-# ---------------------------------------------------------------------------
 
 def fetch_pipeline_digest_data() -> Dict[str, Any]:
     """Gathers, dedupes, and analyzes live CRM data across all tabs."""
@@ -203,6 +166,8 @@ def fetch_pipeline_digest_data() -> Dict[str, Any]:
     tabs = cfg.get("sheet_tabs", ["Active Leads", "Internal Leads"])
 
     all_rows: List[Dict[str, Any]] = []
+    if sheet_url in ("mock", "local_db"):
+        tabs = ["Active Leads"]  # Active Leads already has every local lead
     if sheet_url:
         for tab in tabs:
             try:
@@ -216,7 +181,6 @@ def fetch_pipeline_digest_data() -> Dict[str, Any]:
     today = (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()
     yesterday = today - timedelta(days=1)
 
-    # ── 1. Deduplicate & Clean Hot Leads ──────────────────────────────────
     hot_leads_map: Dict[str, Dict[str, Any]] = {}
     audit_deduped_hot: List[str] = []
     audit_filtered_test: List[str] = []
@@ -259,14 +223,13 @@ def fetch_pipeline_digest_data() -> Dict[str, Any]:
     hot_leads.sort(key=_val, reverse=True)
     hot_pipeline_value = sum(_val(r) for r in hot_leads)
 
-    # ── 2. Recent & New Intake Leads ──────────────────────────────────────
     leads_yesterday = []
     sorted_by_date = []
     for r in all_rows:
         company = (r.get("Company") or "").strip()
         if not company or is_test_record(company):
             continue
-        d = robust_parse_date(r.get("Date"))
+        d = parse_date_before_text(r.get("Date"))
         if d:
             sorted_by_date.append((d, r))
             if d == yesterday:
@@ -285,7 +248,6 @@ def fetch_pipeline_digest_data() -> Dict[str, Any]:
         src = (r.get("Lead Source") or r.get("Source") or "Direct / Inbound").strip()
         intake_source_counts[src] = intake_source_counts.get(src, 0) + 1
 
-    # ── 3. Proposals To Be Sent ───────────────────────────────────────────
     proposals_to_send_raw = []
     for r in all_rows:
         company = (r.get("Company") or "").strip()
@@ -298,7 +260,7 @@ def fetch_pipeline_digest_data() -> Dict[str, Any]:
             continue
 
         if "proposal to be sent" in stg or "portfolio to be sent" in stg:
-            dline = robust_parse_date(r.get("Deadline")) or robust_parse_date(r.get("Follow up date"))
+            dline = parse_date_before_text(r.get("Deadline")) or parse_date_before_text(r.get("Follow up date"))
             proposals_to_send_raw.append({"row": r, "target_date": dline})
 
     def proposal_sort_key(item):
@@ -314,7 +276,6 @@ def fetch_pipeline_digest_data() -> Dict[str, Any]:
         or (p["row"].get("Cog POC") or "").strip().lower() in ["unassigned", "none", "—"]
     )
 
-    # ── 4. Proposals Follow-ups (Cadence & Overdue) ───────────────────────
     followups_due = []
     followups_overdue_all = []
     deduped_followups_map: Dict[str, Dict[str, Any]] = {}
@@ -330,18 +291,20 @@ def fetch_pipeline_digest_data() -> Dict[str, Any]:
             continue
 
         if "proposal sent" in stg or "portfolio sent" in stg:
-            sent_d = robust_parse_date(r.get("Date")) or robust_parse_date(r.get("Follow up date"))
+            sent_d = parse_date_before_text(r.get("Date")) or parse_date_before_text(r.get("Follow up date"))
             if sent_d:
                 days_ago = (today - sent_d).days
                 val = _val(r)
                 entry = {"row": r, "sent_date": sent_d, "days_ago": days_ago, "value": val}
 
-                comp_key = company.lower()
-                if comp_key not in deduped_followups_map or val > deduped_followups_map[comp_key]["value"]:
-                    deduped_followups_map[comp_key] = entry
-
                 if days_ago > 5:
                     followups_overdue_all.append(entry)
+
+                    # Value at Risk only covers overdue deals. A company's newer proposal could be worth more
+                    # and hide its overdue one, so the others must be left out before choosing the highest.
+                    comp_key = company.lower()
+                    if comp_key not in deduped_followups_map or val > deduped_followups_map[comp_key]["value"]:
+                        deduped_followups_map[comp_key] = entry
                 elif days_ago >= 0:
                     followups_due.append(entry)
 
@@ -376,9 +339,6 @@ def fetch_pipeline_digest_data() -> Dict[str, Any]:
     }
 
 
-# ---------------------------------------------------------------------------
-# Helper: Build meta line for a lead row
-# ---------------------------------------------------------------------------
 
 def _meta(parts: List[str]) -> str:
     """Join non-empty parts with a middot separator."""
@@ -407,9 +367,6 @@ def _val_str(r: Dict[str, Any]) -> str:
     return format_inr_compact(v) if v > 0 else ""
 
 
-# ---------------------------------------------------------------------------
-# Template 1: Daily Leads & New Intake Digest
-# ---------------------------------------------------------------------------
 
 def build_daily_leads_digest_html(
     data: Dict[str, Any],
@@ -439,7 +396,6 @@ def build_daily_leads_digest_html(
         f"{format_inr_compact(hot_val)} pipeline"
     )
 
-    # ── KPI Strip (2×2 grid) ──────────────────────────────────────────────
     intake_label   = "New Leads" if is_yesterday else "Recent Leads"
     intake_subtext = "Added yesterday" if is_yesterday else "Top 6 recent"
     intake_val_sub = (
@@ -455,7 +411,6 @@ def build_daily_leads_digest_html(
                                      "subtext": intake_val_sub,                     "value_color": "#111827"},
     ]
 
-    # ── Executive Summary ─────────────────────────────────────────────────
     top_deal   = hot_leads[0] if hot_leads else None
     sec_deal   = hot_leads[1] if len(hot_leads) > 1 else None
     src_summary = ", ".join(f"{src} ({cnt})" for src, cnt in source_counts.items())
@@ -491,7 +446,6 @@ def build_daily_leads_digest_html(
         "text": f"Source — {src_summary}." if src_summary else "No source data available.",
     })
 
-    # ── Section 1: Hot Pipeline ───────────────────────────────────────────
     hot_cards = ""
     for idx, r in enumerate(hot_leads, 1):
         comp  = (r.get("Company") or "Lead").strip()
@@ -521,7 +475,6 @@ def build_daily_leads_digest_html(
             border_left_color="#dc2626" if idx == 1 else "",
         )
 
-    # ── Section 2: Intake / New Leads ────────────────────────────────────
     new_cards = ""
     for idx, r in enumerate(display_leads, 1):
         comp  = (r.get("Company") or "Lead").strip()
@@ -577,9 +530,6 @@ def build_daily_leads_digest_html(
     return subject, html
 
 
-# ---------------------------------------------------------------------------
-# Template 2: Daily Proposals & Follow-up Action Alert
-# ---------------------------------------------------------------------------
 
 def build_proposals_followup_alert_html(
     data: Dict[str, Any],
@@ -608,7 +558,6 @@ def build_proposals_followup_alert_html(
         f"{format_inr_compact(total_val_at_risk)} at risk"
     )
 
-    # ── KPI Strip ─────────────────────────────────────────────────────────
     kpis = [
         {
             "label": "Proposals to Send",
@@ -636,7 +585,6 @@ def build_proposals_followup_alert_html(
         },
     ]
 
-    # ── Executive Summary ─────────────────────────────────────────────────
     summary_items = []
     if unassigned_count > 0:
         summary_items.append({
@@ -667,7 +615,6 @@ def build_proposals_followup_alert_html(
         ),
     })
 
-    # ── Part 1: Proposals to Send ─────────────────────────────────────────
     to_send_cards = ""
     for idx, item in enumerate(proposals_to_send, 1):
         r    = item["row"]
@@ -712,7 +659,6 @@ def build_proposals_followup_alert_html(
             note=note,
         )
 
-    # ── Part 2: Top 10 Overdue Follow-ups ────────────────────────────────
     top_overdue_list = followups_overdue_all[:10]
     overdue_cards = ""
     for idx, item in enumerate(top_overdue_list, 1):
@@ -732,7 +678,6 @@ def build_proposals_followup_alert_html(
         if c_email:
             contact_parts.append(f'<a href="mailto:{c_email}" style="color:#2563eb; font-weight:600;">Email</a>')
 
-        # Days badge color
         if days_ago >= 21:
             badge = render_status_badge(f"{days_ago}d overdue", "overdue")
         elif days_ago >= 11:
@@ -765,8 +710,9 @@ def build_proposals_followup_alert_html(
             note=note,
         )
 
+    # The dashboard shows a different screen for a tab it doesn't know, so this must match its "followups" key.
     view_all_link = (
-        f'<a href="https://crm.cogculture.agency/dashboard?tab=follow_ups" '
+        f'<a href="https://crm.cogculture.agency/dashboard?tab=followups" '
         f'target="_blank" style="color:#2563eb; font-weight:600; text-decoration:none;">'
         f'View all {len(followups_overdue_all)} overdue deals &rarr;</a>'
     )
@@ -799,9 +745,6 @@ def build_proposals_followup_alert_html(
     return subject, html
 
 
-# ---------------------------------------------------------------------------
-# Dispatch & Preview Operations
-# ---------------------------------------------------------------------------
 
 def dispatch_daily_leads_digest(override_recipient: Optional[str] = None) -> Dict[str, Any]:
     recipients, bcc_recipients, is_test_mode = get_email_recipients(override_recipient)
