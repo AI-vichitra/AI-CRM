@@ -34,6 +34,13 @@ describe("the Government screen", () => {
     expect(link.getAttribute("href")).toBe("https://tenders.example/123");
   });
 
+  it("doesn't make a Brief Link that isn't a web address into a link", async () => {
+    const script = govtTender({ ...metro, "Brief Link": "javascript:alert(document.cookie)" });
+    await openDashboard("tenders", { "Govt Tender": govtTenderTab([script]) });
+
+    expect(within(tenderRow("Signage design")).queryByTitle("Open tender source link")).toBeNull();
+  });
+
   it("adds a new tender to the Govt Tender tab, with only the tab's own columns", async () => {
     const user = await openDashboard("tenders", { "Govt Tender": govtTenderTab([metro]) });
 
