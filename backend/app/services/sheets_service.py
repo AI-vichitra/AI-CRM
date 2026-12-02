@@ -741,6 +741,11 @@ def _read_sheet_data(sheet_url: str, range_name: str) -> tuple:
                 .get(spreadsheetId=sheet_id, range=first_sheet_title, valueRenderOption="FORMATTED_VALUE")
                 .execute()
             )
+            # These rows are the first tab's, so they're labelled with it. Otherwise they'd show, and be saved,
+            # as leads of the tab that failed. September's leads are only added to a real Active Leads read.
+            if first_sheet_title != final_range:
+                final_range = first_sheet_title
+                sept_tab_title = None
 
         values = result.get("values", [])
         if not values:

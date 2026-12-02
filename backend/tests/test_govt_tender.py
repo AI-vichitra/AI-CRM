@@ -104,3 +104,22 @@ def test_a_tender_is_not_added_to_another_tab_when_the_tab_is_missing(use_sheet,
     assert response.status_code == 404
     assert "Govt Tender" in response.json()["detail"]
     assert sheets.tabs == before
+
+
+def test_rows_read_from_another_tab_after_a_failed_read_keep_that_tab(use_sheet, load):
+    from tests.fake_sheets import http_error
+
+    sheets = use_sheet(sheet_tabs())
+    failures = [http_error(503, "Try again")]
+
+    def fail_once(tab):
+        if tab == GOVT and failures:
+            raise failures.pop()
+
+    sheets.on_read = fail_once
+
+    rows = load("Govt Tender")
+
+    # The server reads the first tab instead. Its leads must not look like tenders, or be saved to the tender tab.
+    assert [row["Company"] for row in rows] == ["Acme"]
+    assert {row["_sheet_tab"] for row in rows} == {"Active Leads"}
