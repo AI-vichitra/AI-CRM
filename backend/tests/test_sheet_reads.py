@@ -9,6 +9,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
+from app.services import sheets_service
+
 ACTIVE, SEPTEMBER, INTERNAL, PR = "Active Leads", "Active Leads from Sept ", "Internal Leads", "PR Leads"
 HEADINGS = ["Date", "Company", "Requirement", "Status"]
 
@@ -28,23 +30,47 @@ def leads(rows):
 
 @pytest.fixture
 def sheets(use_sheet):
-    """The sheet, with each reply taking a moment to arrive, as it does from Google."""
-    sheets = use_sheet(tabs())
-    sheets.on_reply = lambda tab: time.sleep(0.2)
-    return sheets
+    return use_sheet(tabs())
 
 
 @pytest.fixture
-def reload(api):
-    """Reload the dashboard as the page does after a change, or for Sync Now: four requests at once."""
+def reload(api, sheets, monkeypatch):
+    """
+    Reload the dashboard as the page does after a change, or for Sync Now: four requests at once.
+
+    The browser sends them together, so Google's replies are held until all four requests have arrived,
+    then take a moment more, as they do from Google. On a busy machine a request can otherwise start late.
+    """
     requests = [
         ("/api/dashboard/summary", {"bypass_cache": True}),
         *(("/api/sheets/data", {"sheet_range": tab, "bypass_cache": True}) for tab in (ACTIVE, INTERNAL, PR)),
     ]
+    arrived, all_arrived, reloading = [], threading.Event(), threading.Event()
+    fetch_sheet_data = sheets_service.fetch_sheet_data
+
+    def count_arrivals(*args, **kwargs):
+        arrived.append(args)
+        if len(arrived) >= len(requests):
+            all_arrived.set()
+        return fetch_sheet_data(*args, **kwargs)
+
+    def hold_reply(tab):
+        if reloading.is_set():
+            all_arrived.wait(5)
+            time.sleep(0.2)
+
+    monkeypatch.setattr(sheets_service, "fetch_sheet_data", count_arrivals)
+    sheets.on_reply = hold_reply
 
     def send():
-        with ThreadPoolExecutor(len(requests)) as pool:
-            responses = list(pool.map(lambda request: api.get(request[0], params=request[1]), requests))
+        arrived.clear()
+        all_arrived.clear()
+        reloading.set()
+        try:
+            with ThreadPoolExecutor(len(requests)) as pool:
+                responses = list(pool.map(lambda request: api.get(request[0], params=request[1]), requests))
+        finally:
+            reloading.clear()
         assert [(r.status_code, r.json().get("error")) for r in responses] == [(200, None)] * len(requests)
         return {tab: leads(response.json()["rows"]) for tab, response in zip((ACTIVE, INTERNAL, PR), responses[1:])}
 
