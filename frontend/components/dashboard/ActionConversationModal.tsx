@@ -66,7 +66,6 @@ const FORM_NAMES = {
   company: ["Company", "Company Name"],
   date: ["Date", "date"],
   cogPoc: ["Cog POC", "Cog POC Name"],
-  cogPocEmail: ["POC email", "Cog POC Email"],
   source: ["Lead Source", "Source", "Sources"],
   requirement: ["Requirement", "requirements"],
   pocName: ["POC Name", "Name"],
@@ -241,7 +240,6 @@ export default function ActionConversationModal({
   const [editCompany, setEditCompany] = useState("");
   const [editDate, setEditDate] = useState("");
   const [editCogPoc, setEditCogPoc] = useState("");
-  const [editCogPocEmail, setEditCogPocEmail] = useState("");
   const [editSource, setEditSource] = useState("");
   const [editPocName, setEditPocName] = useState("");
   const [editPhone, setEditPhone] = useState("");
@@ -267,7 +265,6 @@ export default function ActionConversationModal({
     company: editCompany,
     date: editDate,
     cogPoc: editCogPoc,
-    cogPocEmail: editCogPocEmail,
     source: editSource,
     requirement: editRequirements.join(", "),
     pocName: editPocName,
@@ -315,7 +312,6 @@ export default function ActionConversationModal({
       setEditCompany(form.company);
       setEditDate(lead[shownName(lead, "date")] ? form.date : formatDateStr(new Date()));
       setEditCogPoc(form.cogPoc || currentUser?.name || "");
-      setEditCogPocEmail(form.cogPocEmail || currentUser?.email || "");
       setEditSource(form.source);
       setEditPocName(form.pocName);
       setEditPhone(form.phone);
@@ -679,19 +675,6 @@ export default function ActionConversationModal({
                       placeholder="e.g. Your name"
                       value={editCogPoc}
                       onChange={(e) => setEditCogPoc(e.target.value)}
-                      className="w-full px-3 py-2 text-xs bg-white dark:bg-[#161622] border border-gray-200 dark:border-white/10 rounded-lg text-gray-900 dark:text-white outline-none focus:border-blue-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-[11px] font-semibold text-gray-700 dark:text-gray-300 block mb-1">
-                      Cog POC Email
-                    </label>
-                    <input
-                      type="email"
-                      placeholder="e.g. poc@cogculture.com"
-                      value={editCogPocEmail}
-                      onChange={(e) => setEditCogPocEmail(e.target.value)}
                       className="w-full px-3 py-2 text-xs bg-white dark:bg-[#161622] border border-gray-200 dark:border-white/10 rounded-lg text-gray-900 dark:text-white outline-none focus:border-blue-500"
                     />
                   </div>

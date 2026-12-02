@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import ColumnManager from "./ColumnManager";
 import { api } from "../../lib/api";
+import { OWNER_EMAIL_COLUMNS } from "../../lib/owner-email";
 import { notesKey } from "../../lib/notes-key";
 import { STAGE_OPTIONS } from "../../lib/lead-options";
 import { Conversation } from "../../lib/types";
@@ -949,7 +950,6 @@ function LeadDetailsModal({
   const requirement = currentTab === "pr_leads" ? "PR" : (getRowVal(lead, "Requirement") || "—");
   const stageVal = getRowVal(lead, "Stage") || "—";
   const cogPoc = getRowVal(lead, "Cog POC") || "—";
-  const cogPocEmail = lead["POC email"] || lead["Cog POC Email"] || "";
   const remarks = lead["Remarks /Updates"] || lead["Last Update"] || "—";
   const messageFromProspect = lead["Message from Prospect"] || "";
   const followUpDateVal = lead["Follow up date"] || lead["Follow-up Date"] || lead["follow up date"] || "";
@@ -1015,10 +1015,8 @@ function LeadDetailsModal({
     "S. No. ",
     "No.",
   ]);
-  if (cogPocEmail) {
-    coreKeys.add("POC email");
-    coreKeys.add("Cog POC Email");
-  }
+  // The Cog owner's email is never shown.
+  OWNER_EMAIL_COLUMNS.forEach((name) => coreKeys.add(name));
   if (messageFromProspect) {
     coreKeys.add("Message from Prospect");
   }
@@ -1123,11 +1121,6 @@ function LeadDetailsModal({
               <p className="text-xs font-semibold text-gray-900 dark:text-white mt-0.5">
                 {cogPoc}
               </p>
-              {cogPocEmail && (
-                <p className="text-[9px] text-gray-400 dark:text-[#888899] font-mono truncate mt-0.5" title={cogPocEmail}>
-                  {cogPocEmail}
-                </p>
-              )}
             </div>
           </div>
 

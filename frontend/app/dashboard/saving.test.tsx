@@ -156,6 +156,29 @@ it("lets the edit window save again after it has saved", async () => {
   expect(server["Active Leads"]).toMatchObject([{ "POC Name": "Ravi Kumar Junior" }]);
 });
 
+it("never shows or saves the Cog owner's email, but shows the client's email", async () => {
+  const acme = lead({ Company: "Acme", Email: "ravi@client.in", "Email Id": "ravi@client.in", "POC email": "owner@cog.in" });
+  const { saves, user } = await open("active_leads", { "Active Leads": [acme] }, [...HEADERS, "POC email"]);
+  const ownerEmailShown = () =>
+    screen.queryAllByText(/owner@cog\.in|^POC email$|Cog POC Email/).length + screen.queryAllByDisplayValue("owner@cog.in").length;
+
+  expect(ownerEmailShown()).toBe(0);
+
+  await user.click(screen.getByRole("button", { name: "Acme" }));
+  expect(screen.getByText("ravi@client.in")).toBeTruthy();
+  expect(ownerEmailShown()).toBe(0);
+
+  await user.click(screen.getByRole("button", { name: /Action \/ Edit Lead/ }));
+  await user.click(screen.getByTitle("Edit Lead Details"));
+  expect(screen.getByDisplayValue("ravi@client.in")).toBeTruthy();
+  expect(ownerEmailShown()).toBe(0);
+  await user.type(screen.getByPlaceholderText("Client contact person"), " Kumar");
+  await user.click(screen.getByRole("button", { name: "Save Changes" }));
+
+  expect(await screen.findByText("Lead updated successfully")).toBeTruthy();
+  expect(saves).toEqual([{ "POC Name": "Ravi Kumar" }]);
+});
+
 it("deletes the lead that was shown", async () => {
   const { server, user } = await open("active_leads", {
     "Active Leads": [lead({ Company: "Acme" }), lead({ Company: "Globex", _row_num: 3 })],
@@ -894,7 +917,6 @@ describe("a pre-filled value the user chose", () => {
     { shown: "Lead", other: "Won", saved: { Stage: "Lead", "Lead Status": "Lead" } },
     { shown: "Project", other: "Retainer", saved: { "Type of Project": "Project" } },
     { shown: "Asha", other: "Kiran", saved: { "Cog POC": "Asha" } },
-    { shown: "asha@cog.in", other: "kiran@cog.in", saved: { "POC email": "asha@cog.in" } },
     { shown: "2026-11-15", other: "2026-11-10", saved: { Date: "2026-11-15" } },
   ])("is saved in the edit window after changing $shown to $other and back", async ({ shown, other, saved }) => {
     const { saves, user, set } = await openBlankLead();

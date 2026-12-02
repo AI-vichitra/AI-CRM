@@ -1,5 +1,6 @@
 import { SheetData, Config, DashboardSummary, Conversation } from "./types";
 import { changedFields, markAsShown } from "./shown-lead";
+import { isOwnerEmail } from "./owner-email";
 
 const BASE = "";
 
@@ -65,7 +66,7 @@ export const api = {
         if (ownVersions.get(key)?.slice(-1)[0] !== row._row_version) ownVersions.delete(key);
       });
     }
-    return { ...data, rows: data.rows.map(markAsShown) };
+    return { ...data, headers: data.headers.filter((name) => !isOwnerEmail(name)), rows: data.rows.map(markAsShown) };
   },
   getDashboardSummary: (bypassCache = false) => apiFetch<DashboardSummary>(`/api/dashboard/summary${bypassCache ? "?bypass_cache=true" : ""}`),
   getConfig: () => apiFetch<Config>("/api/config/"),
