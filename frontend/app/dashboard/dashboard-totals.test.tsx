@@ -1,8 +1,8 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { Toaster } from "sonner";
 import { api } from "@/lib/api";
-import { goToScreen, lead, openDashboard, sheet } from "./test-utils";
+import { goToScreen, govtTender, govtTenderTab, lead, openDashboard, sheet } from "./test-utils";
 
 vi.mock("@/lib/api");
 
@@ -76,6 +76,30 @@ it("keeps the total, and warns about the right thing, when only the PR Leads req
   expect(await screen.findByText(/Some leads couldn't be loaded.*PR tab failed/)).toBeTruthy();
   expect(screen.queryByText(/saved local leads/)).toBeNull();
   await expectTotalLeads(2);
+});
+
+it("counts each Govt Tender tender once, as Government, and no longer counts Active Leads' tender rows", async () => {
+  await openDashboard("dashboard", {
+    "Active Leads": [
+      lead({ Company: "Acme", _row_num: 2 }),
+      lead({ Company: "Webco", Source: "Website", _row_num: 3 }),
+      lead({ Company: "Old Bid", Source: "Tender", _row_num: 4 }),
+    ],
+    "Govt Tender": govtTenderTab([
+      govtTender({ "Tender Name": "Metro Rail Corp", _row_num: 2 }),
+      govtTender({ "Tender Name": "City Council", _row_num: 3 }),
+    ]),
+  });
+
+  // Acme (Outbound), Webco (Inbound) and the two tenders
+  await expectTotalLeads(4);
+  const breakdown = screen.getByText("Lead Source Breakdown").parentElement!;
+  expect(within(breakdown).getAllByRole("link").map((card) => card.textContent)).toEqual([
+    expect.stringMatching(/^Outbound1 Leads/),
+    expect.stringMatching(/^Inbound1 Leads/),
+    expect.stringMatching(/^PR0 Leads/),
+    expect.stringMatching(/^Government2 Leads/),
+  ]);
 });
 
 it("counts two undated deals of one company separately when All Time is chosen", async () => {

@@ -142,6 +142,12 @@ const isToday = (dateVal: any): boolean => {
 
 
 
+// Government tenders are kept in their own sheet tab, whose real title ends with a space.
+const GOVT_TENDER_TAB = "Govt Tender";
+// Only that tab's rows are tenders. Without the tab, the server sends the main tab's rows instead, and while the
+// sheet can't be read, saved local leads, which have no tab.
+const isGovtTender = (row: Record<string, any>) => String(row._sheet_tab ?? "").trim().toLowerCase() === "govt tender";
+
 // Stages and statuses can each be under two names.
 const OTHER_NAME: Record<string, string[]> = {
   Stage: ["Lead Status"],
@@ -193,6 +199,7 @@ function DashboardContent() {
 
   const [internalLeadsData, setInternalLeadsData] = useState<SheetData | null>(null);
   const [prLeadsData, setPrLeadsData] = useState<SheetData | null>(null);
+  const [govtTenderData, setGovtTenderData] = useState<SheetData | null>(null);
   const [leadsTrendMonths, setLeadsTrendMonths] = useState<string>("6");
   const [leadsByChannelMonths, setLeadsByChannelMonths] = useState<string>("6");
 
@@ -211,13 +218,16 @@ function DashboardContent() {
 
   async function loadData(showToast = false, bypassCache = false) {
     const leadsTab = currentTab.current;
+    // Google allows 60 reads a minute, so only the screens that show tenders load them.
+    const withTenders = tab === "dashboard" || tab === "tenders";
     try {
-      const [sum, data, authStatus, internalData, prData] = await Promise.all([
+      const [sum, data, authStatus, internalData, prData, govtData] = await Promise.all([
         api.getDashboardSummary(bypassCache),
         api.getSheetData(bypassCache, leadsTab),
         api.getAuthStatus().catch(() => null),
         api.getSheetData(bypassCache, "Internal Leads").catch(() => null),
         api.getSheetData(bypassCache, "PR Leads").catch(() => null),
+        withTenders ? api.getSheetData(bypassCache, GOVT_TENDER_TAB).catch(() => null) : null,
       ]);
       // Opening another screen starts its own load, so this reply must not replace that screen's leads.
       if (leadsTab !== currentTab.current) return;
@@ -228,7 +238,7 @@ function DashboardContent() {
       if (!keep) shown.current = data.rows.length ? { tab: leadsTab, local: !!data.error } : null;
       // A fixed id keeps one warning on screen however many loads fail.
       // It stays until closed, so it sits at the bottom centre, clear of the toolbar, page and Save buttons.
-      const loadError = data.error || internalData?.error || prData?.error;
+      const loadError = data.error || internalData?.error || prData?.error || govtData?.error;
       if (loadError) {
         const what = !data.error
           ? "Some leads couldn't be loaded"
@@ -250,6 +260,7 @@ function DashboardContent() {
         data.error ? reply : [reply, old].find(d => d && !d.error) ?? null;
       setInternalLeadsData(lastGood(internalData));
       setPrLeadsData(lastGood(prData));
+      if (withTenders) setGovtTenderData(lastGood(govtData && { ...govtData, rows: govtData.rows.filter(isGovtTender) }));
       if (authStatus?.authenticated) {
         let cleanName = authStatus.name || "";
         if (!cleanName && authStatus.email) {
@@ -401,7 +412,8 @@ function DashboardContent() {
       // Add and edit forms both save through here, and the last opened lead stays in state after
       // its window closes. Only the submitted data says which row and tab this save is for.
       const targetRowNum = leadDataInput._row_num;
-      const targetTabRange = leadDataInput._sheet_tab || leadsTabFor(tab);
+      const isNewTender = !leadDataInput._sheet_tab && tab === "tenders";
+      const targetTabRange = leadDataInput._sheet_tab || (isNewTender ? GOVT_TENDER_TAB : leadsTabFor(tab));
 
       if (targetRowNum) {
         const updated = leadAfterSave(leadDataInput, await api.updateLead(targetRowNum, leadDataInput, targetTabRange));
@@ -414,7 +426,9 @@ function DashboardContent() {
             : prev
         );
       } else {
-        await api.addLead(leadDataInput, targetTabRange);
+        // Without the tab, the server would add a tender to the main tab, so it must refuse instead.
+        if (isNewTender) await api.addLead(leadDataInput, targetTabRange, true);
+        else await api.addLead(leadDataInput, targetTabRange);
         toast.success("Lead added successfully");
         setDateFilter({ preset: "all", startDate: "", endDate: "" });
         setSelectedKpiTab("Total Leads");
@@ -678,6 +692,7 @@ function DashboardContent() {
   const sourceBreakdown = React.useMemo(() => {
     const outboundDateCol = sheetData?.headers.find(h => h.toLowerCase().includes("date")) || "";
     const prDateCol = prLeadsData?.headers.find(h => h.toLowerCase().includes("date")) || "";
+    const govtDateCol = govtTenderData?.headers.find(h => h.toLowerCase().includes("date")) || "";
 
     const inRange = (row: Record<string, any>, col: string) => {
       if (!activeDateRange || !col) return true;
@@ -692,7 +707,8 @@ function DashboardContent() {
 
     const outboundCount = visibleAll.filter(row => isRowOutbound(row)).length;
     const inboundCount = visibleAll.filter(row => isRowInbound(row)).length;
-    const govtCount = visibleAll.filter(row => isRowTender(row)).length;
+    // Government tenders are the "Govt Tender" tab's rows, not Active Leads rows whose Source is "Tender".
+    const govtCount = (govtTenderData?.rows || []).filter(row => (includeArchived || !row._is_hidden) && inRange(row, govtDateCol)).length;
     const prCount = (prLeadsData?.rows || []).filter(row => (includeArchived || !row._is_hidden) && inRange(row, prDateCol)).length;
 
     return {
@@ -701,17 +717,18 @@ function DashboardContent() {
       pr: prCount,
       govt: govtCount,
     };
-  }, [allLeadsRows, prLeadsData, sheetData?.headers, includeArchived, activeDateRange, isRowOutbound, isRowInbound, isRowTender]);
+  }, [allLeadsRows, prLeadsData, govtTenderData, sheetData?.headers, includeArchived, activeDateRange, isRowOutbound, isRowInbound]);
 
   // Combined revenue data for the Dashboard tab's Revenue Analysis widget:
-  // Active Leads (Outbound + Govt/Tender) + Internal Leads (Inbound) + PR Leads (PR), all summed together
+  // Active Leads (Outbound) + Internal Leads (Inbound) + PR Leads (PR) + Govt Tender (Government), all summed together.
+  // Rows of the lead tabs whose Source is "Tender" are left out, like on every other screen, so no tender counts twice.
   const dashboardRevenueSheetData = React.useMemo<SheetData | null>(() => {
     if (!sheetData) return null;
 
-    const byMonth = (rows: Record<string, any>[]) => {
-      if (!activeDateRange || !dateCol) return rows;
+    const byMonth = (rows: Record<string, any>[], col = dateCol) => {
+      if (!activeDateRange || !col) return rows;
       return rows.filter(row => {
-        const d = parseDate(row[dateCol]);
+        const d = parseDate(row[col]);
         if (!d) return false;
         return d >= activeDateRange.start && d <= activeDateRange.end;
       });
@@ -729,8 +746,11 @@ function DashboardContent() {
         const key = `${row._sheet_tab ?? ""}|${row._row_num}`;
         return !seen.has(key) && !!seen.add(key);
       });
-    const activeRows = unique(byMonth(visible(sheetData.rows || [])));
-    const internalRows = unique(byMonth(visible(internalLeadsData?.rows || [])));
+    const notTender = (rows: Record<string, any>[]) => rows.filter(row => !isRowTender(row));
+    const activeRows = unique(byMonth(visible(notTender(sheetData.rows || []))));
+    const internalRows = unique(byMonth(visible(notTender(internalLeadsData?.rows || []))));
+    const govtDateCol = govtTenderData?.headers.find(h => h.toLowerCase().includes("date")) || "";
+    const govtRows = unique(byMonth(visible(govtTenderData?.rows || []), govtDateCol));
     // Without both a company and a date, two rows can't be told apart from two separate deals.
     const dealKey = (row: Record<string, any>) => {
       const company = String(row.Company ?? "").trim().replace(/\s+/g, " ").toLowerCase();
@@ -752,7 +772,7 @@ function DashboardContent() {
       return false;
     });
 
-    const combinedRows = [...activeRows, ...internalRows, ...prRows];
+    const combinedRows = [...activeRows, ...internalRows, ...prRows, ...govtRows];
 
     const headerSet = new Set<string>([
       ...sheetData.headers,
@@ -766,7 +786,7 @@ function DashboardContent() {
       rows: combinedRows,
       total: combinedRows.length,
     };
-  }, [sheetData, internalLeadsData, prLeadsData, includeArchived, activeDateRange, dateCol]);
+  }, [sheetData, internalLeadsData, prLeadsData, govtTenderData, includeArchived, activeDateRange, dateCol, isRowTender]);
 
   const getLeadCategory = (row: Record<string, any>): "won" | "lost" | "active" => {
     // "Lead Status" holds a stage and "Lead" holds a status, despite their names. Cold means Lost only as
@@ -828,15 +848,19 @@ function DashboardContent() {
     const outboundRows = allLeadsRows.filter(r => (includeArchived || !r._is_hidden) && isRowOutbound(r));
     const inboundRows = allLeadsRows.filter(r => (includeArchived || !r._is_hidden) && isRowInbound(r));
     const prRows = (prLeadsData?.rows || []).filter(r => includeArchived || !r._is_hidden);
-    const govtRows = allLeadsRows.filter(r => (includeArchived || !r._is_hidden) && isRowTender(r));
+    // Government tenders are the "Govt Tender" tab's rows, not Active Leads rows whose Source is "Tender".
+    const govtRows = (govtTenderData?.rows || []).filter(r => includeArchived || !r._is_hidden);
 
     const outboundDateCol = sheetData?.headers.find(h => h.toLowerCase().includes("date")) || "";
     const inboundDateCol = internalLeadsData?.headers.find(h => h.toLowerCase().includes("date")) || outboundDateCol;
     const prDateCol = prLeadsData?.headers.find(h => h.toLowerCase().includes("date")) || "";
+    const govtDateCol = govtTenderData?.headers.find(h => h.toLowerCase().includes("date")) || "";
 
     const outboundRevenueCol = findRevenueHeader(sheetData?.headers);
     const inboundRevenueCol = findRevenueHeader(internalLeadsData?.headers) || outboundRevenueCol;
     const prRevenueCol = findRevenueHeader(prLeadsData?.headers);
+    // The "Govt Tender" tab has no revenue column, so this is usually 0.
+    const govtRevenueCol = findRevenueHeader(govtTenderData?.headers);
 
     const sumRevenueForMonth = (rows: Record<string, any>[], dateCol: string, revenueCol: string, m: { year: number; month: number }) => {
       if (!dateCol || !revenueCol) return 0;
@@ -852,9 +876,9 @@ function DashboardContent() {
       Inbound: sumRevenueForMonth(inboundRows, inboundDateCol, inboundRevenueCol, m),
       Outbound: sumRevenueForMonth(outboundRows, outboundDateCol, outboundRevenueCol, m),
       PR: sumRevenueForMonth(prRows, prDateCol, prRevenueCol, m),
-      Government: sumRevenueForMonth(govtRows, outboundDateCol, outboundRevenueCol, m),
+      Government: sumRevenueForMonth(govtRows, govtDateCol, govtRevenueCol, m),
     }));
-  }, [allLeadsRows, prLeadsData, sheetData?.headers, internalLeadsData?.headers, includeArchived, leadsTrendMonths, isRowOutbound, isRowInbound, isRowTender]);
+  }, [allLeadsRows, prLeadsData, govtTenderData, sheetData?.headers, internalLeadsData?.headers, includeArchived, leadsTrendMonths, isRowOutbound, isRowInbound]);
 
   // Dashboard "Lead by Channel": month-wise lead counts for Inbound / Outbound / PR / Government
   const leadsByChannelData = React.useMemo(() => {
@@ -863,11 +887,12 @@ function DashboardContent() {
     const outboundRows = allLeadsRows.filter(r => (includeArchived || !r._is_hidden) && isRowOutbound(r));
     const inboundRows = allLeadsRows.filter(r => (includeArchived || !r._is_hidden) && isRowInbound(r));
     const prRows = (prLeadsData?.rows || []).filter(r => includeArchived || !r._is_hidden);
-    const govtRows = allLeadsRows.filter(r => (includeArchived || !r._is_hidden) && isRowTender(r));
+    const govtRows = (govtTenderData?.rows || []).filter(r => includeArchived || !r._is_hidden);
 
     const outboundDateCol = sheetData?.headers.find(h => h.toLowerCase().includes("date")) || "";
     const inboundDateCol = internalLeadsData?.headers.find(h => h.toLowerCase().includes("date")) || outboundDateCol;
     const prDateCol = prLeadsData?.headers.find(h => h.toLowerCase().includes("date")) || "";
+    const govtDateCol = govtTenderData?.headers.find(h => h.toLowerCase().includes("date")) || "";
 
     const countForMonth = (rows: Record<string, any>[], col: string, m: { year: number; month: number }) => {
       if (!col) return 0;
@@ -882,9 +907,9 @@ function DashboardContent() {
       Inbound: countForMonth(inboundRows, inboundDateCol, m),
       Outbound: countForMonth(outboundRows, outboundDateCol, m),
       PR: countForMonth(prRows, prDateCol, m),
-      Government: countForMonth(govtRows, outboundDateCol, m),
+      Government: countForMonth(govtRows, govtDateCol, m),
     }));
-  }, [allLeadsRows, prLeadsData, sheetData?.headers, internalLeadsData?.headers, includeArchived, leadsByChannelMonths, isRowOutbound, isRowInbound, isRowTender]);
+  }, [allLeadsRows, prLeadsData, govtTenderData, sheetData?.headers, internalLeadsData?.headers, includeArchived, leadsByChannelMonths, isRowOutbound, isRowInbound]);
 
   // Calculate display KPIs dynamically based on filtered rows (strictly 4 tabs: Total Leads, Active Leads, Closed Won, Closed Lost)
   const displayKpis = React.useMemo(() => {
@@ -1025,7 +1050,7 @@ function DashboardContent() {
         </>
       ) : tab === "tenders" && sheetData ? (
         <TenderDashboardView
-          sheetData={sheetData}
+          sheetData={govtTenderData ?? { headers: [], rows: [], total: 0, configured: true }}
           onRefresh={handleRefresh}
           onSaveLead={saveLead}
           onDeleteLead={handleDeleteLead}

@@ -3,7 +3,7 @@ import type { UserEvent } from "@testing-library/user-event";
 import { Toaster } from "sonner";
 import { describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
-import { goToScreen, lead, openDashboard, renderDashboard, sheet } from "./test-utils";
+import { goToScreen, govtTender, govtTenderTab, lead, openDashboard, renderDashboard, sheet } from "./test-utils";
 
 vi.mock("@/lib/api");
 
@@ -52,7 +52,7 @@ describe("saving leads", () => {
   });
 
   it("adds a new tender after a lead on another tab was edited", async () => {
-    const user = await openDashboard("pr_leads", sheets);
+    const user = await openDashboard("pr_leads", { ...sheets, "Govt Tender": govtTenderTab([]) });
     await editLead(user, "Herald");
     await user.click(screen.getByTitle("Close"));
     await goToScreen("tenders");
@@ -65,7 +65,9 @@ describe("saving leads", () => {
 
     expect(api.updateLead).not.toHaveBeenCalled();
     expect(api.addLead).toHaveBeenCalledTimes(1);
-    expect(api.addLead).toHaveBeenCalledWith(expect.objectContaining({ Source: "Tender" }), "Active Leads");
+    expect(api.addLead).toHaveBeenCalledWith(
+      expect.objectContaining({ "Tender Name": "City Council", Requirement: "New website" }), "Govt Tender", true
+    );
   });
 
   it("saves an edit to the lead's own row and tab", async () => {
@@ -386,10 +388,10 @@ describe("a failed Quick Edit on Data Platform", () => {
 });
 
 describe("a failed tender save", () => {
-  const council = lead({ Company: "City Council", Requirement: "New website", Source: "Tender", Deadline: "01-12-2026" });
+  const council = govtTender({ "Tender Name": "City Council", Requirement: "New website", "Due On": "01-12-2026" });
 
   it("keeps what was typed in a new tender", async () => {
-    const user = await openDashboard("tenders", { "Active Leads": [council] });
+    const user = await openDashboard("tenders", { "Govt Tender": govtTenderTab([council]) });
     vi.mocked(api.addLead).mockRejectedValue(new Error("Sheet is busy"));
     await user.click(await screen.findByRole("button", { name: "+ New Tender" }));
     await user.type(screen.getByPlaceholderText(/NCERT/), "Metro Board");
@@ -405,7 +407,7 @@ describe("a failed tender save", () => {
   });
 
   it("keeps what was changed in an edited tender", async () => {
-    const user = await openDashboard("tenders", { "Active Leads": [council] });
+    const user = await openDashboard("tenders", { "Govt Tender": govtTenderTab([council]) });
     vi.mocked(api.updateLead).mockRejectedValue(new Error("Sheet is busy"));
     await user.click(await screen.findByTitle("Open Tender Detail Page"));
     await user.click(screen.getByRole("button", { name: "Edit" }));

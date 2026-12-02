@@ -288,12 +288,12 @@ def _format_sheets_error(e: Exception) -> HTTPException:
     return HTTPException(status_code=500, detail=err_str)
 
 @router.post("/lead")
-def add_lead(body: dict, sheet_range: Optional[str] = None):
+def add_lead(body: dict, sheet_range: Optional[str] = None, tab_required: bool = False):
     cfg = config_service.load_config()
     sheet_url = cfg.get("sheet_url")
     range_name = sheet_range or cfg.get("sheet_range", "Active Leads")
     try:
-        res = sheets_service.append_lead_row(sheet_url, range_name, body)
+        res = sheets_service.append_lead_row(sheet_url, range_name, body, tab_required=tab_required and bool(sheet_range))
         return res
     except Exception as e:
         raise _format_sheets_error(e)

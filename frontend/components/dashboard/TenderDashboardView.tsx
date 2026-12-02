@@ -171,7 +171,10 @@ export default function TenderDashboardView({
   const clientCol = headers.find(h => {
     const hl = h.toLowerCase().trim();
     return hl === "client" || hl.includes("client") || hl === "organization" || hl.includes("organization") || hl === "company";
-  }) || "Client";
+  })
+    // The "Govt Tender" tab has no Client column. It keeps the issuing authority under "Tender Name".
+    || headers.find(h => h.toLowerCase().trim() === "tender name")
+    || "Client";
   const orgCol = clientCol;
 
   const dateOfEntryCol = headers.find(h => {
@@ -180,10 +183,13 @@ export default function TenderDashboardView({
   }) || "Date of Entry";
   const publishDateCol = dateOfEntryCol;
 
-  const nameCol = headers.find(h => {
-    const hl = h.toLowerCase().trim();
-    return hl === "tender name" || hl.includes("tender name") || hl === "requirement" || hl.includes("project");
-  }) || "Tender Name";
+  const nameCol = headers.find(h => h.toLowerCase().trim() === "requirement")
+    || headers.find(h => {
+      const hl = h.toLowerCase().trim();
+      // "Tender Name" is only the tender's name if it isn't the authority's column above.
+      return (hl === "tender name" || hl.includes("tender name") || hl.includes("project")) && h !== clientCol;
+    })
+    || "Tender Name";
 
   const categoryCol = headers.find(h => {
     const hl = h.toLowerCase().trim();
@@ -205,11 +211,14 @@ export default function TenderDashboardView({
     return hl === "bid opening date" || hl.includes("bid opening") || hl.includes("opening") || hl === "follow up date";
   }) || "Bid Opening Date";
 
-  const stageCol = headers.find(h => h.toLowerCase().trim() === "stage" || h.toLowerCase().includes("stage")) || "Stage";
   const statusCol = headers.find(h => {
     const hl = h.toLowerCase().trim();
     return hl === "status" || hl.includes("status") || hl === "lead status" || hl === "tender status";
   }) || "Status";
+  // The "Govt Tender" tab has no Stage column, so its stage is shown from Status and saved there. A stage
+  // saved to a column the tab doesn't have would be dropped, although the user is told it was saved.
+  const stageCol = headers.find(h => h.toLowerCase().trim() === "stage" || h.toLowerCase().includes("stage"))
+    || (headers.includes(statusCol) ? statusCol : "Stage");
   const stateCol = headers.find(h => ["state", "location", "region", "city"].some(x => h.toLowerCase().includes(x))) || "State / Location";
   const typeCol = headers.find(h => ["tender type", "type", "lead type"].some(x => h.toLowerCase().includes(x))) || "Tender Type";
   const notesCol = headers.find(h => ["notes / remarks", "notes", "remarks", "last update", "follow-up"].some(x => h.toLowerCase().includes(x))) || "Notes / Remarks";
@@ -220,27 +229,11 @@ export default function TenderDashboardView({
     return d;
   }, []);
 
-  // Filter tenders from rows (strictly where Source is 'Tender' and unhidden by default)
+  // Every row of the "Govt Tender" tab is a tender, so only hidden rows are left out, unless they're turned on.
   const tenderRows = useMemo(() => {
     if (!sheetData?.rows) return [];
-    const sourceCol = headers.find(h => {
-      const hl = h.toLowerCase().trim();
-      return hl === "source" || hl === "sources" || hl.includes("source") || hl.includes("lead source");
-    }) || "Source";
-    
-    return sheetData.rows.filter(row => {
-      if (!includeArchivedTenders && row._is_hidden) return false;
-      const val = String(row[sourceCol] || "").trim().toLowerCase();
-      if (val === "tender") return true;
-      for (const [k, v] of Object.entries(row)) {
-        const kl = k.toLowerCase().trim();
-        if ((kl === "source" || kl === "sources" || kl.includes("source") || kl.includes("lead source")) && String(v || "").trim().toLowerCase() === "tender") {
-          return true;
-        }
-      }
-      return false;
-    });
-  }, [sheetData, headers, includeArchivedTenders]);
+    return sheetData.rows.filter(row => includeArchivedTenders || !row._is_hidden);
+  }, [sheetData, includeArchivedTenders]);
 
   // Process tenders with normalized fields, parsed submission dates, and days remaining countdown
   const processedTenders = useMemo<ProcessedTender[]>(() => {
@@ -400,11 +393,12 @@ export default function TenderDashboardView({
   const handleSaveTenderDetails = async (formData: Record<string, any>) => {
     if (!onSaveLead) return;
     try {
-      // Only a new tender needs these. On an edit, they'd save values the user didn't change.
-      const newTenderFields = formData._row_num ? {} : {
+      // Only a new tender needs these. On an edit, they'd save values the user didn't change. A tab without
+      // these columns doesn't get them, as the server adds a column for a value that has none.
+      const newTenderFields = formData._row_num ? {} : Object.fromEntries(Object.entries({
         Source: formData["Source"] || "Tender",
         [typeCol]: formData[typeCol] || formData["Tender Type"] || "Open",
-      };
+      }).filter(([name]) => headers.includes(name)));
       const saved = await onSaveLead({ ...formData, ...newTenderFields });
       toast.success("Tender saved successfully");
       setIsEditModalOpen(false);
@@ -1150,6 +1144,7 @@ export default function TenderDashboardView({
             setEditingTender(null);
           }}
           onSave={handleSaveTenderDetails}
+          columns={headers}
           fieldNames={{
             id: idCol,
             name: nameCol,
@@ -1187,6 +1182,7 @@ function TenderFormModal({
   title,
   onClose,
   onSave,
+  columns,
   fieldNames,
 }: {
   isOpen: boolean;
@@ -1194,6 +1190,8 @@ function TenderFormModal({
   title: string;
   onClose: () => void;
   onSave: (data: Record<string, any>) => Promise<void>;
+  /** The tab's columns. A new tender only starts with values for these. */
+  columns: string[];
   fieldNames: Record<string, string>;
 }) {
   const [formData, setFormData] = useState<Record<string, any>>({});
@@ -1208,12 +1206,14 @@ function TenderFormModal({
         [fieldNames.bidOpeningDate]: formatDateForInput(initialData[fieldNames.bidOpeningDate]),
       });
     } else {
-      setFormData({
+      // The server adds a column for a value that has none, so a default the user didn't choose mustn't add one.
+      const defaults = {
         [fieldNames.stage]: "Tender Identified",
         [fieldNames.status]: "Active",
         [fieldNames.type]: "Open",
         [fieldNames.dateOfEntry || fieldNames.publishDate]: formatDateForInput(new Date()),
-      });
+      };
+      setFormData(Object.fromEntries(Object.entries(defaults).filter(([name]) => columns.includes(name))));
     }
   // fieldNames is a new object on every parent render, so it can't be a dependency: a re-render during a
   // failed save would refill the form and lose what was typed.

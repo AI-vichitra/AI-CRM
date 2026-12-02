@@ -1377,9 +1377,15 @@ def _delete_same_pr_lead(service, other: dict):
         print(f"Warning: Failed to delete the same lead from '{other['tab']}': {err}")
 
 @_one_save_at_a_time
-def append_lead_row(sheet_url: str, range_name: str, lead_data: dict) -> dict:
-    """Appends a new lead row to the Google Sheet (with local fallback if sheet is Viewer-only). Clears cache."""
+def append_lead_row(sheet_url: str, range_name: str, lead_data: dict, tab_required: bool = False) -> dict:
+    """
+    Appends a new lead row to the Google Sheet (with local fallback if sheet is Viewer-only). Clears cache.
+    Without `tab_required`, a missing tab means the main one. With it, nothing is added, as a tender must not
+    end up in Active Leads. The local database has no tabs.
+    """
     if not sheet_url or sheet_url.strip() in ["", "mock", "local_db"]:
+        if tab_required:
+            raise TabNotFoundError(range_name)
         from app.services import leads_service
         return leads_service.add_lead(lead_data)
     
@@ -1399,6 +1405,8 @@ def append_lead_row(sheet_url: str, range_name: str, lead_data: dict) -> dict:
             if props.get("title", "").strip().lower() == range_name.strip().lower():
                 target_title = props.get("title")
                 break
+    if not target_title and tab_required:
+        raise TabNotFoundError(range_name)
     if not target_title and gid:
         for s in sheets:
             props = s.get("properties", {})

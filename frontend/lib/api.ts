@@ -86,8 +86,14 @@ export const api = {
   }>("/api/sheets/auth-status"),
   signOut: () => apiFetch<{ ok: boolean }>("/api/sheets/signout", { method: "POST" }),
   disconnectSheets: () => apiFetch<{ ok: boolean }>("/api/sheets/disconnect-sheets", { method: "POST" }),
-  addLead: (leadData: Record<string, any>, sheetRange?: string) =>
-    apiFetch<{ ok: boolean }>(`/api/sheets/lead${sheetRange ? `?sheet_range=${encodeURIComponent(sheetRange)}` : ""}`, { method: "POST", body: JSON.stringify(leadData) }),
+  /** With `tabRequired`, the server refuses to add the lead if the sheet has no such tab, instead of using the main one. */
+  addLead: (leadData: Record<string, any>, sheetRange?: string, tabRequired = false) => {
+    const params = new URLSearchParams();
+    if (sheetRange) params.set("sheet_range", sheetRange);
+    if (tabRequired) params.set("tab_required", "true");
+    const query = params.toString() ? `?${params.toString()}` : "";
+    return apiFetch<{ ok: boolean }>(`/api/sheets/lead${query}`, { method: "POST", body: JSON.stringify(leadData) });
+  },
   updateLead: (rowNum: number, leadData: Record<string, any>, sheetRange?: string) =>
     saveInTurn(async () => {
       const row = rowKey(sheetRange, rowNum);

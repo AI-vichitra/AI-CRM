@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { Toaster } from "sonner";
 import { describe, expect, it, vi } from "vitest";
-import { goToScreen, lead } from "./test-utils";
+import { goToScreen, govtTender, GOVT_TENDER_HEADERS, lead } from "./test-utils";
 import DashboardPage from "./page";
 import { api } from "@/lib/api";
 
@@ -40,9 +40,11 @@ let versions = 0;
 function startServer(tabs: Record<string, Row[]>, headers: string[]) {
   const changed = (row: Row) => ({ ...row, _row_version: `version ${++versions}` });
   for (const tab of Object.keys(tabs)) tabs[tab] = tabs[tab].map(changed);
+  // Like the server, a tab's name matches without spaces at its ends or capitals: "Govt Tender " is "Govt Tender".
+  const named = (name: string) => Object.keys(tabs).find((tab) => tab.trim().toLowerCase() === name.trim().toLowerCase()) ?? name;
 
   const find = (url: URL, version: unknown) => {
-    const tab = url.searchParams.get("sheet_range")!;
+    const tab = named(url.searchParams.get("sheet_range")!);
     const rowNum = Number(url.pathname.split("/").pop());
     const index = (tabs[tab] ?? []).findIndex((row) => row._row_num === rowNum && row._row_version === version);
     return { rows: tabs[tab], index };
@@ -71,7 +73,7 @@ function startServer(tabs: Record<string, Row[]>, headers: string[]) {
     }
     if (url.pathname === "/api/sheets/data") {
       await allowed.loads;
-      const rows = tabs[url.searchParams.get("sheet_range")!] ?? [];
+      const rows = tabs[named(url.searchParams.get("sheet_range")!)] ?? [];
       return Response.json({ headers, rows, total: rows.length, configured: true });
     }
     if (url.pathname === "/api/dashboard/summary") {
@@ -365,19 +367,12 @@ describe("only sends what the user changed", () => {
   });
 
   describe("on Tenders", () => {
-    const tender = () =>
-      lead({
-        Company: "City Council",
-        Source: "Tender",
-        Requirement: "New website",
-        Stage: "Tender Identified",
-        "Type of Project": "",
-        Deadline: "01-12-2026",
-        "Follow up date": "TBD",
-      });
+    const GOVT = "Govt Tender ";
+    // "TBD" can't be shown in a date input, so the form shows a blank there.
+    const tender = () => govtTender({ "Tender Name": "City Council", Requirement: "New website", Date: "TBD", Status: "Active" });
 
     it("when the tender form is saved without changes", async () => {
-      const { saves, user } = await open("tenders", { "Active Leads": [tender()] });
+      const { saves, user } = await open("tenders", { [GOVT]: [tender()] }, GOVT_TENDER_HEADERS);
       await user.click(await screen.findByTitle("Open Tender Detail Page"));
       await user.click(screen.getByRole("button", { name: "Edit" }));
 
@@ -387,8 +382,21 @@ describe("only sends what the user changed", () => {
       expect(saves).toEqual([{}]);
     });
 
-    it("when the stage is changed in its details, and then changed back", async () => {
-      const { saves, user } = await open("tenders", { "Active Leads": [tender()] });
+    it("when the tender form is saved with a new requirement", async () => {
+      const { server, saves, user } = await open("tenders", { [GOVT]: [tender()] }, GOVT_TENDER_HEADERS);
+      await user.click(await screen.findByTitle("Open Tender Detail Page"));
+      await user.click(screen.getByRole("button", { name: "Edit" }));
+      fireEvent.change(screen.getByDisplayValue("New website"), { target: { value: "New app" } });
+
+      await user.click(screen.getByRole("button", { name: "Save Tender" }));
+
+      expect(await screen.findByText("Tender saved successfully")).toBeTruthy();
+      expect(saves).toEqual([{ Requirement: "New app" }]);
+      expect(server[GOVT]).toMatchObject([{ Requirement: "New app", "Tender Name": "City Council" }]);
+    });
+
+    it("when the stage is changed in its details, and then changed back, it's saved as the Status", async () => {
+      const { saves, user } = await open("tenders", { [GOVT]: [tender()] }, GOVT_TENDER_HEADERS);
       await user.click(await screen.findByTitle("Open Tender Detail Page"));
 
       for (const stage of ["Under Review", "Tender Identified"]) {
@@ -396,11 +404,11 @@ describe("only sends what the user changed", () => {
         expect(await screen.findByText(`Tender stage updated to "${stage}"`)).toBeTruthy();
       }
 
-      expect(saves).toEqual([{ Stage: "Under Review" }, { Stage: "Tender Identified" }]);
+      expect(saves).toEqual([{ Status: "Under Review" }, { Status: "Tender Identified" }]);
     });
 
     it("when the tender form is saved without changes after its stage was changed", async () => {
-      const { saves, user } = await open("tenders", { "Active Leads": [tender()] });
+      const { saves, user } = await open("tenders", { [GOVT]: [tender()] }, GOVT_TENDER_HEADERS);
       await user.click(await screen.findByTitle("Open Tender Detail Page"));
       await user.click(screen.getByRole("button", { name: "Under Review" }));
       expect(await screen.findByText(/^Tender stage updated/)).toBeTruthy();
@@ -409,16 +417,32 @@ describe("only sends what the user changed", () => {
       await user.click(screen.getByRole("button", { name: "Save Tender" }));
 
       expect(await screen.findByText("Tender saved successfully")).toBeTruthy();
-      expect(saves).toEqual([{ Stage: "Under Review" }, {}]);
+      expect(saves).toEqual([{ Status: "Under Review" }, {}]);
     });
 
     it("when the status is changed in the table", async () => {
-      const { saves, user } = await open("tenders", { "Active Leads": [tender()] });
+      const { saves, user } = await open("tenders", { [GOVT]: [tender()] }, GOVT_TENDER_HEADERS);
       const row = (await screen.findByTitle("Open Tender Detail Page")).closest("tr")!;
 
       await user.selectOptions(within(row).getAllByRole("combobox")[1], "Hot");
 
       await waitFor(() => expect(saves).toEqual([{ Status: "Hot" }]));
+    });
+
+    it("when a tender is deleted, only its row in its own tab", async () => {
+      const acme = lead({ Company: "Acme", _row_num: 2 });
+      const { server, user } = await open("tenders", {
+        "Active Leads": [acme],
+        [GOVT]: [tender(), govtTender({ "Tender Name": "Metro Rail Corp", Requirement: "Signage", _row_num: 3 })],
+      }, GOVT_TENDER_HEADERS);
+      vi.spyOn(window, "confirm").mockReturnValue(true);
+      await user.click(await screen.findByRole("button", { name: "New website" }));
+
+      await user.click(screen.getByRole("button", { name: "Delete Tender" }));
+
+      expect(await screen.findByText("Lead deleted successfully")).toBeTruthy();
+      expect(server[GOVT]).toMatchObject([{ "Tender Name": "Metro Rail Corp" }]);
+      expect(server["Active Leads"]).toMatchObject([{ Company: "Acme" }]);
     });
   });
 });
@@ -509,7 +533,7 @@ describe("a change that wasn't saved", () => {
 
   it("is sent again from a tender's details", async () => {
     const { saves, failedSaves, setOnline, user } = await open("tenders", {
-      "Active Leads": [lead({ Company: "City Council", Source: "Tender", Stage: "Tender Identified" })],
+      "Govt Tender ": [lead({ Company: "City Council", Stage: "Tender Identified", _sheet_tab: "Govt Tender " })],
     });
     await user.click(await screen.findByTitle("Open Tender Detail Page"));
     setOnline(false);
@@ -546,7 +570,7 @@ describe("choosing the old value again while the first change is still being sav
 
   it("is saved in a tender's details", async () => {
     const { server, saves, hold, user } = await open("tenders", {
-      "Active Leads": [lead({ Company: "City Council", Source: "Tender", Stage: "Tender Identified" })],
+      "Govt Tender ": [lead({ Company: "City Council", Stage: "Tender Identified", _sheet_tab: "Govt Tender " })],
     });
     await user.click(await screen.findByTitle("Open Tender Detail Page"));
     const releaseSaves = hold("saves");
@@ -556,7 +580,7 @@ describe("choosing the old value again while the first change is still being sav
     releaseSaves();
 
     await waitFor(() => expect(saves).toEqual([{ Stage: "Under Review" }, { Stage: "Tender Identified" }]));
-    await waitFor(() => expect(server["Active Leads"]).toMatchObject([{ Stage: "Tender Identified" }]));
+    await waitFor(() => expect(server["Govt Tender "]).toMatchObject([{ Stage: "Tender Identified" }]));
   });
 
   it("is saved on Follow-Ups, after another lead was postponed", async () => {
@@ -1047,13 +1071,13 @@ describe("the edit window after a save", () => {
 
   it("tender details also show what the server has", async () => {
     const { user } = await open("tenders", {
-      "Active Leads": [lead({ Company: "City Council", Source: "Tender", Stage: "Tender Identified", Deadline: "01-12-2026" })],
+      "Govt Tender ": [lead({ Company: "City Council", Stage: "Tender Identified", Deadline: "01-12-2026", _sheet_tab: "Govt Tender " })],
     });
     await user.click(await screen.findByTitle("Open Tender Detail Page"));
     vi.spyOn(api, "updateLead").mockResolvedValueOnce({
       ok: true,
       row_version: "v2",
-      lead: { Company: "City Council", Source: "Tender", Stage: "Under Review", Requirement: "Calculated by the server" },
+      lead: { Company: "City Council", Stage: "Under Review", Requirement: "Calculated by the server" },
     });
 
     await user.click(screen.getByRole("button", { name: "Under Review" }));
@@ -1077,7 +1101,7 @@ describe("dropdowns show the lead's own value, even if it isn't one of the choic
   it.each(["Contacted", "Trial", "Limited"])("in the tender form, for %s", async (value) => {
     const { user } = await open(
       "tenders",
-      { "Active Leads": [lead({ Company: "City Council", Source: "Tender", Stage: "Contacted", "Tender Type": "Limited", ...fields })] },
+      { "Govt Tender ": [lead({ Company: "City Council", Stage: "Contacted", "Tender Type": "Limited", ...fields, _sheet_tab: "Govt Tender " })] },
       ["Tender Type", ...HEADERS]
     );
     await user.click(await screen.findByTitle("Open Tender Detail Page"));

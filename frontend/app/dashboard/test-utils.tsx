@@ -99,13 +99,42 @@ const SUMMARY: DashboardSummary = {
   inbound_sources: ["Website"],
 };
 
-/** Sets what each sheet tab holds. Calling it again changes what the next load returns. */
-export function setSheets(tabs: Record<string, Row[]>) {
-  vi.mocked(api.getSheetData).mockImplementation(async (_bypassCache, tab = "Active Leads") => sheet(tabs[tab] ?? []));
+/** The real "Govt Tender " tab's headings, as the server sends them: without their trailing spaces. */
+export const GOVT_TENDER_HEADERS = ["Date", "Tender Name", "Brief Link", "Requirement", "Due On", "Status", "Last Update", "Remarks"];
+
+/** A tender from the "Govt Tender " tab as the backend sends it, with its values also under the CRM's other names. */
+export function govtTender(fields: Row): Row {
+  const row: Row = {
+    Date: "05-11-2026",
+    "Tender Name": "City Council",
+    "Brief Link": "",
+    Requirement: "Website revamp",
+    "Due On": "01-12-2026",
+    Status: "Active",
+    "Last Update": "",
+    Remarks: "",
+    _row_num: 2,
+    _sheet_tab: "Govt Tender ",
+    _is_hidden: false,
+    ...fields,
+  };
+  const blank = ["Deadline", "deadline", "Follow up date", "Source", "Lead Source", "Name", "POC Name", "Phone", "Contact No.",
+    "Email", "Email Id", "Retainer cost", "Retainer Cost", "Revenue Estimations", "Revenue Estimation (In INR) (Oct 26 - Mar 27)"];
+  return { ...Object.fromEntries(blank.map((name) => [name, ""])), Lead: row.Status, date: row.Date, "Remarks /Updates": row["Last Update"], ...row };
+}
+
+export const govtTenderTab = (rows: Row[], extra: Partial<SheetData> = {}) => sheet(rows, { headers: GOVT_TENDER_HEADERS, ...extra });
+
+/** Sets what each sheet tab holds: its rows, or the server's whole reply. Calling it again changes what the next load returns. */
+export function setSheets(tabs: Record<string, Row[] | SheetData>) {
+  vi.mocked(api.getSheetData).mockImplementation(async (_bypassCache, tab = "Active Leads") => {
+    const reply = tabs[tab] ?? [];
+    return Array.isArray(reply) ? sheet(reply) : reply;
+  });
 }
 
 /** Opens a screen, such as "active_leads" (Outbound), and waits for it to load. */
-export function renderDashboard(tab: string, tabs: Record<string, Row[]>, replies?: () => void) {
+export function renderDashboard(tab: string, tabs: Record<string, Row[] | SheetData>, replies?: () => void) {
   setSheets(tabs);
   vi.mocked(api.getDashboardSummary).mockResolvedValue(SUMMARY);
   vi.mocked(api.getAuthStatus).mockResolvedValue({
@@ -126,7 +155,7 @@ export function renderDashboard(tab: string, tabs: Record<string, Row[]>, replie
 }
 
 /** Opens a screen and waits for it to load. */
-export async function openDashboard(tab: string, tabs: Record<string, Row[]>, replies?: () => void) {
+export async function openDashboard(tab: string, tabs: Record<string, Row[] | SheetData>, replies?: () => void) {
   const user = renderDashboard(tab, tabs, replies);
   // Setup and error screens have no heading, so wait for the loading placeholder to go.
   if (replies) await waitFor(() => expect(document.querySelector(".animate-pulse")).toBeNull());
