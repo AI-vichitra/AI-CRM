@@ -12,6 +12,7 @@ from app.config import settings
 from app.main import app
 from app.services import config_service
 from tests.test_daily_schedule import LEADS, PROPOSALS, due_lead, start_server
+from tests.clock import fixed_clock  # noqa: F401 (a pytest fixture, used by name below)
 
 LINK = "https://docs.google.com/spreadsheets/d/KEEP/edit"
 HALF_A_FILE = '{"sheet_url": "https://docs.google.com/spreadsheets/d/KEEP/edit", "email_test_mo'
@@ -129,6 +130,8 @@ def test_a_file_that_cannot_be_read_is_an_error_and_is_never_replaced(api):
     assert settings_file.read_text() == HALF_A_FILE
 
 
+# due_lead() uses the tests' fixed date, so the reminder code must see the same date, whatever day the tests run.
+@pytest.mark.usefixtures("fixed_clock")
 def test_no_scheduled_email_is_sent_or_recorded_while_the_file_cannot_be_read(use_sheet, outbox):
     use_sheet(
         {"Active Leads": [["Company", "Stage", "Follow up date", "POC email"], due_lead("Acme")]},
