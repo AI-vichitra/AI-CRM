@@ -365,6 +365,27 @@ describe("scheduling a follow-up", () => {
     );
   });
 
+  // After the merge of main (b1c2f04) this "updated" the lead whose window was last opened, said it was
+  // saved, and no new follow-up appeared.
+  it("adds a new lead after another lead's edit window was opened", async () => {
+    const acme = lead({ Company: "Acme", _row_num: 7, "Follow up date": "16-11-2026" });
+    const user = await openDashboard("followups", { "Active Leads": [acme] });
+    const row = within(await screen.findByRole("table")).getByText("Acme").closest("tr")!;
+    await user.click(within(row).getByTitle("Edit lead details"));
+    await user.click(await screen.findByTitle("Close"));
+
+    await user.click(screen.getByRole("button", { name: "Schedule Follow-Up" }));
+    await fillIn(user);
+    fireEvent.change(document.querySelector("input[type=date]")!, { target: { value: "2026-12-03" } });
+    await user.click(screen.getByRole("button", { name: "Add Lead" }));
+
+    await waitFor(() => expect(api.addLead).toHaveBeenCalledTimes(1));
+    expect(api.addLead).toHaveBeenCalledWith(
+      expect.objectContaining({ Company: "Newco", "Follow up date": "2026-12-03" }), "Active Leads"
+    );
+    expect(api.updateLead).not.toHaveBeenCalled();
+  });
+
   it("is not how Add Lead works on other screens", async () => {
     const user = await openDashboard("active_leads", { "Active Leads": [lead({ Company: "Acme" })] });
     await user.click(screen.getByRole("button", { name: "+ Add Lead" }));
