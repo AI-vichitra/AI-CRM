@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from app.services import sheets_service
+from tests.fake_sheets import http_error
 
 ACTIVE, SEPTEMBER, INTERNAL, PR = "Active Leads", "Active Leads from Sept ", "Internal Leads", "PR Leads"
 HEADINGS = ["Date", "Company", "Requirement", "Status"]
@@ -112,6 +113,21 @@ def test_sync_now_shows_changes_made_in_the_sheet(sheets, reload):
         INTERNAL: [("Umbrella", "Warm", False), ("Stark", "Warm", False)],
         PR: [("Hooli", "Won", False)],
     }
+
+
+def test_leads_loaded_without_the_tab_list_are_not_kept(use_sheet, load, api):
+    sheets = use_sheet(tabs(), hidden={ACTIVE: {3}})
+
+    def fail_once(tab):
+        if tab is None:
+            sheets.on_reply = lambda tab: None
+            raise http_error(429, "Quota exceeded for quota metric 'Read requests'")
+
+    sheets.on_reply = fail_once
+    load(ACTIVE)  # Without the tab list, the hidden rows and the September tab aren't known
+    opened_again = api.get("/api/sheets/data", params={"sheet_range": ACTIVE}).json()["rows"]
+
+    assert leads(opened_again) == [("Initech", "Warm", False), ("Acme", "Warm", False), ("Globex", "Hot", True)]
 
 
 class TestAReadStillOnItsWay:

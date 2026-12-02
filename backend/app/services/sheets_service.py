@@ -28,13 +28,14 @@ class _Read:
         self.result = None
         self.error = None
 
-def _shared_read(key: str, read, keep: bool = False, use_kept: bool = False):
+def _shared_read(key: str, read, keep=None, use_kept: bool = False):
     """
     The result of read(), shared by every request that needs it while it runs.
 
     All CRM users share one Google account, which Google allows 60 reads a minute, and each page load asks
     for several tabs at once. A read that started before a save is never shared or kept after it, so the
-    page always shows what was saved. `keep` caches the result, which `use_kept` allows using.
+    page always shows what was saved. The result is cached if keep(result) is true, and `use_kept` allows
+    using the cached one.
     """
     with _reads_lock:
         if use_kept and key in _cache:
@@ -58,7 +59,7 @@ def _shared_read(key: str, read, keep: bool = False, use_kept: bool = False):
         with _reads_lock:
             if _running_reads.get(key) is running:
                 del _running_reads[key]
-            if keep and running.error is None and running.saves == _saves:
+            if keep and running.error is None and running.saves == _saves and keep(running.result):
                 _cache[key] = running.result
         running.done.set()
 
@@ -653,12 +654,18 @@ def fetch_sheet_data(sheet_url: str, range_name: str = "Sheet1", bypass_cache: b
     if not sheet_url or sheet_url.strip() in ["", "mock", "local_db"]:
         return local_leads(range_name)
 
-    data = _shared_read(
-        f"{sheet_url}:{range_name}", lambda: _read_sheet_data(sheet_url, range_name), keep=True, use_kept=not bypass_cache
-    )
+    complete = []
+
+    def read():
+        data, has_tab_list = _read_sheet_data(sheet_url, range_name)
+        complete.append(has_tab_list)
+        return data
+
+    data = _shared_read(f"{sheet_url}:{range_name}", read, keep=lambda data: complete == [True], use_kept=not bypass_cache)
     return _copy_rows(data)
 
-def _read_sheet_data(sheet_url: str, range_name: str) -> dict:
+def _read_sheet_data(sheet_url: str, range_name: str) -> tuple:
+    """The tab's data, and whether it can be cached."""
     try:
         sheet_id = _extract_sheet_id(sheet_url)
         gid = _extract_gid(sheet_url)
@@ -668,12 +675,14 @@ def _read_sheet_data(sheet_url: str, range_name: str) -> dict:
         first_sheet_title = range_name
         sept_tab_title = None
         row_metadata_list = []
+        has_tab_list = False
         try:
             # One read for every tab's name and hidden rows, as the page loads several tabs at once
             metadata = _shared_read(f"{sheet_id}:tabs", lambda: service.spreadsheets().get(
                 spreadsheetId=sheet_id,
                 fields="sheets(properties(title,sheetId),data.rowMetadata(hiddenByFilter,hiddenByUser))"
             ).execute())
+            has_tab_list = True
             
             sheets = metadata.get("sheets", [])
             target_sheet = None
@@ -809,7 +818,9 @@ def _read_sheet_data(sheet_url: str, range_name: str) -> dict:
                 "is_mock": False
             }, shown_tabs)
 
-        return data
+        # Without the tab list, hidden rows show as shown and September's leads are missing. A failed
+        # read, such as Google's limit of 60 a minute, must not keep that for every load until the cache expires.
+        return data, has_tab_list
         
     except Exception as api_err:
         print(f"Sheets API fetch failed: {api_err}. Trying public CSV export fallback...")
@@ -821,7 +832,7 @@ def _read_sheet_data(sheet_url: str, range_name: str) -> dict:
             # Set after local changes are applied: the row numbers are the link's own, which local changes can't be matched to.
             for row in data["rows"]:
                 row["_sheet_tab"] = range_name
-            return data
+            return data, True
         except Exception as csv_err:
             print(f"Public CSV fallback failed: {csv_err}")
             raise RuntimeError(
