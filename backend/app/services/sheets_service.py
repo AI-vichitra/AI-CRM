@@ -1363,6 +1363,11 @@ def _delete_row(service, found: dict):
 
     _update_overrides_after_save(move_up)
 
+def _dates_agree(found: dict, other: dict) -> bool:
+    """Whether two PR leads have the same date, or one of them has no date."""
+    days = [parse_date(_pr_leads(row["values"], row["tab"])[row["row"]]["Date"]) for row in (found, other)]
+    return not all(days) or days[0] == days[1]
+
 def _delete_same_pr_lead(service, other: dict):
     """Delete the same PR lead from the other tab if its row hasn't changed. The main delete is already done."""
     try:
@@ -1595,6 +1600,9 @@ def delete_lead_row(
     same_lead = None
     if _is_pr_lead(found):
         same_lead = _find_same_pr_lead(service, found)
+        # A wrong match is only edited by a sync, but a deleted lead is gone, so dates that differ mean two deals.
+        if same_lead and not _dates_agree(found, same_lead):
+            same_lead = None
         _check_row_again(service, found)
     try:
         _delete_row(service, found)

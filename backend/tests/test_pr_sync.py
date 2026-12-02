@@ -406,6 +406,17 @@ class TestDeletingAPrLead:
         del expected[tab][1]
         assert sheets.tabs == expected
 
+    @BOTH_WAYS
+    def test_a_copy_with_a_different_date_is_not_deleted(self, use_sheet, delete, lead_on, tab, other):
+        before = tabs([active(date="01-11-2026")], [pr(date="05-11-2026")])
+        sheets = use_sheet(before)
+
+        assert delete(lead_on(tab, 2)).json() == {"ok": True}
+
+        expected = copy.deepcopy(before)
+        del expected[tab][1]
+        assert sheets.tabs == expected
+
     @pytest.mark.parametrize("someone_else", [
         lambda rows: rows.insert(1, pr(company="Globex")),
         lambda rows: rows[1].__setitem__(4, "Times"),
