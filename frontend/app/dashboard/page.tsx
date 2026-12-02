@@ -426,6 +426,11 @@ function DashboardContent() {
             : prev
         );
       } else {
+        // The tender form names its fields after the tab's columns. Without them, it uses names the tab doesn't
+        // have, and the server would add those as new columns.
+        if (isNewTender && !govtTenderData?.headers.length) {
+          throw new Error("The Govt Tender tab hasn't loaded yet, so nothing was saved. Click refresh and try again.");
+        }
         // Without the tab, the server would add a tender to the main tab, so it must refuse instead.
         if (isNewTender) await api.addLead(leadDataInput, targetTabRange, true);
         else await api.addLead(leadDataInput, targetTabRange);

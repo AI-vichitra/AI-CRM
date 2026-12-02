@@ -1,4 +1,5 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import { Toaster } from "sonner";
 import { describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import { goToScreen, govtTender, govtTenderTab, lead, openDashboard, sheet } from "./test-utils";
@@ -74,6 +75,26 @@ describe("loading the Govt Tender tab", () => {
 
     await goToScreen("active_leads");
     expect(await screen.findByRole("button", { name: "Acme" })).toBeTruthy();
+  });
+
+  it("doesn't add a new tender while the tab's columns aren't known, and keeps what was typed", async () => {
+    render(<Toaster />);
+    const user = await openDashboard("tenders", {}, () =>
+      vi.mocked(api.getSheetData).mockImplementation(async (_bypass, tab = "Active Leads") => {
+        if (tab === "Govt Tender") throw new Error("Server exploded");
+        return sheet([lead({ Company: "Acme" })]);
+      })
+    );
+
+    await user.click(screen.getByRole("button", { name: "+ New Tender" }));
+    await user.type(screen.getByPlaceholderText(/NCERT/), "Port Trust");
+    await user.type(screen.getByPlaceholderText(/Website Revamp/), "Brand film");
+    await user.type(document.querySelector("input[type=date]:required")!, "2026-12-10");
+    await user.click(screen.getByRole("button", { name: "Save Tender" }));
+
+    expect(await screen.findAllByText(/Govt Tender tab hasn't loaded/)).not.toHaveLength(0);
+    expect(api.addLead).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue("Port Trust")).toBeTruthy();
   });
 
   it("shows no tenders when the sheet has no such tab, and the server sends the main tab instead", async () => {
