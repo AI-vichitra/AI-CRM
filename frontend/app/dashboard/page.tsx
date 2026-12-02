@@ -450,8 +450,9 @@ function DashboardContent() {
 
     try {
       setRefreshing(true);
-      const targetTabRange = row._sheet_tab || (tab === "pr_leads" ? "PR Leads" : tab === "tenders" ? "Govt Tender" : "Active Leads");
-      await api.deleteLead(rowNum, targetTabRange);
+      // The server deletes only the row version that was shown (restored after the merge of main, b1c2f04)
+      const targetTabRange = row._sheet_tab || leadsTabFor(tab);
+      await api.deleteLead(rowNum, targetTabRange, row._row_version);
       toast.success("Lead deleted successfully");
       await loadData(false, true);
     } catch (err: any) {
