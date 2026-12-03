@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cog Culture CRM: Business Requirements</title>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --paper:#f5f5f5;--paper-2:#ececec;--ink:#2d3142;--muted:#4f5d75;--soft:#5a6580;
+  --rule:rgba(45,49,66,0.12);--accent:#bf4520;--accent-tint:rgba(191,69,32,0.08);
+  --sans:'Geist',system-ui,sans-serif;--serif:'Instrument Serif','Times New Roman',serif;--mono:'Geist Mono',ui-monospace,Menlo,monospace;
+}
+body{font-family:var(--sans);background:var(--paper);color:var(--ink);padding:3rem 2rem;line-height:1.55;font-size:15px}
+.container{max-width:1000px;margin:0 auto}
+.eyebrow{font-family:var(--mono);font-size:0.66rem;font-weight:500;letter-spacing:0.18em;text-transform:uppercase;color:var(--muted);margin-bottom:0.75rem}
+h1{font-family:var(--serif);font-weight:400;font-size:clamp(2rem,3vw + 1rem,2.75rem);letter-spacing:-0.02em;line-height:1.1;margin-bottom:0.6rem}
+.subtitle{color:var(--muted);font-size:1.05rem;max-width:60ch}
+header{margin-bottom:2.5rem}
+section{margin-top:3rem}
+h2{font-family:var(--serif);font-weight:400;font-size:1.75rem;line-height:1.2;margin-bottom:0.25rem}
+h2 .num{font-family:var(--mono);font-size:0.72rem;letter-spacing:0.14em;color:var(--soft);vertical-align:middle;margin-right:0.6rem}
+h3{font-size:0.95rem;font-weight:600;margin:1.5rem 0 0.5rem}
+.lead{color:var(--muted);max-width:68ch;margin-bottom:1rem}
+p{max-width:72ch;margin-bottom:0.75rem}
+ul.plain{max-width:72ch;margin:0 0 0.75rem 1.1rem}
+ul.plain li{margin-bottom:0.3rem}
+.table-wrap{overflow-x:auto;margin:0.75rem 0 0.5rem;border:1px solid var(--rule);border-radius:6px;background:#fff}
+table{border-collapse:collapse;width:100%;font-size:0.875rem}
+th,td{text-align:left;vertical-align:top;padding:0.6rem 0.8rem;border-bottom:1px solid var(--rule)}
+tr:last-child td{border-bottom:none}
+th{font-family:var(--mono);font-size:0.66rem;font-weight:500;letter-spacing:0.12em;text-transform:uppercase;color:var(--muted);background:var(--paper-2)}
+td.id{font-family:var(--mono);font-size:0.78rem;color:var(--soft);white-space:nowrap}
+td.why{color:var(--muted)}
+.pri{font-family:var(--mono);font-size:0.72rem;white-space:nowrap}
+.pri.must{color:var(--accent);font-weight:600}
+tr.added td{background:rgba(46,90,168,0.07)}
+tr.added td:first-child{box-shadow:inset 3px 0 0 #2e5aa8}
+.cards{display:grid;grid-template-columns:1.1fr 1fr 0.9fr;gap:1rem;margin-top:1rem}
+.card{background:#fff;border:1px solid var(--rule);border-radius:6px;padding:1.1rem}
+.card h3{margin:0 0 0.5rem;font-size:0.9rem}
+.card p{color:var(--muted);font-size:0.875rem;margin:0}
+.diagram-container{overflow-x:auto;margin:1rem 0 0.5rem}
+.diagram-container svg{width:100%;min-width:960px;display:block}
+.note{font-size:0.8rem;color:var(--soft);margin-top:0.25rem}
+.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:0.5rem 1.5rem;background:#fff;border:1px solid var(--rule);border-radius:6px;padding:1rem 1.2rem}
+.meta div span{display:block;font-family:var(--mono);font-size:0.64rem;letter-spacing:0.14em;text-transform:uppercase;color:var(--soft)}
+footer{margin-top:3.5rem;padding-top:1rem;border-top:1px solid var(--rule);font-size:0.8rem;color:var(--soft)}
+@media (max-width:720px){body{padding:2rem 16px}.cards{grid-template-columns:1fr}}
+@media print{.diagram-container{overflow-x:visible}.diagram-container svg{min-width:0}body{padding:0}}
+</style>
+</head>
+<body>
+<div class="container">
+
+<header>
+  <div class="eyebrow">Business Requirements Document · Version 1.0 · Draft</div>
+  <h1>Cog Culture CRM</h1>
+  <p class="subtitle">Why the business needs a CRM, what it must achieve, and the rules it must follow. Written from the CRM as it stands on 3 December 2026.</p>
+</header>
+
+<div class="meta">
+  <div><span>Document</span>Business Requirements (BRD)</div>
+  <div><span>Version</span>1.0 draft</div>
+  <div><span>Date</span>3 December 2026</div>
+  <div><span>Status</span>For review and sign-off</div>
+  <div><span>Business owner</span>To be named</div>
+</div>
+
+<section>
+  <h2><span class="num">01</span>Summary</h2>
+  <p>Cog Culture's sales team keeps every lead in one shared Google Sheet. The sheet works as a record, but it doesn't show the pipeline at a glance, remind anyone about follow-ups, or tell leadership which proposals are going cold.</p>
+  <p>The CRM sits on top of that sheet. It gives the team one place to see and update leads, reminds each lead owner before a follow-up or deadline, and sends leadership a short daily summary. The Google Sheet stays the single record, and the team can keep working in it directly.</p>
+</section>
+
+<section>
+  <h2><span class="num">02</span>Business objectives</h2>
+  <p class="lead">What the CRM must achieve. Targets for each measure are to be agreed at sign-off.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>ID</th><th>Objective</th><th>How we'll know</th></tr></thead>
+    <tbody>
+      <tr><td class="id">OBJ-1</td><td>One trusted view of every lead and the pipeline's value.</td><td class="why">Leadership and the sales team use the CRM's totals instead of counting in the sheet.</td></tr>
+      <tr><td class="id">OBJ-2</td><td>No missed follow-ups.</td><td class="why">Fewer open leads with a follow-up date in the past.</td></tr>
+      <tr><td class="id">OBJ-3</td><td>Proposals get an answer sooner.</td><td class="why">Fewer proposals waiting more than 5 days; a lower value at risk.</td></tr>
+      <tr><td class="id">OBJ-4</td><td>Leadership sees the pipeline every morning without opening anything.</td><td class="why">The two daily emails arrive by 10:00 IST each day.</td></tr>
+      <tr><td class="id">OBJ-5</td><td>The Google Sheet stays the single, accurate record.</td><td class="why">Every change made in the CRM appears in the sheet, and nothing is lost or duplicated.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2><span class="num">03</span>How the CRM fits the business</h2>
+  <p class="lead">People work through the CRM, the Google Sheet stays the record, and emails reach people who don't open the CRM.</p>
+  <div class="diagram-container">
+<svg viewBox="0 0 960 424" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="brd-title brd-desc">
+<title id="brd-title">How the CRM fits the business</title>
+<desc id="brd-desc">The sales team and CRM user work through the CRM, which reads and saves leads in the Google Sheet and sends reminders to the sales team and daily emails to leadership; the sales team can also edit the sheet directly.</desc>
+<defs>
+<marker id="c-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+<marker id="c-arrow-start" markerWidth="8" markerHeight="6" refX="1" refY="3" orient="auto"><polygon points="8 0, 0 3, 8 6" fill="#4f5d75"/></marker>
+</defs>
+<rect width="960" height="424" fill="#f5f5f5"/>
+
+<!-- arrows -->
+<path d="M 240,76 H 472 Q 480,76 480,84 V 152" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#c-arrow)"/>
+<path d="M 140,172 V 136 Q 140,128 148,128 H 472 a 8,8 0 0,1 16,0 H 812 Q 820,128 820,136 V 172" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#c-arrow)"/>
+<line x1="240" y1="184" x2="380" y2="184" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#c-arrow)"/>
+<line x1="380" y1="216" x2="240" y2="216" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#c-arrow)"/>
+<line x1="580" y1="200" x2="720" y2="200" stroke="#4f5d75" stroke-width="1.2" marker-start="url(#c-arrow-start)" marker-end="url(#c-arrow)"/>
+<path d="M 480,248 V 316 Q 480,324 472,324 H 240" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#c-arrow)"/>
+
+<!-- arrow labels -->
+<rect x="324" y="58" width="64" height="12" fill="#f5f5f5"/><text x="356" y="67" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">SETS UP</text>
+<rect x="612" y="110" width="88" height="12" fill="#f5f5f5"/><text x="656" y="119" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">EDITS DIRECTLY</text>
+<rect x="268" y="164" width="84" height="12" fill="#f5f5f5"/><text x="310" y="173" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">WORKS ON LEADS</text>
+<rect x="280" y="224" width="60" height="12" fill="#f5f5f5"/><text x="310" y="233" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">REMINDERS</text>
+<rect x="608" y="180" width="84" height="12" fill="#f5f5f5"/><text x="650" y="189" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">READS · SAVES</text>
+<rect x="312" y="304" width="88" height="12" fill="#f5f5f5"/><text x="356" y="313" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">DAILY EMAILS</text>
+
+<!-- nodes -->
+<rect x="40" y="48" width="200" height="56" rx="6" fill="#f5f5f5"/><rect x="40" y="48" width="200" height="56" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1.2"/>
+<text x="56" y="72" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">CRM user</text>
+<text x="56" y="90" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Sheet, sources, email list</text>
+
+<rect x="40" y="172" width="200" height="56" rx="6" fill="#f5f5f5"/><rect x="40" y="172" width="200" height="56" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1.2"/>
+<text x="56" y="196" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">Sales team</text>
+<text x="56" y="214" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Cog POCs who own leads</text>
+
+<rect x="40" y="296" width="200" height="56" rx="6" fill="#f5f5f5"/><rect x="40" y="296" width="200" height="56" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1.2"/>
+<text x="56" y="320" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">Leadership</text>
+<text x="56" y="338" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Reads the 10:00 IST emails</text>
+
+<rect x="380" y="152" width="200" height="96" rx="6" fill="#f5f5f5"/><rect x="380" y="152" width="200" height="96" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
+<text x="480" y="194" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Cog Culture CRM</text>
+<text x="480" y="212" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Views, rules, reminders</text>
+
+<rect x="720" y="172" width="200" height="56" rx="6" fill="#f5f5f5"/><rect x="720" y="172" width="200" height="56" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
+<text x="736" y="196" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif">Google Sheet</text>
+<text x="736" y="214" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">The single record of leads</text>
+
+<!-- legend -->
+<line x1="40" y1="380" x2="920" y2="380" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+<text x="40" y="408" fill="#4f5d75" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">LEGEND</text>
+<rect x="120" y="396" width="32" height="16" rx="4" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1.2"/><text x="160" y="408" fill="#4f5d75" font-size="11" font-family="'Geist', system-ui, sans-serif">People</text>
+<rect x="240" y="396" width="32" height="16" rx="4" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/><text x="280" y="408" fill="#4f5d75" font-size="11" font-family="'Geist', system-ui, sans-serif">Core of the system</text>
+<line x1="420" y1="404" x2="452" y2="404" stroke="#4f5d75" stroke-width="1.2"/><text x="460" y="408" fill="#4f5d75" font-size="11" font-family="'Geist', system-ui, sans-serif">Through the CRM</text>
+<line x1="588" y1="404" x2="620" y2="404" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3"/><text x="628" y="408" fill="#4f5d75" font-size="11" font-family="'Geist', system-ui, sans-serif">Outside the CRM</text>
+</svg>
+  </div>
+</section>
+
+<section>
+  <h2><span class="num">04</span>Lead lifecycle</h2>
+  <p class="lead">Every sales lead moves through the same eight stages. The stage decides whether a lead counts as active, won or lost.</p>
+  <div class="diagram-container">
+<svg viewBox="0 0 960 408" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="brd-lifecycle-title brd-lifecycle-desc">
+<title id="brd-lifecycle-title">Lead lifecycle</title>
+<desc id="brd-lifecycle-desc">A lead moves from Lead Owner to Contacted, Meeting Align, Proposal/Scope of Work, Sent and Negotiation/Additional Meeting, then ends as Won, or as Lost from any open stage.</desc>
+<defs>
+<marker id="l-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+</defs>
+<rect width="960" height="408" fill="#f5f5f5"/>
+
+<!-- transitions -->
+<line x1="54" y1="80" x2="88" y2="80" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#l-arrow)"/>
+<line x1="220" y1="80" x2="304" y2="80" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#l-arrow)"/>
+<line x1="436" y1="80" x2="520" y2="80" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#l-arrow)"/>
+<line x1="652" y1="80" x2="736" y2="80" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#l-arrow)"/>
+<line x1="828" y1="104" x2="828" y2="192" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#l-arrow)"/>
+<line x1="736" y1="216" x2="652" y2="216" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#l-arrow)"/>
+<line x1="420" y1="216" x2="220" y2="216" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#l-arrow)"/>
+<line x1="88" y1="216" x2="58" y2="216" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#l-arrow)"/>
+<line x1="536" y1="240" x2="536" y2="328" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#l-arrow)"/>
+<line x1="616" y1="352" x2="646" y2="352" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#l-arrow)"/>
+
+<!-- transition labels -->
+<rect x="224" y="60" width="76" height="12" fill="#f5f5f5"/><text x="262" y="69" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">FIRST CONTACT</text>
+<rect x="656" y="60" width="76" height="12" fill="#f5f5f5"/><text x="694" y="69" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">NEED AGREED</text>
+<rect x="836" y="142" width="84" height="12" fill="#f5f5f5"/><text x="840" y="151" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em">SENT TO CLIENT</text>
+<rect x="656" y="196" width="76" height="12" fill="#f5f5f5"/><text x="694" y="205" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">CLIENT REPLIES</text>
+<rect x="282" y="196" width="76" height="12" fill="#f5f5f5"/><text x="320" y="205" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">CLIENT AGREES</text>
+<rect x="544" y="278" width="76" height="12" fill="#f5f5f5"/><text x="548" y="287" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em">DEAL DROPPED</text>
+
+<!-- start and end points -->
+<circle cx="48" cy="80" r="6" fill="#2d3142"/>
+<circle cx="48" cy="216" r="8" fill="none" stroke="#2d3142" stroke-width="1.2"/><circle cx="48" cy="216" r="5" fill="#2d3142"/>
+<circle cx="656" cy="352" r="8" fill="none" stroke="#2d3142" stroke-width="1.2"/><circle cx="656" cy="352" r="5" fill="#2d3142"/>
+
+<!-- states -->
+<rect x="88" y="56" width="132" height="48" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/><text x="154" y="84" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Lead Owner</text>
+<rect x="304" y="56" width="132" height="48" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/><text x="370" y="84" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Contacted</text>
+<rect x="520" y="56" width="132" height="48" rx="8" fill="rgba(46,90,168,0.07)" stroke="#2e5aa8" stroke-width="1.2"/><text x="586" y="84" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Meeting Align</text>
+<rect x="736" y="56" width="184" height="48" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/><text x="828" y="84" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Proposal/Scope of Work</text>
+<rect x="736" y="192" width="184" height="48" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/><text x="828" y="220" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Sent</text>
+<rect x="420" y="192" width="232" height="48" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/><text x="536" y="220" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Negotiation/Additional Meeting</text>
+<rect x="88" y="192" width="132" height="48" rx="8" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/><text x="154" y="220" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Won</text>
+<rect x="456" y="328" width="160" height="48" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/><text x="536" y="356" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Lost</text>
+
+<!-- callouts -->
+<text x="696" y="356" fill="#4f5d75" font-size="14" font-style="italic" font-family="'Instrument Serif', 'Times New Roman', serif">Any open stage can end in Lost.</text>
+<text fill="#4f5d75" font-size="14" font-style="italic" font-family="'Instrument Serif', 'Times New Roman', serif"><tspan x="88" y="312">Status (Hot, Warm, Cold)</tspan><tspan x="88" y="330">sits beside the stage:</tspan><tspan x="88" y="348">it shows interest,</tspan><tspan x="88" y="366">not progress.</tspan></text>
+</svg>
+  </div>
+  <p class="note">Government tenders follow their own lifecycle, from Tender Identified to Won or Lost, with submission deadlines (see rule BRL-07).</p>
+</section>
+
+<section>
+  <h2><span class="num">05</span>Business requirements</h2>
+  <p class="lead">What the business needs, not how the screens work. Priorities are proposed (Must, Should, Could) and are to be confirmed at sign-off.</p>
+
+  <h3>Pipeline and lead records</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>ID</th><th>Requirement</th><th>Why</th><th>Priority</th></tr></thead>
+    <tbody>
+      <tr><td class="id">BR-01</td><td>Give one view of all leads across outbound, inbound, PR and government tenders.</td><td class="why">OBJ-1. The pipeline is spread across tabs today.</td><td class="pri must">Must</td></tr>
+      <tr><td class="id">BR-02</td><td>Keep the Google Sheet as the single record. Every change made in the CRM must reach the sheet, and the team must be able to keep editing the sheet directly.</td><td class="why">OBJ-5. The team already relies on the sheet.</td><td class="pri must">Must</td></tr>
+      <tr><td class="id">BR-03</td><td>Every lead has an owner (Cog POC), a stage, a status, a source, the client's need and an estimated value.</td><td class="why">Needed for follow-ups, reporting and accountability.</td><td class="pri must">Must</td></tr>
+      <tr><td class="id">BR-04</td><td>Record each conversation with a client (call, email, meeting or WhatsApp) against the lead, with the date and who recorded it.</td><td class="why">Anyone picking up a lead can see its history.</td><td class="pri must">Must</td></tr>
+      <tr><td class="id">BR-05</td><td>A change by one person must never silently replace another person's newer change to the same lead.</td><td class="why">Several people edit the same leads, in the CRM and in the sheet.</td><td class="pri must">Must</td></tr>
+      <tr><td class="id">BR-06</td><td>Leads archived in the sheet (hidden rows) stay out of everyday views but can still be looked up.</td><td class="why">Keeps working lists short without losing history.</td><td class="pri">Should</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Follow-ups and proposals</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>ID</th><th>Requirement</th><th>Why</th><th>Priority</th></tr></thead>
+    <tbody>
+      <tr><td class="id">BR-07</td><td>Show every open lead that has a follow-up date, with overdue and due-today ones clearly separated.</td><td class="why">OBJ-2.</td><td class="pri must">Must</td></tr>
+      <tr><td class="id">BR-08</td><td>Remind a lead's owner by email the day before its follow-up date, or the day before its proposal deadline. Each reminder is sent once.</td><td class="why">OBJ-2. Owners act before the date passes.</td><td class="pri must">Must</td></tr>
+      <tr><td class="id">BR-09</td><td>Track how long each sent proposal has waited, flag proposals waiting more than 5 days, and total the value at risk.</td><td class="why">OBJ-3.</td><td class="pri must">Must</td></tr>
+      <tr class="added"><td class="id">BR-10</td><td>Flag leads at the Proposal/Scope of Work stage that have no owner.</td><td class="why">Unowned proposals are the easiest to forget.</td><td class="pri">Should</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Government tenders</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>ID</th><th>Requirement</th><th>Why</th><th>Priority</th></tr></thead>
+    <tbody>
+      <tr><td class="id">BR-11</td><td>Track government tenders separately from sales leads, with their own stages, tender value and submission deadline.</td><td class="why">Tenders follow a formal process with fixed dates, so they mustn't mix with sales leads or their totals.</td><td class="pri must">Must</td></tr>
+      <tr><td class="id">BR-12</td><td>Show which tenders are overdue or due within 3 days.</td><td class="why">A missed submission date loses the tender.</td><td class="pri must">Must</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Reporting and leadership visibility</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>ID</th><th>Requirement</th><th>Why</th><th>Priority</th></tr></thead>
+    <tbody>
+      <tr><td class="id">BR-13</td><td>Report total, active, won and lost leads, estimated revenue, and the split by channel, over a chosen period.</td><td class="why">OBJ-1.</td><td class="pri must">Must</td></tr>
+      <tr><td class="id">BR-14</td><td>Show how leads and revenue by channel change month by month.</td><td class="why">Shows which channels are growing.</td><td class="pri">Should</td></tr>
+      <tr><td class="id">BR-15</td><td>Every morning at 10:00 IST, email leadership a leads digest: hot deals by value, and the new leads added the previous day.</td><td class="why">OBJ-4.</td><td class="pri must">Must</td></tr>
+      <tr><td class="id">BR-16</td><td>Every morning at 10:00 IST, email leadership a proposals alert: proposals to be sent, proposals waiting 6 days or more by risk band, and the value at risk.</td><td class="why">OBJ-3, OBJ-4.</td><td class="pri must">Must</td></tr>
+      <tr><td class="id">BR-17</td><td>Leave test records out of the daily emails.</td><td class="why">Keeps leadership figures accurate.</td><td class="pri">Should</td></tr>
+      <tr class="added"><td class="id">BR-23</td><td>Show cold leads on the dashboard.</td><td class="why">Shows how many leads need something Cog Culture doesn't provide (BRL-16).</td><td class="pri">To confirm</td></tr>
+      <tr class="added"><td class="id">BR-24</td><td>Show Eligible and Not eligible leads at the top of the headline figures, in place of Active.</td><td class="why">Separates leads Cog Culture can serve from those it can't.</td><td class="pri">To confirm</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Access and administration</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>ID</th><th>Requirement</th><th>Why</th><th>Priority</th></tr></thead>
+    <tbody>
+      <tr><td class="id">BR-18</td><td>Only signed-in Cog Culture staff can see or change lead data. Staff sign in with their Google account.</td><td class="why">Lead data includes client contacts and deal values.</td><td class="pri must">Must</td></tr>
+      <tr><td class="id">BR-19</td><td>The CRM never emails clients. Automatic emails go only to Cog Culture staff.</td><td class="why">Protects client relationships.</td><td class="pri must">Must</td></tr>
+      <tr><td class="id">BR-20</td><td>An administrator can, without a developer: connect the Google Sheet, decide which lead sources count as outbound, and choose who receives the daily emails.</td><td class="why">The business changes faster than code releases.</td><td class="pri must">Must</td></tr>
+      <tr><td class="id">BR-21</td><td>An administrator can send the daily emails in a test mode, to a test address only, before they go to the team.</td><td class="why">Changes can be checked safely.</td><td class="pri">Should</td></tr>
+      <tr><td class="id">BR-22</td><td>The CRM can work from its own database, filled from a CSV or Excel file, when no Google Sheet is connected.</td><td class="why">A fallback if the sheet isn't available.</td><td class="pri">Could</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2><span class="num">06</span>Business rules</h2>
+  <p class="lead">Rules the CRM applies to every lead. Words are matched regardless of capital letters.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>ID</th><th>Rule</th></tr></thead>
+    <tbody>
+      <tr><td class="id">BRL-01</td><td><b>Won</b>: the stage contains won, closed won, converted, completed, hired or success.</td></tr>
+      <tr><td class="id">BRL-02</td><td><b>Lost</b>: the stage contains lost, closed lost, dead, cold, dropped, not qualified or spam. A Cold status on its own doesn't make a lead lost.</td></tr>
+      <tr><td class="id">BRL-03</td><td><b>Active</b>: every other lead. Only active leads are followed up and aged.</td></tr>
+      <tr><td class="id">BRL-04</td><td><b>Outbound or inbound</b>: a lead is outbound when its source is on the administrator's outbound list (LinkedIn by default). Every other non-tender source is inbound.</td></tr>
+      <tr><td class="id">BRL-05</td><td><b>PR leads</b>: leads with the source PR or kept in the sheet's PR tab. A PR lead's copy in the main tab is kept in step with it.</td></tr>
+      <tr><td class="id">BRL-06</td><td><b>Government tenders</b> come only from the sheet's Govt Tender tab and are counted apart from sales leads.</td></tr>
+      <tr><td class="id">BRL-07</td><td><b>Tender deadlines</b>: overdue when the submission date has passed and the tender isn't won or lost; due soon when it is 0 to 3 days away; open otherwise.</td></tr>
+      <tr><td class="id">BRL-08</td><td><b>Follow-ups</b>: due today, overdue (the date has passed) or upcoming. The follow-up date comes from the Follow up date column.</td></tr>
+      <tr class="added"><td class="id">BRL-09</td><td><b>Proposal ageing</b> starts when the stage is Sent: days 0 to 5 normal; 6 to 10 overdue; 11 to 20 critical; 21 or more severe.</td></tr>
+      <tr><td class="id">BRL-10</td><td><b>Value at risk</b>: the total estimated revenue of active proposals that are 6 or more days overdue.</td></tr>
+      <tr><td class="id">BRL-11</td><td><b>Hot deals</b> in the digest: status Hot and not won or lost, highest value first, one row per company.</td></tr>
+      <tr><td class="id">BRL-12</td><td><b>New leads</b> in the digest: leads dated yesterday. If there are none, the 6 most recent leads.</td></tr>
+      <tr><td class="id">BRL-13</td><td><b>Test records</b>: a company name containing test, demo, dummy or sample.</td></tr>
+      <tr><td class="id">BRL-14</td><td><b>Reminders</b> go to the lead owner's email address recorded in the sheet. A lead without one gets no reminder.</td></tr>
+      <tr><td class="id">BRL-15</td><td>Days are counted in Indian Standard Time, dates are shown as DD/MM/YYYY, and amounts are in Indian rupees.</td></tr>
+      <tr class="added"><td class="id">BRL-16</td><td><b>Cold lead</b>: a lead that needs something Cog Culture doesn't provide, for example an Instagram influencer.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2><span class="num">07</span>Quality expectations</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Area</th><th>Expectation</th></tr></thead>
+    <tbody>
+      <tr><td>Security</td><td>Sign-in is needed for all lead data, and the CRM is used over a secure (HTTPS) connection.</td></tr>
+      <tr><td>Data integrity</td><td>No change is lost or applied to the wrong lead. A save that would replace a newer change is stopped, and the user is asked to reload.</td></tr>
+      <tr><td>Reliability</td><td>Daily emails go out once a day. If the system is down at 10:00, they go out once it's back the same day.</td></tr>
+      <tr><td>Speed</td><td>Lists open quickly. Data may be reused for up to a minute, and the CRM stays within Google's limits for reading the sheet.</td></tr>
+      <tr><td>Privacy</td><td>Client contact details are shown only to signed-in staff and are never sent to clients or third parties by the CRM.</td></tr>
+      <tr><td>Usability</td><td>Works in a desktop web browser, in light or dark theme, without training beyond a short walkthrough.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2><span class="num">08</span>Assumptions, constraints and dependencies</h2>
+  <ul class="plain">
+    <li>The team keeps using the shared Google Sheet, and its tab and column names stay recognisable to the CRM.</li>
+    <li>One Google account, connected by the administrator, reads and writes the sheet for everyone. Google limits how often it can be read.</li>
+    <li>Emails are sent from a company Gmail account.</li>
+    <li>Each lead's owner email is filled in the sheet. Reminders depend on it.</li>
+    <li>The CRM runs on a single server in Indian Standard Time.</li>
+  </ul>
+</section>
+
+<section>
+  <h2><span class="num">09</span>Risks</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Risk</th><th>Impact</th><th>How it's reduced</th></tr></thead>
+    <tbody>
+      <tr><td>Someone renames or restructures the sheet's tabs or columns.</td><td class="why">Leads stop showing, or show in the wrong place.</td><td>Agree a rule that sheet structure changes go through the administrator.</td></tr>
+      <tr><td>Owner email addresses are missing in the sheet.</td><td class="why">Those owners get no reminders.</td><td>Make the owner email part of entering a lead in the sheet.</td></tr>
+      <tr><td>Heavy use reaches Google's reading limit.</td><td class="why">Lists load slowly or fail for a short time.</td><td>Data is reused for up to a minute, and the CRM reads the sheet as little as it can.</td></tr>
+      <tr><td>Any Google account can try to sign in.</td><td class="why">People outside Cog Culture could reach lead data.</td><td>Decide who may sign in (see open decisions).</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2><span class="num">10</span>Open decisions for sign-off</h2>
+  <ul class="plain">
+    <li>Confirm the priority of each requirement (Must, Should, Could).</li>
+    <li>Set targets for the measures in section 2.</li>
+    <li>Who may sign in: only company Google accounts, or any account that Google allows.</li>
+    <li>Whether the proposal board returns, and when.</li>
+    <li>Whether lead owners' email addresses should be visible and editable in the CRM. Today they are kept only in the sheet.</li>
+  </ul>
+</section>
+
+<section>
+  <h2><span class="num">11</span>Glossary</h2>
+  <div class="table-wrap"><table>
+    <tbody>
+      <tr><td><b>Cog POC</b></td><td>The Cog Culture person who owns a lead.</td></tr>
+      <tr><td><b>Company POC</b></td><td>The client's contact person.</td></tr>
+      <tr><td><b>Stage</b></td><td>Where a lead is in the sales lifecycle (section 4).</td></tr>
+      <tr><td><b>Status</b></td><td>How interested the client is: Hot, Warm or Cold.</td></tr>
+      <tr><td><b>Source</b></td><td>Where a lead came from, such as LinkedIn, Website, Referral, PR or Tender.</td></tr>
+      <tr><td><b>Tender</b></td><td>A government opportunity with a formal bid and a submission deadline.</td></tr>
+      <tr><td><b>Value at risk</b></td><td>The estimated revenue of proposals left too long without an answer (BRL-10).</td></tr>
+      <tr><td><b>Hidden row</b></td><td>A row hidden or filtered out in the Google Sheet; treated as archived.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2><span class="num">12</span>Approval</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Role</th><th>Name</th><th>Decision</th><th>Date</th></tr></thead>
+    <tbody>
+      <tr><td>Business owner</td><td></td><td></td><td></td></tr>
+      <tr><td>Sales leadership</td><td></td><td></td><td></td></tr>
+      <tr><td>CRM administrator</td><td></td><td></td><td></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<footer>Cog Culture CRM · Business Requirements Document · Version 1.0 draft · 3 December 2026</footer>
+</div>
+</body>
+</html>
