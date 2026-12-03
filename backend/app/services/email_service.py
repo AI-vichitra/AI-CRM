@@ -97,24 +97,21 @@ def get_email_recipients(override_recipient: Optional[str] = None) -> Tuple[List
 
     cfg = config_service.load_config()
     test_mode = cfg.get("email_test_mode", False)
-    test_recipient = cfg.get("email_test_recipient", "kanishk@cogculture.agency").strip()
+    test_recipient = cfg.get("email_test_recipient", "naveenkumar@cogculture.agency").strip()
     prod_recipients = cfg.get("email_prod_recipients", [
-        "kanika@cogculture.agency",
-        "vaibhav@cogculture.agency",
-        "daksh@cogculture.agency",
+        "solution@cogculture.agency",
     ])
     bcc_recipients = cfg.get("email_bcc_recipients", [
-        "apoorv@cogculture.agency",
-        "kanishk@cogculture.agency",
+        "naveenkumar@cogculture.agency",
     ])
 
     valid_bcc = [b.strip() for b in bcc_recipients if b and b.strip()]
 
     if test_mode:
-        return [test_recipient or "kanishk@cogculture.agency"], [], True
+        return [test_recipient or "naveenkumar@cogculture.agency"], [], True
     else:
         valid_prod = [r.strip() for r in prod_recipients if r and r.strip()]
-        return valid_prod or ["kanishk@cogculture.agency"], valid_bcc, False
+        return valid_prod or ["naveenkumar@cogculture.agency"], valid_bcc, False
 
 
 
