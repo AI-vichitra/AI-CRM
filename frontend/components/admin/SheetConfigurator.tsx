@@ -222,15 +222,13 @@ export default function SheetConfigurator() {
 
   // Automated Daily Email Center States
   const [emailTestMode, setEmailTestMode] = useState<boolean>(true);
-  const [testRecipientInput, setTestRecipientInput] = useState<string>("kanishk@cogculture.agency");
+  const [testRecipientInput, setTestRecipientInput] = useState<string>("naveenkumar@cogculture.agency");
   const [prodRecipients, setProdRecipients] = useState<string[]>([
-    "kanika@cogculture.agency",
-    "vaibhav@cogculture.agency",
-    "daksh@cogculture.agency"
+    "solution@cogculture.agency",
   ]);
   const [bccRecipients, setBccRecipients] = useState<string[]>([
-    "apoorv@cogculture.agency",
-    "kanishk@cogculture.agency"
+    "tanushree@cogculture.agency",
+    "naveenkumar@cogculture.agency"
   ]);
   const [newProdRecipientInput, setNewProdRecipientInput] = useState<string>("");
   const [newBccRecipientInput, setNewBccRecipientInput] = useState<string>("");
@@ -1205,7 +1203,7 @@ export default function SheetConfigurator() {
                   : "text-gray-500 hover:text-gray-900 dark:hover:text-white"
               }`}
             >
-              🧪 Test Mode (Kanishk)
+              🧪 Test Mode (Naveen)
             </button>
             <button
               type="button"

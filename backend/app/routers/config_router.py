@@ -21,10 +21,12 @@ class ConfigUpdate(BaseModel):
     outbound_sources: Optional[List[str]] = None
     inbound_sources: Optional[List[str]] = None
 
+@router.get("")
 @router.get("/")
 def get_config():
     return config_service.load_config()
 
+@router.patch("")
 @router.patch("/")
 def update_config(body: ConfigUpdate):
     updates = body.model_dump(exclude_none=True)

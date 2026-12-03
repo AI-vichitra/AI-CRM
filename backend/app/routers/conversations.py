@@ -13,6 +13,7 @@ class ConversationCreate(BaseModel):
     lead_key: Optional[str] = Field(None, description="Optional secondary company or lead key")
     author: Optional[str] = Field(None, description="Optional author / user who recorded the conversation")
 
+@router.get("")
 @router.get("/")
 def list_conversations(
     lead_id: Optional[str] = Query(None, description="Filter by Lead ID"),
@@ -24,6 +25,7 @@ def list_conversations(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to fetch conversations: {str(e)}")
 
+@router.post("")
 @router.post("/")
 def create_conversation(payload: ConversationCreate):
     if not payload.lead_id.strip():
