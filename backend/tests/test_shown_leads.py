@@ -83,10 +83,15 @@ def test_when_two_columns_mean_the_same_thing(use_sheet, load):
     assert (row["Phone"], row["Contact No."]) == ("111", "222")
 
 
-def test_every_lead_on_pr_leads_shows_pr_as_its_requirement(use_sheet, load):
-    use_sheet({"PR Leads": [["Company", "Requirement"], ["Herald", "Media plan"], ["Globex", ""], ["Initech", "PR"]]})
+def test_pr_leads_shows_its_stored_requirement_and_blank_when_blank(use_sheet, load):
+    use_sheet({"PR Leads": [
+        ["Company", "Requirement", "Status"],
+        ["Herald", "Media plan", ""], ["Globex", "", ""], ["Initech", "PR", ""], ["Hooli", "", "Warm"],
+    ]})
 
-    assert [(r["Company"], r["Requirement"]) for r in load("PR Leads")] == [("Herald", "PR"), ("Initech", "PR")]
+    assert [(r["Company"], r["Requirement"]) for r in load("PR Leads")] == [
+        ("Herald", "Media plan"), ("Initech", "PR"), ("Hooli", ""),
+    ]
 
 
 def test_september_leads_come_first_with_their_own_row_numbers(use_sheet, load, api):

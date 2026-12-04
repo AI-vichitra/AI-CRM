@@ -26,7 +26,7 @@ async function addLead(user: UserEvent, company: string) {
   // The PR list starts with PR already chosen
   if (screen.queryByText("Select requirements...")) {
     await user.click(screen.getByText("Select requirements..."));
-    await user.click(screen.getByText("BRANDING"));
+    await user.click(screen.getByText("Branding"));
   }
   await user.type(screen.getByPlaceholderText(/^Enter (Retainer Cost|Revenue Estimations)/), "50000");
   await user.click(screen.getByRole("button", { name: "Add Lead" }));
@@ -349,7 +349,7 @@ describe("scheduling a follow-up", () => {
     await user.type(screen.getByPlaceholderText("Enter Company POC Name..."), "Meera");
     await user.selectOptions(screen.getByDisplayValue("-- Select Source --"), "Website");
     await user.click(screen.getByText("Select requirements..."));
-    await user.click(screen.getByText("BRANDING"));
+    await user.click(screen.getByText("Branding"));
     await user.type(screen.getByPlaceholderText(/^Enter Retainer Cost/), "50000");
   }
 
@@ -395,7 +395,7 @@ describe("scheduling a follow-up", () => {
     await user.type(screen.getByPlaceholderText("Enter Company or Brand Name..."), "Newco");
     await user.type(screen.getByPlaceholderText("Enter Company POC Name..."), "Meera");
     await user.click(screen.getByText("Select requirements..."));
-    await user.click(screen.getByText("BRANDING"));
+    await user.click(screen.getByText("Branding"));
     await user.type(screen.getByPlaceholderText(/^Enter Retainer Cost/), "50000");
     fireEvent.change(document.querySelector("input[type=date]")!, { target: { value: "2026-12-03" } });
 
@@ -490,7 +490,7 @@ describe("a new lead's form on Inbound", () => {
 
     await waitFor(() => expect(api.addLead).toHaveBeenCalledTimes(1));
     expect(api.addLead).toHaveBeenCalledWith(
-      expect.objectContaining({ Company: "Newco", Name: "Meera", "Cog POC": "Asha", Source: "Website", Requirement: "BRANDING" }),
+      expect.objectContaining({ Company: "Newco", Name: "Meera", "Cog POC": "Asha", Source: "Website", Requirement: "Branding" }),
       NEW_LEADS_TAB
     );
   });
@@ -541,7 +541,7 @@ it("saves Inbound's new lead under the headings that finished loading, even if i
   await user.clear(screen.getByPlaceholderText("Enter Cog POC Name..."));
   await user.type(screen.getByPlaceholderText("Enter Cog POC Name..."), "Ravi");
   await user.click(screen.getByText("Select requirements..."));
-  await user.click(screen.getByText("BRANDING"));
+  await user.click(screen.getByText("Branding"));
   await user.type(screen.getByPlaceholderText(/^Enter Retainer Cost/), "50000");
 
   await user.click(screen.getByRole("button", { name: "Add Lead" }));
@@ -559,6 +559,7 @@ it("keeps Outbound's leads when a PR lead's save finishes after Outbound opened"
   let finishSave = () => {};
   vi.mocked(api.updateLead).mockImplementation(() => new Promise((resolve) => { finishSave = () => resolve({ ok: true }); }));
   await user.selectOptions(within(rowFor("Herald")).getAllByRole("combobox")[0], "Won");
+  await user.click(screen.getByRole("button", { name: "Save Changes (1)" }));
   await waitFor(() => expect(api.updateLead).toHaveBeenCalled());
 
   await goToScreen("active_leads");
@@ -575,7 +576,7 @@ it("keeps a note being typed in the edit window when a reload finishes", async (
   let finishReload = () => {};
   const held = new Promise<void>((resolve) => { finishReload = resolve; });
   vi.mocked(api.getSheetData).mockImplementation(async () => { await held; return sheet([lead({ Company: "Acme" })]); });
-  await user.selectOptions(within(rowFor("Acme")).getAllByRole("combobox")[0], "Won");
+  await user.click(screen.getByRole("button", { name: "Sync Now" }));
   await user.click(within(rowFor("Acme")).getByTitle("Edit Lead"));
   await user.type(screen.getByPlaceholderText("Type your message..."), "Client wants a call on Friday");
 
@@ -610,7 +611,7 @@ it("doesn't show setup when the screen changes before the first load finishes", 
   expect(screen.queryByRole("button", { name: "Herald" })).toBeNull();
 });
 
-it("keeps Outbound's leads when PR's reload after a save finishes last", async () => {
+it("keeps Outbound's leads when PR's Sync Now reload finishes last", async () => {
   const herald = lead({ Company: "Herald", Source: "PR", _sheet_tab: "PR Leads" });
   const acme = lead({ Company: "Acme" });
   const tabs = { "PR Leads": [herald], "Active Leads": [acme] };
@@ -623,7 +624,7 @@ it("keeps Outbound's leads when PR's reload after a save finishes last", async (
     return sheet(tabs[tab as keyof typeof tabs]);
   });
   const loadsBefore = vi.mocked(api.getSheetData).mock.calls.length;
-  await user.selectOptions(within(rowFor("Herald")).getAllByRole("combobox")[0], "Won"); // saves at once, then reloads PR
+  await user.click(screen.getByRole("button", { name: "Sync Now" }));
   await waitFor(() => expect(vi.mocked(api.getSheetData).mock.calls.length).toBeGreaterThan(loadsBefore));
   holding = false;
   await goToScreen("active_leads");

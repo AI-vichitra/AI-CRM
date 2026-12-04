@@ -187,7 +187,8 @@ def test_pr_leads_requirement_is_not_copied_to_active_leads(use_sheet, save, lea
 
 def test_syncing_never_adds_a_column(use_sheet, save, lead_on):
     sheets = use_sheet(tabs([active()], [pr()]))
-    changes = {"Tender ID": "GEM/1", "Follow up date": "2026-12-01", "Remarks /Updates": "Called", "Email Id": "a@acme.in"}
+    # No Email Id here: Active Leads has no column for it, and that edit is now refused (see test_new_columns).
+    changes = {"Tender ID": "GEM/1", "Follow up date": "2026-12-01", "Remarks /Updates": "Called"}
 
     save(lead_on(ACTIVE, 2), Publication="Times", **changes)
 

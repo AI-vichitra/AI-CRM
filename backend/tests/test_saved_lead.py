@@ -18,10 +18,9 @@ def shown(lead):
 @pytest.mark.parametrize("changes", [
     {"Contact No.": ""},
     {"Contact No.": "", "Email Id": "", "Status": "Hot"},
-    {"Stage": "Contacted"},
     {"Tender ID": "GEM/1", "Remarks /Updates": "Call back"},
     {},
-], ids=["clear", "several", "stage", "new columns", "nothing"])
+], ids=["clear", "several", "new columns", "nothing"])
 def test_it_matches_what_a_reload_shows(use_sheet, load, api, tab, options, changes):
     use_sheet({ACTIVE: [["Company"]], SEPTEMBER: [["Company"]], PR: [["Company"]], tab: [HEADINGS, ROW]}, **options)
     loaded_tab = PR if tab == PR else ACTIVE
@@ -38,6 +37,36 @@ def test_it_matches_what_a_reload_shows(use_sheet, load, api, tab, options, chan
     assert shown(response.json()["lead"]) == shown(reloaded)
     if "Contact No." in changes:
         assert [response.json()["lead"][name] for name in ("Contact No.", "Phone")] == ["", ""]
+
+
+@pytest.mark.parametrize("options", [{}, {"read_only": True}], ids=["editable", "view-only"])
+@pytest.mark.parametrize("tab", [ACTIVE, PR])
+def test_a_known_field_the_tab_has_no_column_for_is_refused(use_sheet, load, save, tab, options):
+    """These tabs have no Stage column. The edit used to report success and drop the value."""
+    sheets = use_sheet({ACTIVE: [["Company"]], PR: [["Company"]], tab: [HEADINGS, ROW]}, **options)
+    [lead] = load(tab)
+
+    response = save(lead, Stage="Contacted", Status="Hot")
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "This tab has no column for Stage, so nothing was saved."
+    assert sheets.tabs[tab] == [HEADINGS, ROW]
+    assert load(tab) == [lead]
+
+
+@pytest.mark.parametrize("tab", [ACTIVE, PR])
+def test_a_known_field_the_tab_has_no_column_for_is_refused_on_add_too(use_sheet, api, tab):
+    """Adding a lead used to report success and silently drop a known field with no column here."""
+    sheets = use_sheet({ACTIVE: [["Company"]], PR: [["Company"]], tab: [HEADINGS]})
+
+    response = api.post(
+        "/api/sheets/lead", params={"sheet_range": tab},
+        json={"Company": "Newco", "Stage": "Contacted"},
+    )
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "This tab has no column for Stage, so nothing was saved."
+    assert sheets.tabs[tab] == [HEADINGS]
 
 
 def test_a_value_the_sheet_could_not_store_is_not_returned(use_sheet, load, save):

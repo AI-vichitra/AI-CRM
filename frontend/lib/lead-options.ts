@@ -23,11 +23,34 @@ export const SOURCE_OPTIONS = [
 ];
 
 export const REQUIREMENT_OPTIONS = [
-  "SOCIAL MEDIA",
-  "PERORMANCE MRKT",
-  "WEBSITE",
-  "SEO/GEO/AEO",
-  "BRANDING",
+  "Social Media",
+  "Website Design & Development",
+  "Performance Marketing",
+  "Branding",
+  "Strategy",
+  "AEO/GEO/SEO",
+  "Influencer Marketing",
+  "B2B",
+  "Packaging",
+  "ORM",
+  "Creative Agency",
+];
+
+// The PR Leads tab has its own Requirement list. Custom values added there are stored separately
+// (pr_requirement_options), so the two lists never mix.
+export const PR_REQUIREMENT_OPTIONS = [
   "PR",
-  "VIDEO SHOOTS",
+  "Video Production",
+  "ATL",
+  "BTL",
+  "Recruitment and Training",
+];
+
+export const COG_POC_OPTIONS = [
+  "Prachi",
+  "Anoop",
+  "Kanika",
+  "Daksh",
+  "Shaurya",
+  "Deepakshi",
 ];

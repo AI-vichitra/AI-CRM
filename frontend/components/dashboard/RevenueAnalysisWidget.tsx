@@ -7,14 +7,22 @@ interface RevenueAnalysisWidgetProps {
   sheetData: SheetData;
 }
 
+// The backend keeps these first two equal on every row (sheets_service.py's _ALIAS_GROUPS /
+// _show_names merges and re-syncs them). The unsuffixed "Revenue Estimation" is grouped with them
+// for that merge but isn't one of the keys re-synced, so it's read only as a last resort, after the
+// two guaranteed-equal columns - never picked ahead of them just because of sheet column order.
+const REVENUE_HEADER_PRIORITY = [
+  "Revenue Estimation (In INR) (Oct 26 - Mar 27)",
+  "Revenue Estimations",
+  "Revenue Estimation",
+];
+
 export default function RevenueAnalysisWidget({ sheetData }: RevenueAnalysisWidgetProps) {
-  const revenueHeader = sheetData.headers.find(h => {
-    const hl = h.toLowerCase();
-    return hl.includes("estimated") || hl.includes("est") || hl.includes("revenue") || hl.includes("estimation");
-  }) || sheetData.headers.find(h => {
-    const hl = h.toLowerCase();
-    return hl.includes("value") || hl.includes("amount") || hl.includes("deal size");
-  }) || "";
+  const revenueHeader = REVENUE_HEADER_PRIORITY.find(h => sheetData.headers.includes(h))
+    || sheetData.headers.find(h => {
+      const hl = h.toLowerCase();
+      return hl.includes("value") || hl.includes("amount") || hl.includes("deal size");
+    }) || "";
 
   const statusHeader = sheetData.headers.find(h => h.toLowerCase() === "status") || "";
   const stageHeader = sheetData.headers.find(h => h.toLowerCase() === "stage") || "";
@@ -140,6 +148,8 @@ export default function RevenueAnalysisWidget({ sheetData }: RevenueAnalysisWidg
     });
   }
 
+  const totalProposalRevenue = hotRevenue + warmRevenue + coldRevenue;
+
   const hasRevenueData = totalEstimatedRevenue > 0;
 
   const formatCurrency = (val: number) => {
@@ -152,12 +162,12 @@ export default function RevenueAnalysisWidget({ sheetData }: RevenueAnalysisWidg
 
   return (
     <div className="w-full">
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch">
-        {/* Row 1, Col 1: Total Estimated Revenue */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
+        {/* Row 1, Col 1: Total Proposal Revenue */}
         <div className="py-2.5 px-3.5 rounded-2xl border border-gray-200/90 dark:border-white/10 bg-white dark:bg-[#111118] flex flex-col justify-between shadow-xs transition-all min-h-[68px]">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold text-gray-500 dark:text-[#888899] uppercase tracking-wider font-sans truncate">
-              TOTAL EST. REVENUE
+              TOTAL PROPOSAL REVENUE
             </span>
             <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 font-mono px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-500/10 shrink-0">
               Live
@@ -166,9 +176,9 @@ export default function RevenueAnalysisWidget({ sheetData }: RevenueAnalysisWidg
           <div className="mt-1 flex items-center">
             <span
               className="text-sm sm:text-base font-bold text-gray-900 dark:text-white font-sans tracking-tight truncate block"
-              title={formatCurrency(totalEstimatedRevenue)}
+              title={formatCurrency(totalProposalRevenue)}
             >
-              {formatCurrency(totalEstimatedRevenue)}
+              {formatCurrency(totalProposalRevenue)}
             </span>
           </div>
         </div>
@@ -196,12 +206,12 @@ export default function RevenueAnalysisWidget({ sheetData }: RevenueAnalysisWidg
                 <div
                   className="bg-[#FF1744] h-full rounded-full transition-all duration-500"
                   style={{
-                    width: `${totalEstimatedRevenue > 0 ? (hotRevenue / totalEstimatedRevenue) * 100 : 0}%`,
+                    width: `${totalProposalRevenue > 0 ? (hotRevenue / totalProposalRevenue) * 100 : 0}%`,
                   }}
                 />
               </div>
               <span className="text-[10px] text-gray-400 dark:text-[#888899] font-mono shrink-0">
-                {totalEstimatedRevenue > 0 ? ((hotRevenue / totalEstimatedRevenue) * 100).toFixed(1) : 0}
+                {totalProposalRevenue > 0 ? ((hotRevenue / totalProposalRevenue) * 100).toFixed(1) : 0}
                 %
               </span>
             </div>
@@ -231,12 +241,47 @@ export default function RevenueAnalysisWidget({ sheetData }: RevenueAnalysisWidg
                 <div
                   className="bg-[#FFD600] h-full rounded-full transition-all duration-500"
                   style={{
-                    width: `${totalEstimatedRevenue > 0 ? (warmRevenue / totalEstimatedRevenue) * 100 : 0}%`,
+                    width: `${totalProposalRevenue > 0 ? (warmRevenue / totalProposalRevenue) * 100 : 0}%`,
                   }}
                 />
               </div>
               <span className="text-[10px] text-gray-400 dark:text-[#888899] font-mono shrink-0">
-                {totalEstimatedRevenue > 0 ? ((warmRevenue / totalEstimatedRevenue) * 100).toFixed(1) : 0}
+                {totalProposalRevenue > 0 ? ((warmRevenue / totalProposalRevenue) * 100).toFixed(1) : 0}
+                %
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Row 1, Col 4: Cold Leads */}
+        <div className="py-2.5 px-3.5 rounded-2xl border border-blue-200/70 dark:border-blue-900/30 bg-[#EFF6FF] dark:bg-blue-950/20 flex flex-col justify-between shadow-xs transition-all min-h-[68px]">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="w-2 h-2 rounded-full bg-[#3B82F6] shrink-0" />
+              <span className="text-xs font-bold text-gray-900 dark:text-gray-100 truncate">Cold Leads</span>
+            </div>
+            {coldCount > 0 && (
+              <span className="text-xs font-mono text-gray-400 dark:text-[#777788] shrink-0">({coldCount})</span>
+            )}
+          </div>
+          <div className="mt-1 flex items-center justify-between gap-3">
+            <span
+              className="text-sm sm:text-base font-bold text-gray-900 dark:text-white font-sans tracking-tight truncate shrink-0"
+              title={formatCurrency(coldRevenue)}
+            >
+              {formatCurrency(coldRevenue)}
+            </span>
+            <div className="flex items-center gap-2 flex-1 max-w-[130px]">
+              <div className="w-full bg-gray-200/80 dark:bg-white/10 h-1.5 rounded-full overflow-hidden">
+                <div
+                  className="bg-[#3B82F6] h-full rounded-full transition-all duration-500"
+                  style={{
+                    width: `${totalProposalRevenue > 0 ? (coldRevenue / totalProposalRevenue) * 100 : 0}%`,
+                  }}
+                />
+              </div>
+              <span className="text-[10px] text-gray-400 dark:text-[#888899] font-mono shrink-0">
+                {totalProposalRevenue > 0 ? ((coldRevenue / totalProposalRevenue) * 100).toFixed(1) : 0}
                 %
               </span>
             </div>
@@ -264,55 +309,6 @@ export default function RevenueAnalysisWidget({ sheetData }: RevenueAnalysisWidg
             >
               {hasRevenueData ? `+${formatCurrency(wonRevenue)}` : `${hotCount + warmCount} Leads`}
             </span>
-          </div>
-        </div> */}
-
-        {/* Row 2, Col 2: Cold Leads */}
-        {/* <div className="py-2.5 px-3.5 rounded-2xl border border-cyan-200/70 dark:border-cyan-900/30 bg-[#F0FDFA] dark:bg-cyan-950/20 flex flex-col justify-between shadow-xs transition-all min-h-[68px]">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="w-2 h-2 rounded-full bg-[#00E5FF] shrink-0" />
-              <span className="text-xs font-bold text-gray-900 dark:text-gray-100 truncate">Cold Leads</span>
-            </div>
-            {coldCount > 0 && (
-              <span className="text-xs font-mono text-gray-400 dark:text-[#777788] shrink-0">({coldCount})</span>
-            )}
-          </div>
-          <div className="mt-1 flex items-center justify-between gap-3">
-            <span
-              className="text-sm sm:text-base font-bold text-gray-900 dark:text-white font-sans tracking-tight truncate shrink-0"
-              title={hasRevenueData ? formatCurrency(coldRevenue) : `${coldCount} Leads`}
-            >
-              {hasRevenueData ? formatCurrency(coldRevenue) : `${coldCount} Leads`}
-            </span>
-            <div className="flex items-center gap-2 flex-1 max-w-[130px]">
-              <div className="w-full bg-gray-200/80 dark:bg-white/10 h-1.5 rounded-full overflow-hidden">
-                <div
-                  className="bg-[#00E5FF] h-full rounded-full transition-all duration-500"
-                  style={{
-                    width: `${
-                      hasRevenueData
-                        ? totalEstimatedRevenue > 0
-                          ? (coldRevenue / totalEstimatedRevenue) * 100
-                          : 0
-                        : totalRowsCount > 0
-                        ? (coldCount / totalRowsCount) * 100
-                        : 0
-                    }%`,
-                  }}
-                />
-              </div>
-              <span className="text-[10px] text-gray-400 dark:text-[#888899] font-mono shrink-0">
-                {hasRevenueData
-                  ? totalEstimatedRevenue > 0
-                    ? ((coldRevenue / totalEstimatedRevenue) * 100).toFixed(1)
-                    : 0
-                  : totalRowsCount > 0
-                  ? ((coldCount / totalRowsCount) * 100).toFixed(1)
-                  : 0}
-                %
-              </span>
-            </div>
           </div>
         </div> */}
 

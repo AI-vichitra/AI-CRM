@@ -21,7 +21,7 @@ import FollowUpDashboardView from "../../components/dashboard/FollowUpDashboardV
 import TenderDashboardView from "../../components/dashboard/TenderDashboardView";
 import { api } from "../../lib/api";
 import { parseDate } from "../../lib/parse-date";
-import { changeShown, leadAfterSave, undoChanges, withChanges } from "../../lib/shown-lead";
+import { changeShown, leadAfterSave, withChanges } from "../../lib/shown-lead";
 import { SheetData, DashboardSummary, GraphConfig } from "../../lib/types";
 import { toast } from "sonner";
 import { RefreshCw, Search, Bell, X, AlertCircle, Eye, EyeOff } from "lucide-react";
@@ -197,6 +197,12 @@ function DashboardContent() {
   const [searchTerm, setSearchTerm] = useState("");
   const [showAlertPanel, setShowAlertPanel] = useState(false);
   const [dateFilter, setDateFilter] = useState<DateFilterValue>({ preset: "this_month", startDate: "", endDate: "" });
+  // How many rows the table has unsaved dropdown edits for. A ref, because reloads started by older
+  // renders (after a save or delete) must see the current count.
+  const tableDirtyCount = useRef(0);
+  // A reload that was held back while the table had unsaved edits, to run once it has none.
+  const reloadWaiting = useRef(false);
+  const [tableDiscardToken, setTableDiscardToken] = useState(0);
   const [includeArchived, setIncludeArchived] = useState(false);
   const [selectedKpiTab, setSelectedKpiTab] = useState<string>("Total Leads");
 
@@ -220,7 +226,15 @@ function DashboardContent() {
   const currentTab = useRef("");
   const leadsTabFor = (screen: string) => (screen === "pr_leads" ? "PR Leads" : "Active Leads");
 
-  async function loadData(showToast = false, bypassCache = false) {
+  async function loadData(showToast = false, bypassCache = false, force = false) {
+    // Unsaved table edits are keyed by sheet row, and a reload can renumber rows (after a delete, say), which
+    // would show an edit on another lead. So reloads wait until the edits are saved or discarded. Only a
+    // screen change and Sync Now are forced, and those discard the edits first (see confirmDespiteDirtyTable).
+    if (!force && tableDirtyCount.current > 0) {
+      reloadWaiting.current = true;
+      return;
+    }
+    reloadWaiting.current = false;
     const leadsTab = currentTab.current;
     // Google allows 60 reads a minute, so only the screens that show tenders load them.
     const withTenders = tab === "dashboard" || tab === "tenders";
@@ -310,12 +324,30 @@ function DashboardContent() {
   useEffect(() => {
     setSelectedKpiTab("Total Leads");
     currentTab.current = leadsTabFor(tab);
-    loadData(false, false);
+    loadData(false, false, true);
   }, [tab]);
+
+  const handleTableDirtyCount = (count: number) => {
+    tableDirtyCount.current = count;
+    if (count === 0 && reloadWaiting.current) loadData(false, true);
+  };
+
+  // Before Sync Now, a date range change or leaving the screen. With unsaved table edits, it asks first,
+  // and discards them if the user goes ahead. Returns whether to go ahead.
+  const confirmDespiteDirtyTable = (action: string) => {
+    const count = tableDirtyCount.current;
+    if (count === 0) return true;
+    if (!window.confirm(`${action} will discard your unsaved changes to ${count} ${count === 1 ? "lead" : "leads"}. Continue?`)) {
+      return false;
+    }
+    tableDirtyCount.current = 0;
+    setTableDiscardToken((token) => token + 1);
+    return true;
+  };
 
   const handleRefresh = async () => {
     setRefreshing(true);
-    await loadData(true, true);
+    await loadData(true, true, true);
   };
 
   const handleLoadMock = async () => {
@@ -345,6 +377,82 @@ function DashboardContent() {
       visible_columns: visible,
       column_order: order,
     });
+  };
+
+  const handleAddRequirementOption = async (opt: string) => {
+    if (!summary) return;
+    const previous = summary.requirement_options || [];
+    const updated = [...previous, opt];
+    setSummary({
+      ...summary,
+      requirement_options: updated,
+    });
+    try {
+      await api.updateConfig({
+        requirement_options: updated,
+      });
+    } catch (err) {
+      // The save failed, so the new requirement must not look saved anywhere in the UI.
+      setSummary((prev) => (prev ? { ...prev, requirement_options: previous } : prev));
+      throw err;
+    }
+  };
+
+  const handleAddPrRequirementOption = async (opt: string) => {
+    if (!summary) return;
+    const previous = summary.pr_requirement_options || [];
+    const updated = [...previous, opt];
+    setSummary({
+      ...summary,
+      pr_requirement_options: updated,
+    });
+    try {
+      await api.updateConfig({
+        pr_requirement_options: updated,
+      });
+    } catch (err) {
+      // The save failed, so the new requirement must not look saved anywhere in the UI.
+      setSummary((prev) => (prev ? { ...prev, pr_requirement_options: previous } : prev));
+      throw err;
+    }
+  };
+
+  const handleAddCategoryOption = async (opt: string) => {
+    if (!summary) return;
+    const previous = summary.category_options || [];
+    const updated = [...previous, opt];
+    setSummary({
+      ...summary,
+      category_options: updated,
+    });
+    try {
+      await api.updateConfig({
+        category_options: updated,
+      });
+    } catch (err) {
+      // The save failed, so the new category must not look saved anywhere in the UI.
+      setSummary((prev) => (prev ? { ...prev, category_options: previous } : prev));
+      throw err;
+    }
+  };
+
+  const handleAddCogPocOption = async (opt: string) => {
+    if (!summary) return;
+    const previous = summary.cog_poc_options || [];
+    const updated = [...previous, opt];
+    setSummary({
+      ...summary,
+      cog_poc_options: updated,
+    });
+    try {
+      await api.updateConfig({
+        cog_poc_options: updated,
+      });
+    } catch (err) {
+      // The save failed, so the new Cog POC must not look saved anywhere in the UI.
+      setSummary((prev) => (prev ? { ...prev, cog_poc_options: previous } : prev));
+      throw err;
+    }
   };
 
   const handleAddGraph = async (newGraph: GraphConfig) => {
@@ -428,6 +536,13 @@ function DashboardContent() {
       if (targetRowNum) {
         const updated = leadAfterSave(leadDataInput, await api.updateLead(targetRowNum, leadDataInput, targetTabRange));
         shown = updated;
+        // The reload below waits while the table has unsaved edits on other leads, so the table shows this save now.
+        setSheetData((prev) => prev && {
+          ...prev,
+          rows: prev.rows.map((r) =>
+            r._row_num === targetRowNum && r._sheet_tab === leadDataInput._sheet_tab ? { ...r, ...updated } : r
+          ),
+        });
         toast.success("Lead updated successfully");
         // A new lead object refills the open edit window. Only its own save may do that, not a postpone made beside it.
         if (fromEditWindow) setSelectedActionLead(prev =>
@@ -493,43 +608,35 @@ function DashboardContent() {
     }
   };
 
-  const handleQuickUpdateField = async (row: Record<string, any>, col: string, newValue: string) => {
+  // Called once per dirty row by CRMTable's Save Changes button - `fields` holds every dropdown field
+  // the user changed on that row (Stage, Status, Category, Requirement, Cog POC, ...), so two edits to
+  // one row before saving are one call, not two. No toast and no reload here: CRMTable shows one
+  // aggregate toast for the whole batch, and reloading mid-batch could overwrite other rows still
+  // pending in the same save - the row's own fresh state from the server response is applied directly.
+  const handleSaveRowChanges = async (row: Record<string, any>, fields: Record<string, string>) => {
+    const rowNum = row._row_num;
+    if (!rowNum) throw new Error("Invalid lead row index");
+    const targetTabRange = row._sheet_tab || leadsTabFor(tab);
+
     let changes: Record<string, any> = {};
-    try {
-      const rowNum = row._row_num;
-      if (!rowNum) {
-        toast.error("Invalid lead row index");
-        return;
-      }
-      changes = changeShown(row, col, newValue, OTHER_NAME[col]);
-      const targetTabRange = row._sheet_tab || leadsTabFor(tab);
-
-      setSheetData((prev) => {
-        if (!prev) return prev;
-        const newRows = prev.rows.map((r) =>
-          r._row_num === rowNum && r._sheet_tab === row._sheet_tab ? { ...r, ...changes } : r
-        );
-        return { ...prev, rows: newRows };
-      });
-
-      await api.updateLead(rowNum, withChanges(row, changes), targetTabRange);
-      toast.success(`${col} updated to "${newValue || "None"}"`);
-      await loadData(false, true);
-    } catch (err: any) {
-      toast.error(err.message || `Failed to update ${col}`);
-      // When the reload keeps the rows on screen, the edit that didn't save would stay shown as if it had.
-      // It goes back to what the user was last shown, not to `row`, which may hold an earlier unsaved edit.
-      // A field that a newer edit has changed since is left alone.
-      if (await loadData(false, true)) {
-        setSheetData((prev) => prev && {
-          ...prev,
-          rows: prev.rows.map((r) =>
-            r._row_num === row._row_num && r._sheet_tab === row._sheet_tab ? undoChanges(r, changes) : r
-          ),
-        });
-      }
-      throw err;
+    for (const [col, newValue] of Object.entries(fields)) {
+      changes = { ...changes, ...changeShown(row, col, newValue, OTHER_NAME[col]) };
     }
+
+    const payload = withChanges(row, changes);
+    const result = await api.updateLead(rowNum, payload, targetTabRange);
+    const updated = leadAfterSave(payload, result);
+
+    setSheetData((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        rows: prev.rows.map((r) =>
+          r._row_num === rowNum && r._sheet_tab === row._sheet_tab ? { ...r, ...updated } : r
+        ),
+      };
+    });
+    return { ...row, ...updated };
   };
 
   const isConfigured = summary?.configured || sheetData?.configured || (sheetData && sheetData.rows.length > 0);
@@ -850,12 +957,13 @@ function DashboardContent() {
       else activeCount++;
     });
 
-    return [
+    const cards: { label: string; value: string; subtext?: string }[] = [
       { label: "Total Leads", value: totalRows.toLocaleString("en-IN") },
-      { label: "Active Leads", value: activeCount.toLocaleString("en-IN") },
+      { label: "Active Leads", value: activeCount.toLocaleString("en-IN"), subtext: "In-Conversation" },
       { label: "Won", value: closedWonCount.toLocaleString("en-IN") },
       { label: "Lost", value: closedLostCount.toLocaleString("en-IN") },
     ];
+    return cards;
   };
 
   // Dashboard "Leads" trend: Inbound / Outbound / PR / Government estimated revenue for the selected duration
@@ -998,7 +1106,9 @@ function DashboardContent() {
   }
 
   return (
-    <DashboardShell>
+    <DashboardShell
+      onBeforeNavigate={() => confirmDespiteDirtyTable("Leaving this page")}
+    >
       {cantLoad ? (
         <div className="flex flex-col items-center justify-center py-24 gap-4">
           <p className="text-sm text-gray-700 dark:text-white">Couldn&apos;t load the CRM.</p>
@@ -1242,6 +1352,7 @@ function DashboardContent() {
                   key={kpi.label}
                   label={kpi.label}
                   value={String(kpi.value)}
+                  subtext={kpi.subtext}
                   index={index}
                 />
               ))}
@@ -1388,7 +1499,15 @@ function DashboardContent() {
                   : "Active Leads"}
               </h1>
 
-              {sheetData && <DateRangeFilter value={dateFilter} onChange={setDateFilter} />}
+              {sheetData && (
+                <DateRangeFilter
+                  value={dateFilter}
+                  onChange={(val) => {
+                    if (confirmDespiteDirtyTable("Changing the date range"))
+                      setDateFilter(val);
+                  }}
+                />
+              )}
             </div>
 
             <div className="flex items-center gap-2.5 flex-wrap">
@@ -1431,7 +1550,10 @@ function DashboardContent() {
 
 
                   <button
-                    onClick={handleRefresh}
+                    onClick={() => {
+                      if (confirmDespiteDirtyTable("Syncing now"))
+                        handleRefresh();
+                    }}
                     disabled={refreshing}
                     className="p-1.5 bg-white dark:bg-[rgba(255,255,255,0.03)] hover:bg-gray-55 dark:hover:bg-[rgba(255,255,255,0.08)] border border-gray-200 dark:border-[rgba(255,255,255,0.06)] text-gray-700 dark:text-white hover:text-emerald-600 dark:hover:text-emerald-400 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 text-xs font-sans"
                   >
@@ -1469,6 +1591,7 @@ function DashboardContent() {
                   label={kpi.label}
                   value={String(kpi.value)}
                   // delta={kpi.delta}
+                  subtext={kpi.subtext}
                   index={index}
                   isSelected={isSelected}
                   onClick={() => {
@@ -1499,13 +1622,23 @@ function DashboardContent() {
                 onSearchChange={setSearchTerm}
                 onEdit={!sheetData?.is_mock ? handleEditLead : undefined}
                 onDelete={!sheetData?.is_mock ? handleDeleteLead : undefined}
-                onQuickUpdate={!sheetData?.is_mock ? handleQuickUpdateField : undefined}
+                onSaveRowChanges={!sheetData?.is_mock ? handleSaveRowChanges : undefined}
+                onDirtyCountChange={handleTableDirtyCount}
+                discardToken={tableDiscardToken}
                 isTenderDashboard={isTendersTab}
                 currentTab={tab}
                 activeKpiFilter={selectedKpiTab}
                 onResetKpiFilter={() => setSelectedKpiTab("Total Leads")}
                 onOpenAction={handleEditLead}
                 currentUser={currentUser}
+                requirementOptions={summary?.requirement_options || []}
+                onAddRequirementOption={handleAddRequirementOption}
+                prRequirementOptions={summary?.pr_requirement_options || []}
+                onAddPrRequirementOption={handleAddPrRequirementOption}
+                categoryOptions={summary?.category_options || []}
+                onAddCategoryOption={handleAddCategoryOption}
+                cogPocOptions={summary?.cog_poc_options || []}
+                onAddCogPocOption={handleAddCogPocOption}
               />
             )}
           </div>

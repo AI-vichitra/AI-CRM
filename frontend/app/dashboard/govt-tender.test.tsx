@@ -69,6 +69,67 @@ describe("the Government screen", () => {
   });
 });
 
+describe("Eligible Tenders (by Status, not Stage)", () => {
+  const eligible = govtTender({ "Tender Name": "Metro Rail Corp", Requirement: "Eligible one", Status: "Internal Discussion", "Tender Value": "500000", _row_num: 2 });
+  const blank = govtTender({ "Tender Name": "City Council", Requirement: "Blank status", Status: "", "Tender Value": "300000", _row_num: 3 });
+  const notEligible = govtTender({ "Tender Name": "Port Trust", Requirement: "Rejected one", Status: "Not Eligible", "Tender Value": "900000", _row_num: 4 });
+  const notEligibleCasing = govtTender({ "Tender Name": "Harbour Board", Requirement: "Rejected two", Status: " not eligible ", "Tender Value": "1000000", _row_num: 5 });
+
+  it("counts every tender except Not Eligible (case/space-insensitive) - blanks count as eligible", async () => {
+    await openDashboard("tenders", {
+      "Govt Tender": govtTenderTab([eligible, blank, notEligible, notEligibleCasing]),
+    });
+
+    const card = screen.getByText("Eligible Tenders").closest("div")!.parentElement!;
+    expect(within(card).getByText("2")).toBeTruthy();
+    // The sub-line sums only the eligible subset (500000 + 300000), not all four tenders.
+    expect(within(card).getByText(/Val:/).textContent).toContain("8.00 L");
+    expect(screen.getByRole("button", { name: "Eligible (2)" })).toBeTruthy();
+  });
+
+  it("the Eligible table tab shows exactly the KPI card's tenders - the two counts can't disagree", async () => {
+    const user = await openDashboard("tenders", {
+      "Govt Tender": govtTenderTab([eligible, blank, notEligible]),
+    });
+
+    await user.click(screen.getByRole("button", { name: "Eligible (2)" }));
+
+    expect(screen.getByRole("button", { name: "Eligible one" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Blank status" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Rejected one" })).toBeNull();
+  });
+
+  it("clicking the KPI card applies the same filter as the table tab", async () => {
+    const user = await openDashboard("tenders", {
+      "Govt Tender": govtTenderTab([eligible, notEligible]),
+    });
+
+    await user.click(screen.getByText("Eligible Tenders"));
+
+    expect(screen.getByRole("button", { name: "Eligible one" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Rejected one" })).toBeNull();
+  });
+});
+
+describe("the two visual sections hidden from the Government tab", () => {
+  it("doesn't render Tender Bid Values by Organization or Stage Distribution", async () => {
+    await openDashboard("tenders", { "Govt Tender": govtTenderTab([metro, council]) });
+
+    expect(screen.queryByText("Tender Bid Values by Organization")).toBeNull();
+    expect(screen.queryByText("Stage Distribution")).toBeNull();
+  });
+});
+
+describe("the 'All time' label", () => {
+  it("shows a static, non-interactive label instead of a Timeline filter", async () => {
+    await openDashboard("tenders", { "Govt Tender": govtTenderTab([metro]) });
+
+    const label = screen.getByText("All time");
+    expect(label.closest("button")).toBeNull();
+    expect(label.closest("[title]")?.getAttribute("title")).toMatch(/aren't date-filtered/);
+  });
+});
+
 describe("loading the Govt Tender tab", () => {
   it("only happens on the screens that show tenders", async () => {
     await openDashboard("active_leads", { "Active Leads": [lead({ Company: "Acme" })] });

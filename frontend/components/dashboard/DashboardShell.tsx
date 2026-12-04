@@ -22,6 +22,9 @@ import { api } from "../../lib/api";
 
 interface DashboardShellProps {
   children: React.ReactNode;
+  // Called before any sidebar navigation (including Sign Out) actually happens. Returning false
+  // cancels it - the page uses this to confirm away unsaved table edits before they're lost.
+  onBeforeNavigate?: () => boolean;
 }
 
 // Check if email domain is a public/personal email provider
@@ -30,7 +33,10 @@ function isWorkEmail(email: string): boolean {
 }
 
 
-export default function DashboardShell({ children }: DashboardShellProps) {
+export default function DashboardShell({ children, onBeforeNavigate }: DashboardShellProps) {
+  const guardNav = (e: React.MouseEvent) => {
+    if (onBeforeNavigate && !onBeforeNavigate()) e.preventDefault();
+  };
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -158,6 +164,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
                 <Link
                   key={item.name}
                   href={item.href}
+                  onClick={guardNav}
                   className={`flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-all duration-150 group relative ${
                     isActive
                       ? "text-emerald-700 dark:text-[#3CD395] bg-emerald-50 dark:bg-[#132A21] border border-emerald-200 dark:border-[#1E3F33]/40 shadow-[0_0_15px_rgba(16,185,129,0.02)] font-semibold"
@@ -174,6 +181,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
 
             <Link
               href="/settings"
+              onClick={guardNav}
               className={`flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-all duration-150 group relative ${
                 pathname === "/settings"
                   ? "text-emerald-700 dark:text-[#3CD395] bg-emerald-50 dark:bg-[#132A21] border border-emerald-200 dark:border-[#1E3F33]/40 font-semibold"
@@ -186,6 +194,7 @@ export default function DashboardShell({ children }: DashboardShellProps) {
 
             <Link
               href="/dashboard?tab=help"
+              onClick={guardNav}
               className={`flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-all duration-150 group relative ${
                 pathname === "/dashboard" && searchParams.get("tab") === "help"
                   ? "text-emerald-700 dark:text-[#3CD395] bg-emerald-50 dark:bg-[#132A21] border border-emerald-200 dark:border-[#1E3F33]/40 font-semibold"
@@ -211,8 +220,10 @@ export default function DashboardShell({ children }: DashboardShellProps) {
               <p className="text-[10px] text-gray-400 dark:text-[#555566] truncate font-mono mt-0.5">{user?.email}</p>
             </div>
           </div>
-          <button 
-            onClick={handleSignOut}
+          <button
+            onClick={() => {
+              if (!onBeforeNavigate || onBeforeNavigate()) handleSignOut();
+            }}
             className="p-1 rounded text-gray-400 dark:text-[#555566] hover:text-red-400 hover:bg-gray-100 dark:hover:bg-white/5 transition-colors cursor-pointer"
             title="Sign Out"
           >
