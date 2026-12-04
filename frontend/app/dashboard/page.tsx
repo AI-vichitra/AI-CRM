@@ -23,6 +23,12 @@ import { api } from "../../lib/api";
 import { parseDate } from "../../lib/parse-date";
 import { changeShown, leadAfterSave, withChanges } from "../../lib/shown-lead";
 import { SheetData, DashboardSummary, GraphConfig } from "../../lib/types";
+import {
+  REQUIREMENT_OPTIONS,
+  PR_REQUIREMENT_OPTIONS,
+  CATEGORY_BASE_OPTIONS,
+  COG_POC_OPTIONS,
+} from "../../lib/lead-options";
 import { toast } from "sonner";
 import { RefreshCw, Search, Bell, X, AlertCircle, Eye, EyeOff } from "lucide-react";
 
@@ -381,7 +387,10 @@ function DashboardContent() {
 
   const handleAddRequirementOption = async (opt: string) => {
     if (!summary) return;
-    const previous = summary.requirement_options || [];
+    // Absent means the config key never existed, i.e. this install has never written to it - the
+    // visible list up to now was the hardcoded preset, so seeding from it on this first write is what
+    // keeps the dropdown's contents unchanged instead of collapsing to only the newly added option.
+    const previous = summary.requirement_options ?? REQUIREMENT_OPTIONS;
     const updated = [...previous, opt];
     setSummary({
       ...summary,
@@ -400,7 +409,7 @@ function DashboardContent() {
 
   const handleAddPrRequirementOption = async (opt: string) => {
     if (!summary) return;
-    const previous = summary.pr_requirement_options || [];
+    const previous = summary.pr_requirement_options ?? PR_REQUIREMENT_OPTIONS;
     const updated = [...previous, opt];
     setSummary({
       ...summary,
@@ -419,7 +428,7 @@ function DashboardContent() {
 
   const handleAddCategoryOption = async (opt: string) => {
     if (!summary) return;
-    const previous = summary.category_options || [];
+    const previous = summary.category_options ?? CATEGORY_BASE_OPTIONS;
     const updated = [...previous, opt];
     setSummary({
       ...summary,
@@ -438,7 +447,7 @@ function DashboardContent() {
 
   const handleAddCogPocOption = async (opt: string) => {
     if (!summary) return;
-    const previous = summary.cog_poc_options || [];
+    const previous = summary.cog_poc_options ?? COG_POC_OPTIONS;
     const updated = [...previous, opt];
     setSummary({
       ...summary,
@@ -1631,13 +1640,13 @@ function DashboardContent() {
                 onResetKpiFilter={() => setSelectedKpiTab("Total Leads")}
                 onOpenAction={handleEditLead}
                 currentUser={currentUser}
-                requirementOptions={summary?.requirement_options || []}
+                requirementOptions={summary?.requirement_options}
                 onAddRequirementOption={handleAddRequirementOption}
-                prRequirementOptions={summary?.pr_requirement_options || []}
+                prRequirementOptions={summary?.pr_requirement_options}
                 onAddPrRequirementOption={handleAddPrRequirementOption}
-                categoryOptions={summary?.category_options || []}
+                categoryOptions={summary?.category_options}
                 onAddCategoryOption={handleAddCategoryOption}
-                cogPocOptions={summary?.cog_poc_options || []}
+                cogPocOptions={summary?.cog_poc_options}
                 onAddCogPocOption={handleAddCogPocOption}
               />
             )}

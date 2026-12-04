@@ -24,7 +24,7 @@ import ColumnManager from "./ColumnManager";
 import { api } from "../../lib/api";
 import { OWNER_EMAIL_COLUMNS } from "../../lib/owner-email";
 import { notesKey } from "../../lib/notes-key";
-import { STAGE_OPTIONS, REQUIREMENT_OPTIONS, PR_REQUIREMENT_OPTIONS, COG_POC_OPTIONS } from "../../lib/lead-options";
+import { STAGE_OPTIONS, REQUIREMENT_OPTIONS, PR_REQUIREMENT_OPTIONS, COG_POC_OPTIONS, CATEGORY_BASE_OPTIONS } from "../../lib/lead-options";
 import { Conversation } from "../../lib/types";
 import { formatDate } from "../../lib/formatDate";
 
@@ -53,13 +53,15 @@ interface CRMTableProps {
   onResetKpiFilter?: () => void;
   onOpenAction?: (row: Record<string, any>) => void;
   currentUser?: { name?: string; email?: string } | null;
-  requirementOptions?: string[];
+  // null (distinct from undefined only in that both mean "absent" here) and undefined both mean
+  // "the config key doesn't exist" -- the presets are used. A present [] is an authoritative empty list.
+  requirementOptions?: string[] | null;
   onAddRequirementOption?: (opt: string) => void | Promise<void>;
-  prRequirementOptions?: string[];
+  prRequirementOptions?: string[] | null;
   onAddPrRequirementOption?: (opt: string) => void | Promise<void>;
-  categoryOptions?: string[];
+  categoryOptions?: string[] | null;
   onAddCategoryOption?: (opt: string) => void | Promise<void>;
-  cogPocOptions?: string[];
+  cogPocOptions?: string[] | null;
   onAddCogPocOption?: (opt: string) => void | Promise<void>;
 }
 
@@ -480,36 +482,30 @@ export default function CRMTable({
     return norm === "date" || norm === "cog poc";
   };
 
-  const requirementOptionsMerged = React.useMemo(() => {
-    const extra = (requirementOptions || []).filter(
-      (o) => !REQUIREMENT_OPTIONS.some((p) => p.toLowerCase() === o.toLowerCase())
-    );
-    return [...REQUIREMENT_OPTIONS, ...extra];
-  }, [requirementOptions]);
+  // A present list (even []) is authoritative -- it's what the admin's picker in Settings shows,
+  // and an admin who deleted every preset must see none of them come back. Only a genuinely absent
+  // list (undefined/null, meaning the config key itself doesn't exist) falls back to the full preset.
+  const requirementOptionsMerged = React.useMemo(
+    () => (requirementOptions == null ? REQUIREMENT_OPTIONS : requirementOptions),
+    [requirementOptions]
+  );
 
-  const prRequirementOptionsMerged = React.useMemo(() => {
-    const extra = (prRequirementOptions || []).filter(
-      (o) => !PR_REQUIREMENT_OPTIONS.some((p) => p.toLowerCase() === o.toLowerCase())
-    );
-    return [...PR_REQUIREMENT_OPTIONS, ...extra];
-  }, [prRequirementOptions]);
+  const prRequirementOptionsMerged = React.useMemo(
+    () => (prRequirementOptions == null ? PR_REQUIREMENT_OPTIONS : prRequirementOptions),
+    [prRequirementOptions]
+  );
 
   // "Category" is a display label only - the sheet column is still "Type of Project", confirmed to
   // already hold the Project/Retainer distinction (see LeadFormModal's Retainer/Project toggle).
-  const CATEGORY_BASE_OPTIONS = ["Project", "Retainer"];
-  const categoryOptionsMerged = React.useMemo(() => {
-    const extra = (categoryOptions || []).filter(
-      (o) => !CATEGORY_BASE_OPTIONS.some((p) => p.toLowerCase() === o.toLowerCase())
-    );
-    return [...CATEGORY_BASE_OPTIONS, ...extra];
-  }, [categoryOptions]);
+  const categoryOptionsMerged = React.useMemo(
+    () => (categoryOptions == null ? CATEGORY_BASE_OPTIONS : categoryOptions),
+    [categoryOptions]
+  );
 
-  const cogPocOptionsMerged = React.useMemo(() => {
-    const extra = (cogPocOptions || []).filter(
-      (o) => !COG_POC_OPTIONS.some((p) => p.toLowerCase() === o.toLowerCase())
-    );
-    return [...COG_POC_OPTIONS, ...extra];
-  }, [cogPocOptions]);
+  const cogPocOptionsMerged = React.useMemo(
+    () => (cogPocOptions == null ? COG_POC_OPTIONS : cogPocOptions),
+    [cogPocOptions]
+  );
   const [sortColumn, setSortColumn] = useState<string | null>("Date");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
 

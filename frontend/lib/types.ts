@@ -50,10 +50,12 @@ export interface DashboardSummary {
   mandatory_columns?: string[];
   outbound_sources?: string[];
   inbound_sources?: string[];
-  requirement_options?: string[];
-  pr_requirement_options?: string[];
-  category_options?: string[];
-  cog_poc_options?: string[];
+  // Always present in this response, but null (not []) when the config key itself is absent -- that's
+  // what tells the dashboard to fall back to the hardcoded presets instead of showing an empty picker.
+  requirement_options?: string[] | null;
+  pr_requirement_options?: string[] | null;
+  category_options?: string[] | null;
+  cog_poc_options?: string[] | null;
 }
 
 export interface Conversation {

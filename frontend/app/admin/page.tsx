@@ -3,6 +3,7 @@
 import React, { Suspense } from "react";
 import DashboardShell from "../../components/dashboard/DashboardShell";
 import SheetConfigurator from "../../components/admin/SheetConfigurator";
+import OptionListManager from "../../components/admin/OptionListManager";
 
 export default function AdminPage() {
   return (
@@ -13,6 +14,9 @@ export default function AdminPage() {
     }>
       <DashboardShell>
         <SheetConfigurator />
+        <div className="max-w-3xl mx-auto mt-8">
+          <OptionListManager />
+        </div>
       </DashboardShell>
     </Suspense>
   );

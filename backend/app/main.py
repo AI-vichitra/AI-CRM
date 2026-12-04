@@ -102,6 +102,9 @@ async def startup_event():
     # Increase threadpool to prevent exhaustion from concurrent Google Sheets API calls
     anyio.to_thread.current_default_thread_limiter().total_tokens = 200
 
+    from app.services import config_service
+    config_service.run_startup_migrations()
+
     import os
     run_scheduler = os.environ.get("RUN_BACKGROUND_SCHEDULER", "true").lower() == "true"
     if run_scheduler:

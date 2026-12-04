@@ -163,10 +163,12 @@ def get_summary(bypass_cache: bool = False):
         "graphs": cfg.get("graphs", []),
         "mandatory_columns": cfg.get("mandatory_columns", []),
         "outbound_sources": cfg.get("outbound_sources", ["LinkedIn"]),
-        "requirement_options": cfg.get("requirement_options", []),
-        "pr_requirement_options": cfg.get("pr_requirement_options", []),
-        "category_options": cfg.get("category_options", []),
-        "cog_poc_options": cfg.get("cog_poc_options", []),
+        # No default here: absence means "use the frontend presets", a [] means "picker has nothing,
+        # on purpose" -- those are different states the frontend must tell apart (see config_service).
+        "requirement_options": cfg.get("requirement_options"),
+        "pr_requirement_options": cfg.get("pr_requirement_options"),
+        "category_options": cfg.get("category_options"),
+        "cog_poc_options": cfg.get("cog_poc_options"),
     }
 
 

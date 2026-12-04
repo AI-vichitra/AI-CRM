@@ -54,3 +54,6 @@ export const COG_POC_OPTIONS = [
   "Shaurya",
   "Deepakshi",
 ];
+
+// Category ("Type of Project") has no tab-specific list like Requirement does -- one list, every tab.
+export const CATEGORY_BASE_OPTIONS = ["Project", "Retainer"];
