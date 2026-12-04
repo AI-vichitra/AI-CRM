@@ -298,14 +298,6 @@ class TabNotFoundError(Exception):
     def __init__(self, tab: str):
         super().__init__(f'The Google Sheet doesn\'t have a tab called "{tab}", so nothing was saved.')
 
-class HiddenValueError(Exception):
-    """An edit would replace a value that PR Leads doesn't show."""
-    def __init__(self):
-        super().__init__(
-            "PR Leads always shows PR as the requirement, so it can't be changed here. Nothing was saved. "
-            "Change it in the Google Sheet instead."
-        )
-
 def _without_trailing_blanks(cells: list) -> list:
     end = len(cells)
     while end and cells[end - 1] == "":
@@ -539,10 +531,6 @@ def _show_names(row_dict: dict, tab: str):
     # If Date column is at index 0 or unnamed
     date_val = _group_value(row_dict, "Date") or row_dict.get("Date (1)") or row_dict.get("Unnamed") or ""
     row_dict["Date"] = date_val
-
-    # If fetching PR Leads, strictly mask Requirement to 'PR'
-    if tab.strip().lower() == "pr leads":
-        row_dict["Requirement"] = "PR"
 
 def _sept_names(row: dict) -> dict:
     """The CRM's names for a September row's values."""
@@ -1086,6 +1074,16 @@ def _add_missing_columns(service, sheet_id: str, tab: str, values: list, fields:
         return columns, err
     return columns + [None] * (first_free - len(columns)) + new, None
 
+def _fields_without_a_column(fields: dict, columns: list) -> list:
+    """Known fields with a value that this tab has no column for, and that _add_missing_columns never
+    creates one for (e.g. Cog POC, Stage). Any other field already has its own handling there (best
+    effort, an error, or a local save on view-only access), and a blank value loses nothing."""
+    return [
+        name for name, value in fields.items()
+        if value and name != "Lead ID" and name in _ALIASES
+        and _names_for(name)[0] not in _ADD_IF_MISSING and not _columns_for(name, columns)
+    ]
+
 _save_lock = threading.Lock()
 
 def _one_save_at_a_time(save):
@@ -1264,10 +1262,15 @@ def _is_pr(requirement: str) -> bool:
     return bool(re.search(r'\bPR\b', requirement, re.IGNORECASE))
 
 def _pr_leads(values: list, tab: str) -> dict:
-    """A tab's PR leads as {row number: lead}, from the sheet only. Every lead on PR Leads is shown as PR."""
+    """A tab's PR leads as {row number: lead}, from the sheet only. Every lead on PR Leads is a PR lead,
+    whatever its Requirement says (it can hold other values, e.g. "Video Production")."""
     columns = _tab_columns(values[0]) if values else []
     leads = {number: _lead_from_row(columns, cells, tab) for number, cells in enumerate(values[1:], start=2)}
-    return {number: lead for number, lead in leads.items() if lead and _is_pr(lead.get("Requirement", ""))}
+    every_lead = tab.strip().lower() == "pr leads"
+    return {
+        number: lead for number, lead in leads.items()
+        if lead and (every_lead or _is_pr(lead.get("Requirement", "")))
+    }
 
 def _is_pr_lead(found: dict) -> bool:
     """Whether this row is a PR lead on Active Leads or PR Leads, which can have a copy on the other tab."""
@@ -1437,6 +1440,15 @@ def append_lead_row(sheet_url: str, range_name: str, lead_data: dict, tab_requir
 
     try:
         columns, _ = _add_missing_columns(service, sheet_id, final_range, values, _merge_aliases(clean_data))
+
+        # Same check as update_lead_row: a known field with no column here, and no auto-add policy
+        # of its own, would otherwise be silently dropped while the add still reports success.
+        no_column = _fields_without_a_column(clean_data, columns)
+        if no_column:
+            raise RuntimeError(
+                f"This tab has no column for {', '.join(no_column)}, so nothing was saved."
+            )
+
         row_values = _row_values(columns, clean_data)
 
         last_col_letter = _get_column_letter(len(row_values))
@@ -1530,9 +1542,6 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
     own_values = {name: str(cell).strip() for name, cell in zip(own_columns, found["cells"])}
     old_values = {name: own_values.get(_source(name, own_values, found["is_sept"]), "") for name in fields}
     one_value = {name: _has_one_value(name, own_columns, own_values) for name in fields}
-    if found["tab"].strip().lower() == "pr leads" and old_values.get("Requirement", "").upper() not in ("", "PR"):
-        raise HiddenValueError()
-
     same_lead = None
     if _can_sync(found, fields):
         same_lead = _find_same_pr_lead(service, found)
@@ -1542,6 +1551,16 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
         sheet_id = found["sheet_id"]
         final_range = found["tab"]
         columns, columns_error = _add_missing_columns(service, sheet_id, final_range, found["values"], fields)
+
+        # A field already in _ALIASES but not in _ADD_IF_MISSING (e.g. Cog POC) is never auto-created
+        # by _add_missing_columns above, so if this tab has none of its names as a column, every other
+        # helper (_column_changes, _cells_to_write) just resolves it to no cells and says nothing - the
+        # edit would silently vanish while the caller's optimistic update still shows it as saved.
+        no_column = _fields_without_a_column(fields, columns)
+        if no_column:
+            raise RuntimeError(
+                f"This tab has no column for {', '.join(no_column)}, so nothing was saved."
+            )
 
         cells = _cells_to_write(found, columns, fields, old_values, one_value)
         if columns_error and not cells:

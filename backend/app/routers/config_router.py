@@ -20,6 +20,10 @@ class ConfigUpdate(BaseModel):
     email_bcc_recipients: Optional[List[str]] = None
     outbound_sources: Optional[List[str]] = None
     inbound_sources: Optional[List[str]] = None
+    requirement_options: Optional[List[str]] = None
+    pr_requirement_options: Optional[List[str]] = None
+    category_options: Optional[List[str]] = None
+    cog_poc_options: Optional[List[str]] = None
 
 @router.get("")
 @router.get("/")

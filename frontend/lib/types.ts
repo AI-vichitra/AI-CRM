@@ -26,6 +26,10 @@ export interface Config {
   email_bcc_recipients?: string[];
   outbound_sources?: string[];
   inbound_sources?: string[];
+  requirement_options?: string[];
+  pr_requirement_options?: string[];
+  category_options?: string[];
+  cog_poc_options?: string[];
 }
 
 export interface GraphConfig {
@@ -46,6 +50,10 @@ export interface DashboardSummary {
   mandatory_columns?: string[];
   outbound_sources?: string[];
   inbound_sources?: string[];
+  requirement_options?: string[];
+  pr_requirement_options?: string[];
+  category_options?: string[];
+  cog_poc_options?: string[];
 }
 
 export interface Conversation {

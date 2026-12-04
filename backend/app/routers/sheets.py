@@ -273,8 +273,6 @@ def _format_sheets_error(e: Exception) -> HTTPException:
     err_str = str(e)
     if isinstance(e, sheets_service.LeadChangedError):
         return HTTPException(status_code=409, detail=err_str)
-    if isinstance(e, sheets_service.HiddenValueError):
-        return HTTPException(status_code=400, detail=err_str)
     if isinstance(e, sheets_service.TabNotFoundError):
         return HTTPException(status_code=404, detail=err_str)
     if "403" in err_str and ("permission" in err_str.lower() or "caller does not have permission" in err_str.lower()):

@@ -294,25 +294,30 @@ def test_matching_days_in_different_formats_stay_in_sync(use_sheet, load, save):
 
 
 class TestPrLeadsRequirement:
-    """PR Leads always shows PR as the requirement, whatever the sheet says."""
+    """PR Leads shows the sheet's Requirement as stored, blank included, and it can be edited like any other tab."""
 
     HEADINGS = ["Company", "Requirement", "Status"]
 
-    @pytest.mark.parametrize("read_only", [False, True])
-    @pytest.mark.parametrize("value", ["PR, SEO", ""])
-    def test_a_different_value_that_is_not_shown_is_never_replaced(self, use_sheet, load, save, read_only, value):
-        sheets = use_sheet({"PR Leads": [self.HEADINGS, ["Acme", "Media plan", "Warm"]]}, read_only=read_only)
-        before = load("PR Leads")
+    @pytest.mark.parametrize("in_sheet, shown", [("Media plan", "Media plan"), ("Video Production, ATL", "Video Production, ATL"), ("", "")])
+    def test_the_stored_value_is_shown(self, use_sheet, load, in_sheet, shown):
+        use_sheet({"PR Leads": [self.HEADINGS, ["Acme", in_sheet, "Warm"]]})
 
-        response = save(before[0], Requirement=value, Status="Hot")
+        assert load("PR Leads")[0]["Requirement"] == shown
 
-        assert response.status_code == 400
-        assert response.json()["detail"] == (
-            "PR Leads always shows PR as the requirement, so it can't be changed here. Nothing was saved. "
-            "Change it in the Google Sheet instead."
-        )
-        assert sheets.tabs == {"PR Leads": [self.HEADINGS, ["Acme", "Media plan", "Warm"]]}
-        assert load("PR Leads") == before
+    def test_a_different_stored_value_can_be_changed(self, use_sheet, load, save):
+        sheets = use_sheet({"PR Leads": [self.HEADINGS, ["Acme", "Media plan", "Warm"]]})
+
+        assert save(load("PR Leads")[0], Requirement="Media plan, Video Production", Status="Hot").status_code == 200
+
+        assert sheets.tabs == {"PR Leads": [self.HEADINGS, ["Acme", "Media plan, Video Production", "Hot"]]}
+
+    def test_clearing_it_saves_and_shows_blank(self, use_sheet, load, save):
+        sheets = use_sheet({"PR Leads": [self.HEADINGS, ["Acme", "PR, ATL", "Warm"]]})
+
+        assert save(load("PR Leads")[0], Requirement="").status_code == 200
+
+        assert sheets.tabs == {"PR Leads": [self.HEADINGS, ["Acme", "", "Warm"]]}
+        assert load("PR Leads")[0]["Requirement"] == ""
 
     @pytest.mark.parametrize("in_sheet", ["PR", " pr ", ""])
     def test_it_can_be_changed_if_nothing_different_is_hidden(self, use_sheet, load, save, in_sheet):

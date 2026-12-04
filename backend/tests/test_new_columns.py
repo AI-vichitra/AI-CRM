@@ -20,7 +20,8 @@ POC_EMAIL = ["POC email", "Cog POC Email"]
 def save_fields(request, use_sheet, load, save, api):
     """Save these fields as a new lead or an edit. Returns the rest of the tab's headings and the saved row."""
 
-    def run(fields, headings=("Company", "Requirement"), **options):
+    def run(fields, headings=("Company", "Requirement"), refused=False, **options):
+        """refused: the save (add or edit) is refused with an error and nothing is written."""
         headings = list(headings)
         tab = SEPTEMBER if request.param == "edit a September lead" else "Active Leads"
         row = ["Acme", "SEO"]
@@ -32,6 +33,11 @@ def save_fields(request, use_sheet, load, save, api):
         else:
             [lead] = load()
             response = save(lead, **fields)
+        if refused:
+            assert response.status_code == 500, response.text
+            assert "has no column for" in response.json()["detail"]
+            assert sheets.tabs[tab] == rows
+            return None
         assert response.status_code == 200, response.text
         other = "Active Leads" if tab == SEPTEMBER else SEPTEMBER
         assert sheets.tabs[other] == [["Company"]]
@@ -45,8 +51,14 @@ def save_fields(request, use_sheet, load, save, api):
 
 @pytest.mark.parametrize("name", COPIES)
 def test_a_copy_never_gets_its_own_column(save_fields, name):
-    value = "Acme" if name in ("Company/Brand Name", "Company Name") else "01-12-2026"
-    assert save_fields({name: value}) == ([], [])
+    unchanged = name in ("Company/Brand Name", "Company Name")  # The lead's company is already "Acme"
+    value = "Acme" if unchanged else "01-12-2026"
+    # A known field is never given a column. Saving one this tab has no column for (adding or editing)
+    # is refused, rather than reported as saved while the value is dropped. Lead ID is never written.
+    refused = not unchanged and name != "Lead ID"
+    result = save_fields({name: value}, refused=refused)
+    if not refused:
+        assert result == ([], [])
 
 
 @pytest.mark.parametrize("sent", FOLLOW_UP)

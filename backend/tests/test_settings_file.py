@@ -92,7 +92,12 @@ def test_a_save_that_fails_partway_keeps_the_old_settings(saved, monkeypatch):
         with pytest.raises(OSError, match="No space left"):
             config_service.update_config({"email_test_mode": False})
 
-    assert config_service.load_config() == {"sheet_url": LINK, "email_test_mode": True, "visible_columns": []}
+    assert json.loads(settings_file.read_text()) == {"sheet_url": LINK, "email_test_mode": True, "visible_columns": []}
+    # load_config fills in defaults for keys the file doesn't have, but the stored values win.
+    loaded = config_service.load_config()
+    assert {k: loaded[k] for k in ("sheet_url", "email_test_mode", "visible_columns")} == {
+        "sheet_url": LINK, "email_test_mode": True, "visible_columns": [],
+    }
 
 
 def test_updates_at_the_same_time_are_all_saved(saved, monkeypatch):

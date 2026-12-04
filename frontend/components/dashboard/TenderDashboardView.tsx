@@ -1,11 +1,13 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useCallback } from "react";
 import { SheetData, GraphConfig } from "../../lib/types";
 import { formatDate } from "../../lib/formatDate";
 // The merge of main (b1c2f04) dropped this import, so every stage or status change failed
 import { withChanges } from "../../lib/shown-lead";
-import TenderVisualsWidget from "./TenderVisualsWidget";
+// Row 2 (Tender Bid Values by Organization / Stage Distribution) is hidden below, not deleted - this
+// import and its one usage are both commented out together so it's easy to bring back.
+// import TenderVisualsWidget from "./TenderVisualsWidget";
 import { 
   FileText, 
   Plus, 
@@ -55,6 +57,7 @@ export interface ProcessedTender extends Record<string, any> {
   _isOverdue: boolean;
   _isDueSoon: boolean;
   _valNum: number;
+  _isEligible: boolean;
 }
 
 interface TenderDashboardViewProps {
@@ -156,7 +159,7 @@ export default function TenderDashboardView({
   onDeleteLead,
   refreshing = false,
 }: TenderDashboardViewProps) {
-  const [activeFilterTab, setActiveFilterTab] = useState<"all" | "active" | "submitted" | "urgent" | "won" | "lost">("all");
+  const [activeFilterTab, setActiveFilterTab] = useState<"all" | "eligible" | "submitted" | "urgent" | "won" | "lost">("all");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedStageFilter, setSelectedStageFilter] = useState<string>("All");
   const [selectedTypeFilter, setSelectedTypeFilter] = useState<string>("All");
@@ -238,6 +241,14 @@ export default function TenderDashboardView({
   const typeCol = headers.find(h => ["tender type", "type", "lead type"].some(x => h.toLowerCase().includes(x))) || "Tender Type";
   const notesCol = headers.find(h => ["notes / remarks", "notes", "remarks", "last update", "follow-up"].some(x => h.toLowerCase().includes(x))) || "Notes / Remarks";
 
+  // The single source of truth for "eligible": the KPI card and the table tab both read the one
+  // _isEligible this computes (see processedTenders below), so their counts can't disagree. Blank
+  // Status is undetermined, not rejected, so it counts as eligible.
+  const isEligibleTender = useCallback((row: Record<string, any>) => {
+    const statusVal = String(row[statusCol] || row["Status"] || row["Lead Status"] || "").trim().toLowerCase();
+    return statusVal !== "not eligible";
+  }, [statusCol]);
+
   const today = useMemo(() => {
     const d = new Date();
     d.setHours(0, 0, 0, 0);
@@ -289,9 +300,10 @@ export default function TenderDashboardView({
         _isOverdue: isOverdue,
         _isDueSoon: isDueSoon,
         _valNum: valNum,
+        _isEligible: isEligibleTender(row),
       };
     });
-  }, [tenderRows, stageCol, statusCol, submissionDateCol, valueCol, today]);
+  }, [tenderRows, stageCol, statusCol, submissionDateCol, valueCol, today, isEligibleTender]);
 
   const filteredTenders = useMemo(() => {
     return processedTenders.filter(t => {
@@ -307,8 +319,8 @@ export default function TenderDashboardView({
       const matchesType = selectedTypeFilter === "All" || tenderTypeVal.includes(selectedTypeFilter.toLowerCase());
 
       let matchesTab = true;
-      if (activeFilterTab === "active") {
-        matchesTab = !["Won", "Lost"].includes(t._normStage);
+      if (activeFilterTab === "eligible") {
+        matchesTab = t._isEligible;
       } else if (activeFilterTab === "submitted") {
         matchesTab = ["Submitted", "Technical Evaluation", "Financial Evaluation"].includes(t._normStage);
       } else if (activeFilterTab === "urgent") {
@@ -325,11 +337,11 @@ export default function TenderDashboardView({
 
   const stats = useMemo(() => {
     let identified = 0;
-    let active = 0;
+    let eligibleCount = 0;
+    let eligibleVal = 0;
     let submitted = 0;
     let won = 0;
     let lost = 0;
-    let totalPipelineVal = 0;
 
     processedTenders.forEach(t => {
       identified++;
@@ -338,9 +350,12 @@ export default function TenderDashboardView({
         won++;
       } else if (stage === "Lost") {
         lost++;
-      } else {
-        active++;
-        totalPipelineVal += t._valNum;
+      }
+      // Eligibility is a Status question, independent of Stage, so it's counted separately from
+      // the won/lost tally above - see isEligibleTender.
+      if (t._isEligible) {
+        eligibleCount++;
+        eligibleVal += t._valNum;
       }
 
       if (["Submitted", "Technical Evaluation", "Financial Evaluation", "Won"].includes(stage)) {
@@ -353,12 +368,12 @@ export default function TenderDashboardView({
 
     return {
       identified,
-      active,
+      eligibleCount,
+      eligibleVal,
       submitted,
       won,
       lost,
       winRate,
-      totalPipelineVal,
     };
   }, [processedTenders]);
 
@@ -465,6 +480,18 @@ export default function TenderDashboardView({
               Track government bids, RFPs, qualification milestones, submission deadlines, and evaluation outcomes.
             </p>
           </div>
+
+          {/* Every other tab has a Timeline date-range pill here. Tenders are long-cycle and low-volume,
+              so this tab is deliberately never date-filtered - this static label says so, in that same
+              spot, instead of leaving the absence looking like an oversight. Label only: no filtering logic,
+              not a button (no hover/cursor-pointer, nothing opens on click). */}
+          <div
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-50 dark:bg-[#161622] border border-gray-200 dark:border-white/10 text-gray-500 dark:text-[#888899] text-xs font-sans font-semibold rounded-lg cursor-default select-none shrink-0"
+            title="Tenders aren't date-filtered - this tab always shows every tender, all time."
+          >
+            <Calendar className="w-3.5 h-3.5 text-gray-400 dark:text-[#888899]" />
+            <span>All time</span>
+          </div>
         </div>
 
         {/* Global Toolbar Controls */}
@@ -533,25 +560,25 @@ export default function TenderDashboardView({
           </div>
         </div>
 
-        {/* KPI 2: Active Tenders in Pipeline */}
-        <div 
-          onClick={() => setActiveFilterTab("active")}
+        {/* KPI 2: Eligible Tenders (by Status, not Stage - see isEligibleTender) */}
+        <div
+          onClick={() => setActiveFilterTab("eligible")}
           className={`p-4 rounded-2xl border transition-all cursor-pointer shadow-sm flex flex-col justify-between ${
-            activeFilterTab === "active"
+            activeFilterTab === "eligible"
               ? "border-blue-500 bg-blue-50/40 dark:bg-blue-950/20 ring-1 ring-blue-500/50"
               : "border-gray-200 dark:border-white/10 bg-white dark:bg-[#111118] hover:border-gray-300"
           }`}
         >
           <div className="flex items-center justify-between text-gray-500 dark:text-[#888899]">
-            <span className="text-[10px] font-mono uppercase tracking-wider font-semibold">Active Tenders</span>
+            <span className="text-[10px] font-mono uppercase tracking-wider font-semibold">Eligible Tenders</span>
             <Clock className="w-4 h-4 text-blue-500" />
           </div>
           <div className="mt-2.5">
             <span className="text-2xl font-bold font-mono text-blue-600 dark:text-blue-400 tracking-tight">
-              {stats.active}
+              {stats.eligibleCount}
             </span>
-            <p className="text-[11px] text-gray-400 dark:text-[#777788] mt-0.5 truncate" title={`Pipeline Value: ${formatCurrency(stats.totalPipelineVal)}`}>
-              Val: {formatCurrency(stats.totalPipelineVal)}
+            <p className="text-[11px] text-gray-400 dark:text-[#777788] mt-0.5 truncate" title={`Eligible Value: ${formatCurrency(stats.eligibleVal)}`}>
+              Val: {formatCurrency(stats.eligibleVal)}
             </p>
           </div>
         </div>
@@ -626,12 +653,13 @@ export default function TenderDashboardView({
         </div>
       </div>
 
-      {/* Row 2: 100% Real Sheet Data Visuals (Tender Bid Values & Stage Breakdown) */}
-      <TenderVisualsWidget
+      {/* Row 2: 100% Real Sheet Data Visuals (Tender Bid Values & Stage Breakdown) - hidden per request,
+          not deleted. Re-enable by restoring this call and the import at the top of the file. */}
+      {/* <TenderVisualsWidget
         tenders={processedTenders}
         orgCol={orgCol}
         nameCol={nameCol}
-      />
+      /> */}
 
       {/* Row 3: Master Tenders Table with Urgency, Search, and Filtering */}
       <div className="rounded-2xl border border-gray-200 dark:border-white/10 bg-white dark:bg-[#111118] p-5 shadow-sm space-y-4">
@@ -649,14 +677,14 @@ export default function TenderDashboardView({
               All Tenders ({stats.identified})
             </button>
             <button
-              onClick={() => { setActiveFilterTab("active"); setSelectedStageFilter("All"); }}
+              onClick={() => { setActiveFilterTab("eligible"); setSelectedStageFilter("All"); }}
               className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
-                activeFilterTab === "active"
+                activeFilterTab === "eligible"
                   ? "bg-white dark:bg-[#1E1E2D] text-blue-600 dark:text-blue-400 shadow-xs"
                   : "text-gray-500 dark:text-[#888899] hover:text-gray-900 dark:hover:text-white"
               }`}
             >
-              Active Pipeline ({stats.active})
+              Eligible ({stats.eligibleCount})
             </button>
             <button
               onClick={() => { setActiveFilterTab("submitted"); setSelectedStageFilter("All"); }}

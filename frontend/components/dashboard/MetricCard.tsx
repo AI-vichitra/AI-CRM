@@ -4,6 +4,7 @@ interface MetricCardProps {
   label: string;
   value: string;
   delta?: string | null;
+  subtext?: string;
   index?: number;
   isSelected?: boolean;
   onClick?: () => void;
@@ -13,6 +14,7 @@ export default function MetricCard({
   label,
   value,
   delta,
+  subtext,
   index = 0,
   isSelected,
   onClick,
@@ -97,6 +99,11 @@ export default function MetricCard({
         <h3 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
           {displayValue}
         </h3>
+        {subtext && (
+          <p className="mt-0.5 text-[11px] text-gray-400 dark:text-[#888899] font-sans">
+            {subtext}
+          </p>
+        )}
       </div>
 
       {/* Bottom Row: Delta Pill Badge */}
