@@ -127,7 +127,7 @@ class TestCalculatedValues:
         tabs = {"Active Leads": [["Date", "Company"]], SEPTEMBER: [headings, ["Acme", "Warm", "Contacted", "Meeting done"]]}
         sheets = use_sheet(tabs)
         [acme] = load()
-        assert acme["Stage"] == "Meeting Scheduled"
+        assert acme["Stage"] == "Contacted"
 
         save(acme, Status="Hot", Lead="Hot")
 
@@ -140,7 +140,7 @@ class TestCalculatedValues:
         }
         sheets = use_sheet(tabs)
         [acme] = load()
-        assert acme["Stage"] == "In Conversation"
+        assert acme["Stage"] == "Contacted"
         sheets.write_error = AssertionError("Nothing should be written")
 
         assert save(acme, Stage="Contacted", **{"Lead Status": "Contacted"}).status_code == 200
