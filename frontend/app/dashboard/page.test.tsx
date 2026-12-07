@@ -163,6 +163,39 @@ describe("total cards", () => {
   });
 });
 
+describe("the Outbound Contacted card", () => {
+  const sheets = {
+    "Active Leads": [
+      lead({ Company: "Warmco", Stage: "Proposal sent", Status: "Hot", _row_num: 2 }),
+      lead({ Company: "Talkco", Stage: "Contacted", Status: "Hot", _row_num: 3 }),
+    ],
+  };
+
+  it("splits Contacted-stage leads out of Active Leads into their own card", async () => {
+    const user = await openDashboard("active_leads", sheets);
+
+    await user.click(screen.getByTitle("Click to filter table by Active Leads"));
+    expect(rowFor("Warmco")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Talkco" })).toBeNull();
+
+    await user.click(screen.getByTitle("Click to clear filter and show all leads"));
+    await user.click(screen.getByTitle("Click to filter table by Contacted"));
+    expect(rowFor("Talkco")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Warmco" })).toBeNull();
+  });
+
+  it("doesn't add a Contacted card on Inbound, and keeps counting Contacted-stage leads as Active there", async () => {
+    const user = await openDashboard("internal_leads", {
+      "Active Leads": [lead({ Company: "Talkco", Stage: "Contacted", Status: "Hot", Source: "Website", _row_num: 2 })],
+    });
+
+    expect(screen.queryByTitle("Click to filter table by Contacted")).toBeNull();
+
+    await user.click(screen.getByTitle("Click to filter table by Active Leads"));
+    expect(rowFor("Talkco")).toBeTruthy();
+  });
+});
+
 describe("the edit window", () => {
   const sheets = {
     "Active Leads": [lead({ Company: "Acme", Stage: "Proposal sent", "Follow up date": "20-11-2026" })],
@@ -259,7 +292,7 @@ describe("changing one lead's stage", () => {
 
 describe("counting leads as Active, Won or Lost", () => {
   it.each([
-    ["Active Leads", "Contacted", "Contacted", "Cold", "Cold"],
+    ["Contacted", "Contacted", "Contacted", "Cold", "Cold"],
     ["Active Leads", "", "", "Cold", "Cold"],
     ["Active Leads", "", "", "", "Cold"],
     ["Won", "Won", "Won", "Cold", "Cold"],

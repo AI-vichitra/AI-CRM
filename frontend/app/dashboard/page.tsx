@@ -23,6 +23,12 @@ import { api } from "../../lib/api";
 import { parseDate } from "../../lib/parse-date";
 import { changeShown, leadAfterSave, withChanges } from "../../lib/shown-lead";
 import { SheetData, DashboardSummary, GraphConfig } from "../../lib/types";
+import {
+  REQUIREMENT_OPTIONS,
+  PR_REQUIREMENT_OPTIONS,
+  CATEGORY_BASE_OPTIONS,
+  COG_POC_OPTIONS,
+} from "../../lib/lead-options";
 import { toast } from "sonner";
 import { RefreshCw, Search, Bell, X, AlertCircle, Eye, EyeOff } from "lucide-react";
 
@@ -381,7 +387,10 @@ function DashboardContent() {
 
   const handleAddRequirementOption = async (opt: string) => {
     if (!summary) return;
-    const previous = summary.requirement_options || [];
+    // Absent means the config key never existed, i.e. this install has never written to it - the
+    // visible list up to now was the hardcoded preset, so seeding from it on this first write is what
+    // keeps the dropdown's contents unchanged instead of collapsing to only the newly added option.
+    const previous = summary.requirement_options ?? REQUIREMENT_OPTIONS;
     const updated = [...previous, opt];
     setSummary({
       ...summary,
@@ -400,7 +409,7 @@ function DashboardContent() {
 
   const handleAddPrRequirementOption = async (opt: string) => {
     if (!summary) return;
-    const previous = summary.pr_requirement_options || [];
+    const previous = summary.pr_requirement_options ?? PR_REQUIREMENT_OPTIONS;
     const updated = [...previous, opt];
     setSummary({
       ...summary,
@@ -419,7 +428,7 @@ function DashboardContent() {
 
   const handleAddCategoryOption = async (opt: string) => {
     if (!summary) return;
-    const previous = summary.category_options || [];
+    const previous = summary.category_options ?? CATEGORY_BASE_OPTIONS;
     const updated = [...previous, opt];
     setSummary({
       ...summary,
@@ -438,7 +447,7 @@ function DashboardContent() {
 
   const handleAddCogPocOption = async (opt: string) => {
     if (!summary) return;
-    const previous = summary.cog_poc_options || [];
+    const previous = summary.cog_poc_options ?? COG_POC_OPTIONS;
     const updated = [...previous, opt];
     setSummary({
       ...summary,
@@ -942,11 +951,25 @@ function DashboardContent() {
     return "active";
   };
 
-  // The four total cards for a list of leads
-  const totalCards = (rows: Record<string, any>[]) => {
+  // Whether a lead's Stage (or its "Lead Status" alias) is the canonical "Contacted" option.
+  // Only used to split the Outbound "Active Leads" card into "Active Leads" + "Contacted".
+  const isLeadContactedStage = (row: Record<string, any>): boolean => {
+    for (const [k, v] of Object.entries(row)) {
+      const kl = k.toLowerCase().trim();
+      if (kl.includes("stage") || kl.includes("lead status")) {
+        if (String(v || "").toLowerCase().trim() === "contacted") return true;
+      }
+    }
+    return false;
+  };
+
+  // The total cards for a list of leads. On Outbound only, splitContacted pulls "Contacted"-stage
+  // leads out of "Active Leads" into their own card.
+  const totalCards = (rows: Record<string, any>[], opts?: { splitContacted?: boolean }) => {
     const totalRows = rows.length;
 
     let activeCount = 0;
+    let contactedCount = 0;
     let closedWonCount = 0;
     let closedLostCount = 0;
 
@@ -954,15 +977,21 @@ function DashboardContent() {
       const cat = getLeadCategory(row);
       if (cat === "won") closedWonCount++;
       else if (cat === "lost") closedLostCount++;
+      else if (opts?.splitContacted && isLeadContactedStage(row)) contactedCount++;
       else activeCount++;
     });
 
     const cards: { label: string; value: string; subtext?: string }[] = [
       { label: "Total Leads", value: totalRows.toLocaleString("en-IN") },
       { label: "Active Leads", value: activeCount.toLocaleString("en-IN"), subtext: "In-Conversation" },
+    ];
+    if (opts?.splitContacted) {
+      cards.push({ label: "Contacted", value: contactedCount.toLocaleString("en-IN") });
+    }
+    cards.push(
       { label: "Won", value: closedWonCount.toLocaleString("en-IN") },
       { label: "Lost", value: closedLostCount.toLocaleString("en-IN") },
-    ];
+    );
     return cards;
   };
 
@@ -1043,8 +1072,8 @@ function DashboardContent() {
   // Calculate display KPIs dynamically based on filtered rows (strictly 4 tabs: Total Leads, Active Leads, Closed Won, Closed Lost)
   const displayKpis = React.useMemo(() => {
     if (!sheetData) return [];
-    return totalCards(filteredRows);
-  }, [filteredRows, sheetData]);
+    return totalCards(filteredRows, { splitContacted: tab === "active_leads" });
+  }, [filteredRows, sheetData, tab]);
 
   // Dashboard "Lead Overview" KPIs: Total/Active/Won/Lost combined across all 4 channels
   // (Inbound + Outbound + PR + Government), reusing the same combined dataset as the Revenue chart
@@ -1055,7 +1084,10 @@ function DashboardContent() {
 
   const tableRows = React.useMemo(() => {
     if (selectedKpiTab === "Active Leads") {
-      return filteredRows.filter(r => getLeadCategory(r) === "active");
+      return filteredRows.filter(r => getLeadCategory(r) === "active" && !(tab === "active_leads" && isLeadContactedStage(r)));
+    }
+    if (selectedKpiTab === "Contacted") {
+      return filteredRows.filter(r => getLeadCategory(r) === "active" && isLeadContactedStage(r));
     }
     // These must match the card labels in totalCards, because clicking a card selects its label.
     if (selectedKpiTab === "Won") {
@@ -1065,7 +1097,7 @@ function DashboardContent() {
       return filteredRows.filter(r => getLeadCategory(r) === "lost");
     }
     return filteredRows;
-  }, [filteredRows, selectedKpiTab]);
+  }, [filteredRows, selectedKpiTab, tab]);
 
   const userGraphs = summary?.graphs || [];
   const lineGraphs = userGraphs.filter(g => g.type !== "pie");
@@ -1581,8 +1613,9 @@ function DashboardContent() {
               )}
             </div>
           </div>
-          {/* Row 1: Top Metric KPI Cards (4 tabs: Total Leads, Active Leads, Closed Won, Closed Lost) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {/* Row 1: Top Metric KPI Cards (Total Leads, Active Leads, Closed Won, Closed Lost;
+              plus Contacted on Outbound, where all 5 sit in one row on wide screens) */}
+          <div className={`grid grid-cols-1 sm:grid-cols-2 ${tab === "active_leads" ? "lg:grid-cols-5" : "lg:grid-cols-4"} gap-3.5`}>
             {displayKpis.map((kpi, index) => {
               const isSelected = selectedKpiTab === kpi.label;
               return (
@@ -1631,13 +1664,13 @@ function DashboardContent() {
                 onResetKpiFilter={() => setSelectedKpiTab("Total Leads")}
                 onOpenAction={handleEditLead}
                 currentUser={currentUser}
-                requirementOptions={summary?.requirement_options || []}
+                requirementOptions={summary?.requirement_options}
                 onAddRequirementOption={handleAddRequirementOption}
-                prRequirementOptions={summary?.pr_requirement_options || []}
+                prRequirementOptions={summary?.pr_requirement_options}
                 onAddPrRequirementOption={handleAddPrRequirementOption}
-                categoryOptions={summary?.category_options || []}
+                categoryOptions={summary?.category_options}
                 onAddCategoryOption={handleAddCategoryOption}
-                cogPocOptions={summary?.cog_poc_options || []}
+                cogPocOptions={summary?.cog_poc_options}
                 onAddCogPocOption={handleAddCogPocOption}
               />
             )}

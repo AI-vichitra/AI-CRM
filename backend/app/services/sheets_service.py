@@ -572,7 +572,6 @@ def _sept_lead_from_row(columns: list, cells: list, row_num: int, changes: Optio
     s_dict.update(_without_copies(changes or {}, columns))
     values = dict(s_dict)
     s_dict.update(_sept_names(s_dict))
-    remarks = s_dict["Remarks /Updates"]
     req = s_dict.get("Requirement") or ""
     st = s_dict["Status"]
     raw_lead_status = s_dict["Stage"]
@@ -592,12 +591,11 @@ def _sept_lead_from_row(columns: list, cells: list, row_num: int, changes: Optio
         elif rls_lower in ["in conversation", "conversation"]:
             stage = "In Conversation"
         elif rls_lower in ["contacted"]:
-            derived = _derive_sept_stage(remarks, req, st, fallback="Contacted")
-            stage = derived
+            stage = "Contacted"
         else:
             stage = raw_lead_status
     else:
-        stage = _derive_sept_stage(remarks, req, st, fallback=(st if st == "Won" else "Discovery"))
+        stage = "Won" if st == "Won" else "Discovery"
 
     # If either Lead or Lead Status is Won, unify both Status and Stage to Won
     if st.lower() in ["won", "closed won"] or raw_lead_status.lower() in ["won", "closed won"]:

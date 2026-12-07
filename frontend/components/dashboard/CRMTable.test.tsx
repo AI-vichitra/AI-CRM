@@ -335,16 +335,33 @@ describe("the Requirement multi-select on each tab", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
   };
 
-  it("on PR Leads, is the multi-select with the PR list, keeping a stored value that isn't in it", async () => {
-    render(table({ currentTab: "pr_leads", rows: [herald], prRequirementOptions: ["Events"], requirementOptions: ["Podcasts"] }));
+  it("on PR Leads, is the multi-select with the PR preset list when no custom PR list is configured, keeping a stored value that isn't in it", async () => {
+    render(table({ currentTab: "pr_leads", rows: [herald], requirementOptions: ["Podcasts"] }));
 
     await openRequirement("PR, Media plan");
 
-    for (const opt of ["PR", "Video Production", "ATL", "BTL", "Recruitment and Training", "Events", "Media plan"]) {
+    for (const opt of ["PR", "Video Production", "ATL", "BTL", "Recruitment and Training", "Media plan"]) {
       expect(screen.getByRole("button", { name: opt })).toBeTruthy();
     }
     expect(screen.queryByRole("button", { name: "Branding" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Podcasts" })).toBeNull();
+  });
+
+  // A present pr_requirement_options is authoritative, even when empty - that's what makes deleting
+  // every PR preset from the Settings picker actually take effect, instead of the preset reappearing.
+  it("on PR Leads, a configured PR list replaces the presets rather than adding to them", async () => {
+    render(table({ currentTab: "pr_leads", rows: [herald], prRequirementOptions: ["Events"] }));
+
+    await openRequirement("PR, Media plan");
+
+    expect(screen.getByRole("button", { name: "Events" })).toBeTruthy();
+    // "PR" and "Media plan" are this lead's already-stored values, kept visible even though neither
+    // is in the configured list - that's the existing "don't lose a stored value" rule, unrelated here.
+    expect(screen.getByRole("button", { name: "PR" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Media plan" })).toBeTruthy();
+    for (const preset of ["Video Production", "ATL", "BTL", "Recruitment and Training"]) {
+      expect(screen.queryByRole("button", { name: preset })).toBeNull();
+    }
   });
 
   it("on PR Leads, shows a blank Requirement as blank, like the other tabs", () => {
@@ -412,5 +429,33 @@ describe("the Requirement multi-select on each tab", () => {
 
     expect(onAddPrRequirementOption).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "PR, Media plan, Video Production" })).toBeTruthy();
+  });
+});
+
+describe("the Cog POC multi-select's option list (same resolution rule as Requirement)", () => {
+  const openCogPoc = (label: string) => userEvent.click(screen.getByRole("button", { name: label }));
+  // The trigger button's own label equals the lead's stored value here ("Asha"), which would also
+  // match the panel's chip for it - scope to the open panel so the two can't be confused.
+  const panel = () => within(document.querySelector<HTMLElement>(".fixed.w-56")!);
+
+  it("falls back to the presets when cogPocOptions is absent, keeping a stored value that isn't in them", async () => {
+    render(table());
+
+    await openCogPoc("Asha");
+
+    for (const opt of ["Prachi", "Anoop", "Kanika", "Daksh", "Shaurya", "Deepakshi", "Asha"]) {
+      expect(panel().getByRole("button", { name: opt })).toBeTruthy();
+    }
+  });
+
+  it("a configured, even empty, cogPocOptions is authoritative and replaces the presets", async () => {
+    render(table({ cogPocOptions: [] }));
+
+    await openCogPoc("Asha");
+
+    for (const preset of ["Prachi", "Anoop", "Kanika", "Daksh", "Shaurya", "Deepakshi"]) {
+      expect(panel().queryByRole("button", { name: preset })).toBeNull();
+    }
+    expect(panel().getByRole("button", { name: "Asha" })).toBeTruthy(); // the lead's own stored value
   });
 });
