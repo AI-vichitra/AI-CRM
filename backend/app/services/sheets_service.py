@@ -332,6 +332,14 @@ _ALIASES = {name: names for names in _ALIAS_GROUPS for name in names}
 # If a tab has no column for one of these, it gets this one so the value isn't lost.
 _ADD_IF_MISSING = {"Follow up date", "Remarks /Updates", "POC email"}
 
+def _add_if_missing_for(tab: str) -> set:
+    """The fields this tab gets a new column for when it has none. The "Govt Tender" tab also gets one for
+    Stage: it has no Stage column of its own, so without this a Stage edit would overwrite Status instead
+    (see TenderDashboardView) or be refused outright. Other tabs keep refusing it, as before."""
+    if tab.strip().lower() == "govt tender":
+        return _ADD_IF_MISSING | {"Stage"}
+    return _ADD_IF_MISSING
+
 def _by_priority(fields: dict) -> list:
     """Edits in the order to apply them. If two change the same cell, text wins over a blank, then the earlier name."""
     return sorted(fields.items(), key=lambda edit: (bool(edit[1]), -_names_for(edit[0]).index(edit[0])))
@@ -1046,11 +1054,12 @@ def _add_missing_columns(service, sheet_id: str, tab: str, values: list, fields:
     A column is None if it has cells but no heading. If a value that must not be lost has no column, this
     raises the error. Otherwise, the rest would be saved and the user would be told it all was.
     """
+    add_if_missing = _add_if_missing_for(tab)
     columns = _tab_columns(values[0])
     new = list(dict.fromkeys(
         _names_for(field)[0] for field, value in fields.items()
         if value and field != "Lead ID" and not _columns_for(field, columns)
-        and (field not in _ALIASES or _names_for(field)[0] in _ADD_IF_MISSING)
+        and (field not in _ALIASES or _names_for(field)[0] in add_if_missing)
     ))
     if not new:
         return columns, None
@@ -1064,7 +1073,7 @@ def _add_missing_columns(service, sheet_id: str, tab: str, values: list, fields:
             body={"values": [new]}
         ).execute()
     except Exception as err:
-        if _ADD_IF_MISSING.intersection(new):
+        if add_if_missing.intersection(new):
             if isinstance(err, HttpError) and err.resp.status == 403:
                 raise  # View-only access, so the caller saves locally
             raise RuntimeError(f"A column for {', '.join(new)} couldn't be added, so nothing was saved: {err}") from err
@@ -1072,14 +1081,16 @@ def _add_missing_columns(service, sheet_id: str, tab: str, values: list, fields:
         return columns, err
     return columns + [None] * (first_free - len(columns)) + new, None
 
-def _fields_without_a_column(fields: dict, columns: list) -> list:
+def _fields_without_a_column(fields: dict, columns: list, tab: str) -> list:
     """Known fields with a value that this tab has no column for, and that _add_missing_columns never
-    creates one for (e.g. Cog POC, Stage). Any other field already has its own handling there (best
-    effort, an error, or a local save on view-only access), and a blank value loses nothing."""
+    creates one for (e.g. Cog POC, or Stage outside "Govt Tender"). Any other field already has its own
+    handling there (best effort, an error, or a local save on view-only access), and a blank value loses
+    nothing."""
+    add_if_missing = _add_if_missing_for(tab)
     return [
         name for name, value in fields.items()
         if value and name != "Lead ID" and name in _ALIASES
-        and _names_for(name)[0] not in _ADD_IF_MISSING and not _columns_for(name, columns)
+        and _names_for(name)[0] not in add_if_missing and not _columns_for(name, columns)
     ]
 
 _save_lock = threading.Lock()
@@ -1441,7 +1452,7 @@ def append_lead_row(sheet_url: str, range_name: str, lead_data: dict, tab_requir
 
         # Same check as update_lead_row: a known field with no column here, and no auto-add policy
         # of its own, would otherwise be silently dropped while the add still reports success.
-        no_column = _fields_without_a_column(clean_data, columns)
+        no_column = _fields_without_a_column(clean_data, columns, final_range)
         if no_column:
             raise RuntimeError(
                 f"This tab has no column for {', '.join(no_column)}, so nothing was saved."
@@ -1554,7 +1565,7 @@ def update_lead_row(sheet_url: str, range_name: str, row_num: int, lead_data: di
         # by _add_missing_columns above, so if this tab has none of its names as a column, every other
         # helper (_column_changes, _cells_to_write) just resolves it to no cells and says nothing - the
         # edit would silently vanish while the caller's optimistic update still shows it as saved.
-        no_column = _fields_without_a_column(fields, columns)
+        no_column = _fields_without_a_column(fields, columns, final_range)
         if no_column:
             raise RuntimeError(
                 f"This tab has no column for {', '.join(no_column)}, so nothing was saved."

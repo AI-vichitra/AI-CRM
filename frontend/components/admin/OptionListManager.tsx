@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Tag, Users, Briefcase, Megaphone, Trash2, Pencil, Plus, Loader2, ListChecks } from "lucide-react";
+import { Tag, Users, Briefcase, Megaphone, Layers, Trash2, Pencil, Plus, Loader2, ListChecks } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { Config } from "@/lib/types";
@@ -10,9 +10,15 @@ import {
   PR_REQUIREMENT_OPTIONS,
   CATEGORY_BASE_OPTIONS,
   COG_POC_OPTIONS,
+  GOVT_TENDER_STAGE_OPTIONS,
 } from "@/lib/lead-options";
 
-type ListKey = "requirement_options" | "pr_requirement_options" | "category_options" | "cog_poc_options";
+type ListKey =
+  | "requirement_options"
+  | "pr_requirement_options"
+  | "category_options"
+  | "cog_poc_options"
+  | "govt_tender_stage_options";
 
 interface ListSpec {
   key: ListKey;
@@ -72,6 +78,15 @@ const LIST_SPECS: ListSpec[] = [
     joinSeparator: " + ",
     icon: Users,
   },
+  {
+    key: "govt_tender_stage_options",
+    title: "Stage — Government/Tender",
+    description: "Scanned on the Govt Tender tab only. No other tab's Stage field is affected.",
+    presets: GOVT_TENDER_STAGE_OPTIONS,
+    tabs: ["Govt Tender"],
+    column: "Stage",
+    icon: Layers,
+  },
 ];
 
 const ALL_TABS = Array.from(new Set(LIST_SPECS.flatMap((s) => s.tabs)));
@@ -113,6 +128,7 @@ export default function OptionListManager() {
     pr_requirement_options: "",
     category_options: "",
     cog_poc_options: "",
+    govt_tender_stage_options: "",
   });
   const [rename, setRename] = useState<RenameState>(null);
   const [lastFailures, setLastFailures] = useState<Failures>(null);
@@ -308,7 +324,8 @@ export default function OptionListManager() {
           <div>
             <h3 className="text-base font-bold text-gray-900 dark:text-white tracking-wide">Option Lists</h3>
             <p className="text-xs text-gray-500 dark:text-[#888899] mt-0.5">
-              Manage the dropdown choices for Requirement, Category and Cog POC across the leads tables
+              Manage the dropdown choices for Requirement, Category and Cog POC across the leads tables,
+              and Stage on the Government/Tender tab
             </p>
           </div>
         </div>

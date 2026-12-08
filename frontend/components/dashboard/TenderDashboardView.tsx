@@ -1,8 +1,11 @@
 "use client";
 
 import React, { useState, useMemo, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { SheetData, GraphConfig } from "../../lib/types";
 import { formatDate } from "../../lib/formatDate";
+import { GOVT_TENDER_STAGE_OPTIONS } from "../../lib/lead-options";
+import { useAddNewOption, useFloatingPanel } from "./useAddNewOption";
 // The merge of main (b1c2f04) dropped this import, so every stage or status change failed
 import { withChanges } from "../../lib/shown-lead";
 // Row 2 (Tender Bid Values by Organization / Stage Distribution) is hidden below, not deleted - this
@@ -32,23 +35,269 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-export const TENDER_STAGES = [
-  "Tender Identified",
-  "Under Review",
-  "Qualification Check",
-  "Bid Decision Pending",
-  "Approved for Bidding",
-  "Proposal Preparation",
-  "Submitted",
-  "Technical Evaluation",
-  "Financial Evaluation",
-  "Won",
-  "Lost",
-] as const;
+// The base Government/Tender stage pipeline - kept here only for the Add/Edit Tender form and the
+// stats/normalization below. The table's own Stage dropdown has admin-managed additions on top of
+// this (see stageOptions/onAddStageOption), sourced from the same GOVT_TENDER_STAGE_OPTIONS constant
+// the admin's Option Lists panel edits.
+export const TENDER_STAGES = GOVT_TENDER_STAGE_OPTIONS;
 
-export type TenderStage = typeof TENDER_STAGES[number];
+export type TenderStage = string;
+
+// The table's own Status dropdown (distinct from STATUS_CHOICES below, which is the Add/Edit Tender
+// form's field and keeps its own "Active" default - unrelated to this per-row quick edit).
+export const TENDER_STATUSES = ["Won", "Lost", "Not Eligible", "Submitted", "Internal Discussion"] as const;
 
 export const TENDER_TYPES = ["Open", "Limited", "RFP", "RFQ"] as const;
+
+// Same "+ Add New..." pattern as CategorySelect and the Cog POC/Requirement multi-selects (Inbound
+// and Outbound's own add-new dropdowns in CRMTable): a popover with a text input, confirmed with a
+// second click, rather than a native option that can't collect typed text. presetOptions/onAddOption
+// are lifted to the table (see customStatusOptions below) so a status added from one row's "+ Add
+// New..." becomes pickable in every row, without changing what any other row currently has selected.
+function StatusSelect({
+  value,
+  disabled,
+  presetOptions,
+  onAddOption,
+  onChange,
+}: {
+  value: string;
+  disabled?: boolean;
+  presetOptions: string[];
+  onAddOption: (opt: string) => void;
+  onChange: (newValue: string) => void;
+}) {
+  const addNew = useAddNewOption(presetOptions, onAddOption, onChange);
+  const { triggerRef, panelRef, panelPos, computePanelPos } = useFloatingPanel<HTMLSelectElement>(
+    addNew.isAdding,
+    addNew.close
+  );
+
+  const effectiveVal = value.trim();
+  const matchedOpt = presetOptions.find((o) => o.toLowerCase() === effectiveVal.toLowerCase());
+  const selectVal = matchedOpt || effectiveVal;
+  const hasCustom = effectiveVal !== "" && !matchedOpt;
+
+  const handleSelectChange = (val: string) => {
+    if (val === "__add_new__") {
+      computePanelPos();
+      addNew.open();
+      return;
+    }
+    onChange(val);
+  };
+
+  return (
+    <div className="relative" onClick={(e) => e.stopPropagation()}>
+      <select
+        ref={triggerRef}
+        disabled={disabled}
+        value={selectVal}
+        onChange={(e) => handleSelectChange(e.target.value)}
+        className="w-full min-w-[120px] max-w-[155px] bg-white dark:bg-[#161622] text-gray-800 dark:text-gray-200 border border-gray-250 dark:border-white/10 rounded-lg px-2.5 py-1 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer shadow-xs hover:border-gray-400 dark:hover:border-white/20 transition-all"
+      >
+        <option value="">-- Status --</option>
+        {presetOptions.map((opt) => (
+          <option key={opt} value={opt}>
+            {opt}
+          </option>
+        ))}
+        {hasCustom && <option value={effectiveVal}>{effectiveVal}</option>}
+        <option value="__add_new__">+ Add New...</option>
+      </select>
+
+      {addNew.isAdding && panelPos && createPortal(
+        <>
+          <div className="fixed inset-0 z-[100]" onClick={addNew.close} />
+          <div
+            ref={panelRef}
+            className="fixed w-56 bg-white dark:bg-[#161622] border border-gray-200 dark:border-[rgba(255,255,255,0.08)] rounded-xl shadow-2xl z-[101] p-2.5"
+            style={{ top: panelPos.top, left: panelPos.left }}
+          >
+            {addNew.confirmValue ? (
+              <div className="flex flex-col gap-2">
+                <p className="text-xs text-gray-700 dark:text-gray-300">
+                  Set status to <span className="font-semibold text-gray-900 dark:text-white">&ldquo;{addNew.confirmValue}&rdquo;</span>?
+                </p>
+                {addNew.error && (
+                  <p className="text-[11px] text-rose-600 dark:text-rose-400">Couldn't save the new status. Please try again.</p>
+                )}
+                <div className="flex items-center gap-1.5 justify-end">
+                  <button
+                    type="button"
+                    onClick={addNew.close}
+                    disabled={addNew.isSaving}
+                    className="px-2 py-1 text-[10px] font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-[#1C1C2D] rounded-md cursor-pointer disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={addNew.confirm}
+                    disabled={addNew.isSaving}
+                    className="px-2 py-1 text-[10px] font-bold bg-blue-600 text-white rounded-md cursor-pointer disabled:opacity-50"
+                  >
+                    {addNew.isSaving ? "Saving..." : "Save"}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1">
+                <input
+                  autoFocus
+                  type="text"
+                  value={addNew.input}
+                  onChange={(e) => addNew.setInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addNew.startConfirm();
+                    }
+                    if (e.key === "Escape") addNew.close();
+                  }}
+                  placeholder="New status..."
+                  className="flex-1 px-2 py-1 text-xs bg-gray-50 dark:bg-[#0E0E14] border border-gray-200 dark:border-white/10 rounded-md outline-none focus:border-blue-500"
+                />
+                <button
+                  type="button"
+                  onClick={addNew.startConfirm}
+                  className="px-2 py-1 text-[10px] font-bold bg-blue-600 text-white rounded-md cursor-pointer"
+                >
+                  Add
+                </button>
+              </div>
+            )}
+          </div>
+        </>,
+        document.body
+      )}
+    </div>
+  );
+}
+
+// Same "+ Add New..." pattern as StatusSelect above, with Stage copy. presetOptions/onAddOption are
+// the admin-managed Govt Tender stage list (see stageOptions/onAddStageOption on
+// TenderDashboardView), so a stage added from one row - or from the admin's Option Lists panel -
+// becomes pickable in every row without changing what any other row currently has selected.
+function StageSelect({
+  value,
+  disabled,
+  presetOptions,
+  onAddOption,
+  onChange,
+}: {
+  value: string;
+  disabled?: boolean;
+  presetOptions: string[];
+  onAddOption?: (opt: string) => void | Promise<void>;
+  onChange: (newValue: string) => void;
+}) {
+  const addNew = useAddNewOption(presetOptions, onAddOption, onChange);
+  const { triggerRef, panelRef, panelPos, computePanelPos } = useFloatingPanel<HTMLSelectElement>(
+    addNew.isAdding,
+    addNew.close
+  );
+
+  const effectiveVal = value.trim();
+  const matchedOpt = presetOptions.find((o) => o.toLowerCase() === effectiveVal.toLowerCase());
+  const selectVal = matchedOpt || effectiveVal;
+  const hasCustom = effectiveVal !== "" && !matchedOpt;
+
+  const handleSelectChange = (val: string) => {
+    if (val === "__add_new__") {
+      computePanelPos();
+      addNew.open();
+      return;
+    }
+    onChange(val);
+  };
+
+  return (
+    <div className="relative" onClick={(e) => e.stopPropagation()}>
+      <select
+        ref={triggerRef}
+        disabled={disabled}
+        value={selectVal}
+        onChange={(e) => handleSelectChange(e.target.value)}
+        className="w-full min-w-[130px] max-w-[175px] bg-white dark:bg-[#161622] text-gray-800 dark:text-gray-200 border border-gray-250 dark:border-white/10 rounded-lg px-2.5 py-1 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer shadow-xs hover:border-gray-400 dark:hover:border-white/20 transition-all"
+      >
+        {presetOptions.map((opt) => (
+          <option key={opt} value={opt}>
+            {opt}
+          </option>
+        ))}
+        {hasCustom && <option value={effectiveVal}>{effectiveVal}</option>}
+        <option value="__add_new__">+ Add New...</option>
+      </select>
+
+      {addNew.isAdding && panelPos && createPortal(
+        <>
+          <div className="fixed inset-0 z-[100]" onClick={addNew.close} />
+          <div
+            ref={panelRef}
+            className="fixed w-56 bg-white dark:bg-[#161622] border border-gray-200 dark:border-[rgba(255,255,255,0.08)] rounded-xl shadow-2xl z-[101] p-2.5"
+            style={{ top: panelPos.top, left: panelPos.left }}
+          >
+            {addNew.confirmValue ? (
+              <div className="flex flex-col gap-2">
+                <p className="text-xs text-gray-700 dark:text-gray-300">
+                  Set stage to <span className="font-semibold text-gray-900 dark:text-white">&ldquo;{addNew.confirmValue}&rdquo;</span>?
+                </p>
+                {addNew.error && (
+                  <p className="text-[11px] text-rose-600 dark:text-rose-400">Couldn't save the new stage. Please try again.</p>
+                )}
+                <div className="flex items-center gap-1.5 justify-end">
+                  <button
+                    type="button"
+                    onClick={addNew.close}
+                    disabled={addNew.isSaving}
+                    className="px-2 py-1 text-[10px] font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-[#1C1C2D] rounded-md cursor-pointer disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={addNew.confirm}
+                    disabled={addNew.isSaving}
+                    className="px-2 py-1 text-[10px] font-bold bg-blue-600 text-white rounded-md cursor-pointer disabled:opacity-50"
+                  >
+                    {addNew.isSaving ? "Saving..." : "Save"}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1">
+                <input
+                  autoFocus
+                  type="text"
+                  value={addNew.input}
+                  onChange={(e) => addNew.setInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addNew.startConfirm();
+                    }
+                    if (e.key === "Escape") addNew.close();
+                  }}
+                  placeholder="New stage..."
+                  className="flex-1 px-2 py-1 text-xs bg-gray-50 dark:bg-[#0E0E14] border border-gray-200 dark:border-white/10 rounded-md outline-none focus:border-blue-500"
+                />
+                <button
+                  type="button"
+                  onClick={addNew.startConfirm}
+                  className="px-2 py-1 text-[10px] font-bold bg-blue-600 text-white rounded-md cursor-pointer"
+                >
+                  Add
+                </button>
+              </div>
+            )}
+          </div>
+        </>,
+        document.body
+      )}
+    </div>
+  );
+}
 
 export interface ProcessedTender extends Record<string, any> {
   _normStage: TenderStage;
@@ -66,6 +315,10 @@ interface TenderDashboardViewProps {
   onSaveLead?: (data: Record<string, any>) => Promise<Record<string, any> | undefined>;
   onDeleteLead?: (lead: Record<string, any>) => Promise<void>;
   refreshing?: boolean;
+  // null/undefined => use GOVT_TENDER_STAGE_OPTIONS (no admin override saved yet); a present list,
+  // even [], is authoritative - same convention as CRMTable's categoryOptions/onAddCategoryOption.
+  stageOptions?: string[] | null;
+  onAddStageOption?: (opt: string) => void | Promise<void>;
 }
 
 const parseDate = (val: any): Date | null => {
@@ -158,6 +411,8 @@ export default function TenderDashboardView({
   onSaveLead,
   onDeleteLead,
   refreshing = false,
+  stageOptions: stageOptionsProp,
+  onAddStageOption,
 }: TenderDashboardViewProps) {
   const [activeFilterTab, setActiveFilterTab] = useState<"all" | "eligible" | "submitted" | "urgent" | "won" | "lost">("all");
   const [searchTerm, setSearchTerm] = useState("");
@@ -170,6 +425,27 @@ export default function TenderDashboardView({
   const [editingTender, setEditingTender] = useState<Record<string, any> | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | number | null>(null);
+  // Statuses added via any row's "+ Add New...", on top of the 5 base options - shared across every
+  // row's StatusSelect so adding one in row 1 makes it pickable in row 2, without touching row 2's
+  // own selected value.
+  const [customStatusOptions, setCustomStatusOptions] = useState<string[]>([]);
+  const statusOptions = useMemo(
+    () => [...TENDER_STATUSES, ...customStatusOptions],
+    [customStatusOptions]
+  );
+  const handleAddStatusOption = useCallback((opt: string) => {
+    setCustomStatusOptions((prev) =>
+      prev.some((o) => o.toLowerCase() === opt.toLowerCase()) ? prev : [...prev, opt]
+    );
+  }, []);
+  // Admin-managed, scoped to this tab only (see lib/lead-options.ts and the admin Option Lists
+  // panel) - null/undefined (no override saved yet) falls back to the base pipeline, a present list
+  // (even []) is authoritative, same convention as CRMTable's categoryOptionsMerged.
+  const stageOptions = useMemo(
+    () => (stageOptionsProp == null ? GOVT_TENDER_STAGE_OPTIONS : stageOptionsProp),
+    [stageOptionsProp]
+  );
+  const handleAddStageOption = onAddStageOption;
 
   // Dynamic header matching from Google Sheet
   const headers = sheetData?.headers || [];
@@ -233,10 +509,11 @@ export default function TenderDashboardView({
     const hl = h.toLowerCase().trim();
     return hl === "status" || hl.includes("status") || hl === "lead status" || hl === "tender status";
   }) || "Status";
-  // The "Govt Tender" tab has no Stage column, so its stage is shown from Status and saved there. A stage
-  // saved to a column the tab doesn't have would be dropped, although the user is told it was saved.
-  const stageCol = headers.find(h => h.toLowerCase().trim() === "stage" || h.toLowerCase().includes("stage"))
-    || (headers.includes(statusCol) ? statusCol : "Stage");
+  // The "Govt Tender" tab used to have no Stage column, so its stage was shown from Status and saved
+  // there - overwriting whichever of the two was edited last. The backend now adds this tab its own
+  // Stage column the first time a stage is saved (see sheets_service._add_if_missing_for), so Stage
+  // and Status are always two distinct columns and never alias each other.
+  const stageCol = headers.find(h => h.toLowerCase().trim() === "stage" || h.toLowerCase().includes("stage")) || "Stage";
   const stateCol = headers.find(h => ["state", "location", "region", "city"].some(x => h.toLowerCase().includes(x))) || "State / Location";
   const typeCol = headers.find(h => ["tender type", "type", "lead type"].some(x => h.toLowerCase().includes(x))) || "Tender Type";
   const notesCol = headers.find(h => ["notes / remarks", "notes", "remarks", "last update", "follow-up"].some(x => h.toLowerCase().includes(x))) || "Notes / Remarks";
@@ -267,9 +544,9 @@ export default function TenderDashboardView({
   // Process tenders with normalized fields, parsed submission dates, and days remaining countdown
   const processedTenders = useMemo<ProcessedTender[]>(() => {
     return tenderRows.map(row => {
-      // The "Govt Tender" sheet has no dedicated Stage column — derive the pipeline
-      // stage from Status instead when Stage is absent.
-      const rawStage = String(row[stageCol] || row[statusCol] || "Tender Identified");
+      // Stage has its own column now (see stageCol above) and must not be derived from Status - a
+      // tender that was never given a stage just starts at the first pipeline step.
+      const rawStage = String(row[stageCol] || "Tender Identified");
       const normStage = normalizeTenderStage(rawStage);
       
       const subDate = parseDate(row[submissionDateCol]);
@@ -379,7 +656,7 @@ export default function TenderDashboardView({
 
 
 
-  const handleUpdateStage = async (tender: Record<string, any>, newStage: TenderStage) => {
+  const handleUpdateStage = async (tender: Record<string, any>, newStage: string) => {
     if (!onSaveLead) return;
     const rowNum = tender["_row_num"];
     if (!rowNum) {
@@ -783,13 +1060,18 @@ export default function TenderDashboardView({
                   const tenderId = tender[idCol] ? String(tender[idCol]) : "—";
                   const client = String(tender[clientCol] || tender["Client"] || tender["Organization"] || tender["Company"] || "—");
                   const dateOfEntry = tender[dateOfEntryCol] || tender["Date of Entry"] || tender["Publish Date"] || tender["Date"] || "—";
-                  const tenderName = String(tender[nameCol] || tender["Tender Name"] || "Unnamed Tender");
+                  // Just nameCol (Requirement, usually) - "Tender Name" is its own CRM column (Client, see
+                  // clientCol), so it must not leak in here as a fallback when Requirement is blank.
+                  const tenderName = String(tender[nameCol] || "").trim() || "—";
                   const tenderLink = webLink(tender[linkCol]);
                   const category = String(tender[categoryCol] || tender["Category"] || tender["Type of Project"] || "—");
                   const rawVal = tender[valueCol];
                   const submissionDate = tender[submissionDateCol] || tender["Submission Date"] || tender["Last Submission Date"] || tender["Deadline"] || "—";
                   const bidOpeningDate = tender[bidOpeningDateCol] || tender["Bid Opening Date"] || tender["Follow up date"] || "—";
-                  const stage = tender._normStage;
+                  // The raw value, not tender._normStage (which coerces free text into one of the
+                  // fixed pipeline stages for stats/filtering) - so a custom stage someone typed in
+                  // keeps showing as itself here, the same way Status's raw value does.
+                  const stage = String(tender[stageCol] || "Tender Identified");
                   const statusVal = String(tender[statusCol] || tender["Status"] || tender["Lead Status"] || "").trim();
                   const daysRemaining = tender._daysRemaining;
                   const isOverdue = tender._isOverdue;
@@ -894,38 +1176,24 @@ export default function TenderDashboardView({
 
                       {/* 9. Stage */}
                       <td className="py-3 px-4 whitespace-nowrap">
-                        <select
+                        <StageSelect
                           disabled={updatingId === rowNum}
                           value={stage}
-                          onChange={(e) => handleUpdateStage(tender, e.target.value as TenderStage)}
-                          className="w-full min-w-[130px] max-w-[175px] bg-white dark:bg-[#161622] text-gray-800 dark:text-gray-200 border border-gray-250 dark:border-white/10 rounded-lg px-2.5 py-1 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer shadow-xs hover:border-gray-400 dark:hover:border-white/20 transition-all"
-                        >
-                          {TENDER_STAGES.map(s => (
-                            <option key={s} value={s}>{s}</option>
-                          ))}
-                        </select>
+                          presetOptions={stageOptions}
+                          onAddOption={handleAddStageOption}
+                          onChange={(newStage) => handleUpdateStage(tender, newStage)}
+                        />
                       </td>
 
                       {/* 10. Status */}
                       <td className="py-3 px-4 whitespace-nowrap">
-                        <select
+                        <StatusSelect
                           disabled={updatingId === rowNum}
                           value={statusVal || ""}
-                          onChange={(e) => handleUpdateStatus(tender, e.target.value)}
-                          className="w-full min-w-[120px] max-w-[155px] bg-white dark:bg-[#161622] text-gray-800 dark:text-gray-200 border border-gray-250 dark:border-white/10 rounded-lg px-2.5 py-1 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer shadow-xs hover:border-gray-400 dark:hover:border-white/20 transition-all"
-                        >
-                          <option value="">-- Status --</option>
-                          <option value="Hot">Hot</option>
-                          <option value="Warm">Warm</option>
-                          <option value="Cold">Cold</option>
-                          <option value="Active">Active</option>
-                          <option value="Pending">Pending</option>
-                          <option value="Won">Won</option>
-                          <option value="Lost">Lost</option>
-                          {statusVal && !["hot", "warm", "cold", "active", "pending", "won", "lost"].includes(statusVal.toLowerCase()) && (
-                            <option value={statusVal}>{statusVal}</option>
-                          )}
-                        </select>
+                          presetOptions={statusOptions}
+                          onAddOption={handleAddStatusOption}
+                          onChange={(newStatus) => handleUpdateStatus(tender, newStatus)}
+                        />
                       </td>
                     </tr>
                   );

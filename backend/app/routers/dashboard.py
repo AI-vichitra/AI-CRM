@@ -169,6 +169,7 @@ def get_summary(bypass_cache: bool = False):
         "pr_requirement_options": cfg.get("pr_requirement_options"),
         "category_options": cfg.get("category_options"),
         "cog_poc_options": cfg.get("cog_poc_options"),
+        "govt_tender_stage_options": cfg.get("govt_tender_stage_options"),
     }
 
 

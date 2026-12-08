@@ -24,6 +24,7 @@ class ConfigUpdate(BaseModel):
     pr_requirement_options: Optional[List[str]] = None
     category_options: Optional[List[str]] = None
     cog_poc_options: Optional[List[str]] = None
+    govt_tender_stage_options: Optional[List[str]] = None
 
 @router.get("")
 @router.get("/")

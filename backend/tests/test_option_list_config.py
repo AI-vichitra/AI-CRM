@@ -1,10 +1,11 @@
 """
-The four option-list config keys (requirement_options, pr_requirement_options, category_options,
-cog_poc_options) follow a different rule than the rest of the settings file: a present key -- even an
-empty list -- is authoritative, and only a genuinely absent key falls back to the frontend's hardcoded
-presets. That's what makes deleting every option possible. run_startup_migrations() seeds each key from
-its presets once per install, so existing settings files keep showing what they already showed before
-this rule existed, without undoing a deliberate later deletion.
+The five option-list config keys (requirement_options, pr_requirement_options, category_options,
+cog_poc_options, govt_tender_stage_options) follow a different rule than the rest of the settings
+file: a present key -- even an empty list -- is authoritative, and only a genuinely absent key falls
+back to the frontend's hardcoded presets. That's what makes deleting every option possible.
+run_startup_migrations() seeds each key from its presets once per install, so existing settings files
+keep showing what they already showed before this rule existed, without undoing a deliberate later
+deletion.
 """
 import json
 from pathlib import Path
@@ -20,7 +21,10 @@ def test_a_key_the_file_never_had_is_absent_from_load_config_not_defaulted_to_em
 
     loaded = config_service.load_config()
 
-    for key in ("requirement_options", "pr_requirement_options", "category_options", "cog_poc_options"):
+    for key in (
+        "requirement_options", "pr_requirement_options", "category_options", "cog_poc_options",
+        "govt_tender_stage_options",
+    ):
         assert key not in loaded
 
 
@@ -40,6 +44,7 @@ def test_the_migration_seeds_every_preset_into_a_fresh_install():
     assert loaded["category_options"] == ["Project", "Retainer"]
     assert "Social Media" in loaded["requirement_options"]
     assert "Prachi" in loaded["cog_poc_options"]
+    assert "Tender Identified" in loaded["govt_tender_stage_options"]
 
 
 def test_the_migration_keeps_an_existing_custom_value_alongside_the_presets():
