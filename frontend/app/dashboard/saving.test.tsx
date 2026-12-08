@@ -433,7 +433,7 @@ describe("only sends what the user changed", () => {
       expect(server[GOVT]).toMatchObject([{ Requirement: "New app", "Tender Name": "City Council" }]);
     });
 
-    it("when the stage is changed in its details, and then changed back, it's saved as the Status", async () => {
+    it("when the stage is changed in its details, and then changed back, it's saved to its own Stage column", async () => {
       const { saves, user } = await open("tenders", { [GOVT]: [tender()] }, GOVT_TENDER_HEADERS);
       await user.click(await screen.findByTitle("Open Tender Detail Page"));
 
@@ -442,7 +442,8 @@ describe("only sends what the user changed", () => {
         expect(await screen.findByText(`Tender stage updated to "${stage}"`)).toBeTruthy();
       }
 
-      expect(saves).toEqual([{ Status: "Under Review" }, { Status: "Tender Identified" }]);
+      // Stage has its own column now, even though this tab started without one - it never touches Status.
+      expect(saves).toEqual([{ Stage: "Under Review" }, { Stage: "Tender Identified" }]);
     });
 
     it("when the tender form is saved without changes after its stage was changed", async () => {
@@ -455,16 +456,30 @@ describe("only sends what the user changed", () => {
       await user.click(screen.getByRole("button", { name: "Save Tender" }));
 
       expect(await screen.findByText("Tender saved successfully")).toBeTruthy();
-      expect(saves).toEqual([{ Status: "Under Review" }, {}]);
+      expect(saves).toEqual([{ Stage: "Under Review" }, {}]);
     });
 
-    it("when the status is changed in the table", async () => {
+    it("when the status is changed in the table, the stage is left alone", async () => {
       const { saves, user } = await open("tenders", { [GOVT]: [tender()] }, GOVT_TENDER_HEADERS);
       const row = (await screen.findByTitle("Open Tender Detail Page")).closest("tr")!;
 
-      await user.selectOptions(within(row).getAllByRole("combobox")[1], "Hot");
+      await user.selectOptions(within(row).getAllByRole("combobox")[1], "Internal Discussion");
 
-      await waitFor(() => expect(saves).toEqual([{ Status: "Hot" }]));
+      await waitFor(() => expect(saves).toEqual([{ Status: "Internal Discussion" }]));
+    });
+
+    it("stage and status update independently, each to its own column, in either order", async () => {
+      const { saves, user } = await open("tenders", { [GOVT]: [tender()] }, GOVT_TENDER_HEADERS);
+      const row = (await screen.findByTitle("Open Tender Detail Page")).closest("tr")!;
+      const [stage, status] = within(row).getAllByRole("combobox");
+
+      await user.selectOptions(stage, "Won");
+      await waitFor(() => expect(saves).toEqual([{ Stage: "Won" }]));
+      expect((status as HTMLSelectElement).value).toBe("Active");
+
+      await user.selectOptions(status, "Internal Discussion");
+      await waitFor(() => expect(saves).toEqual([{ Stage: "Won" }, { Status: "Internal Discussion" }]));
+      expect((stage as HTMLSelectElement).value).toBe("Won");
     });
 
     it("when a tender is deleted, only its row in its own tab", async () => {

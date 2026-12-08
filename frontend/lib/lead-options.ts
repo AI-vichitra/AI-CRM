@@ -57,3 +57,20 @@ export const COG_POC_OPTIONS = [
 
 // Category ("Type of Project") has no tab-specific list like Requirement does -- one list, every tab.
 export const CATEGORY_BASE_OPTIONS = ["Project", "Retainer"];
+
+// The Government/Tender tab's own Stage pipeline - scoped to that tab only (see the admin Option
+// Lists panel and TenderDashboardView). Unrelated to STAGE_OPTIONS above, which is Active/Internal/PR
+// Leads' Stage field.
+export const GOVT_TENDER_STAGE_OPTIONS = [
+  "Tender Identified",
+  "Under Review",
+  "Qualification Check",
+  "Bid Decision Pending",
+  "Approved for Bidding",
+  "Proposal Preparation",
+  "Submitted",
+  "Technical Evaluation",
+  "Financial Evaluation",
+  "Won",
+  "Lost",
+];

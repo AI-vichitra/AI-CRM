@@ -28,6 +28,7 @@ import {
   PR_REQUIREMENT_OPTIONS,
   CATEGORY_BASE_OPTIONS,
   COG_POC_OPTIONS,
+  GOVT_TENDER_STAGE_OPTIONS,
 } from "../../lib/lead-options";
 import { toast } from "sonner";
 import { RefreshCw, Search, Bell, X, AlertCircle, Eye, EyeOff } from "lucide-react";
@@ -460,6 +461,25 @@ function DashboardContent() {
     } catch (err) {
       // The save failed, so the new Cog POC must not look saved anywhere in the UI.
       setSummary((prev) => (prev ? { ...prev, cog_poc_options: previous } : prev));
+      throw err;
+    }
+  };
+
+  const handleAddGovtTenderStageOption = async (opt: string) => {
+    if (!summary) return;
+    const previous = summary.govt_tender_stage_options ?? GOVT_TENDER_STAGE_OPTIONS;
+    const updated = [...previous, opt];
+    setSummary({
+      ...summary,
+      govt_tender_stage_options: updated,
+    });
+    try {
+      await api.updateConfig({
+        govt_tender_stage_options: updated,
+      });
+    } catch (err) {
+      // The save failed, so the new stage must not look saved anywhere in the UI.
+      setSummary((prev) => (prev ? { ...prev, govt_tender_stage_options: previous } : prev));
       throw err;
     }
   };
@@ -1218,6 +1238,8 @@ function DashboardContent() {
           onSaveLead={saveLead}
           onDeleteLead={handleDeleteLead}
           refreshing={refreshing}
+          stageOptions={summary?.govt_tender_stage_options}
+          onAddStageOption={handleAddGovtTenderStageOption}
         />
       ) : tab === "help" ? (
         <div className="space-y-6">

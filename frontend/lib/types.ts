@@ -30,6 +30,7 @@ export interface Config {
   pr_requirement_options?: string[];
   category_options?: string[];
   cog_poc_options?: string[];
+  govt_tender_stage_options?: string[];
 }
 
 export interface GraphConfig {
@@ -56,6 +57,7 @@ export interface DashboardSummary {
   pr_requirement_options?: string[] | null;
   category_options?: string[] | null;
   cog_poc_options?: string[] | null;
+  govt_tender_stage_options?: string[] | null;
 }
 
 export interface Conversation {

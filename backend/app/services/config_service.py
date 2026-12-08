@@ -12,11 +12,12 @@ DEFAULT_CONFIG = {
     "report_recipients": [],     # List of emails to receive daily summary at 10:00 AM IST
     "mandatory_columns": [],     # List of column names that are mandatory in lead forms
     "outbound_sources": ["LinkedIn"], # List of lead sources classified as Outbound (others are Inbound)
-    # requirement_options, pr_requirement_options, category_options and cog_poc_options are deliberately
-    # NOT defaulted here: for these four, whether the key is present in the stored file is itself the
-    # signal. Present (even []) means the admin's picker list is authoritative; absent means "use the
-    # hardcoded presets", which is what callers fall back to when load_config() omits the key. Defaulting
-    # them here would make every install "present", so a deliberately emptied list could never stay empty.
+    # requirement_options, pr_requirement_options, category_options, cog_poc_options and
+    # govt_tender_stage_options are deliberately NOT defaulted here: for these five, whether the key is
+    # present in the stored file is itself the signal. Present (even []) means the admin's picker list
+    # is authoritative; absent means "use the hardcoded presets", which is what callers fall back to
+    # when load_config() omits the key. Defaulting them here would make every install "present", so a
+    # deliberately emptied list could never stay empty.
 }
 
 # Kept in sync with the preset constants in frontend/lib/lead-options.ts (and CRMTable.tsx's
@@ -31,6 +32,13 @@ _OPTION_LIST_PRESETS = {
     "pr_requirement_options": ["PR", "Video Production", "ATL", "BTL", "Recruitment and Training"],
     "category_options": ["Project", "Retainer"],
     "cog_poc_options": ["Prachi", "Anoop", "Kanika", "Daksh", "Shaurya", "Deepakshi"],
+    # Scoped to the "Govt Tender" tab only (see TenderDashboardView's stageOptions/onAddStageOption) -
+    # unrelated to any other tab's Stage field.
+    "govt_tender_stage_options": [
+        "Tender Identified", "Under Review", "Qualification Check", "Bid Decision Pending",
+        "Approved for Bidding", "Proposal Preparation", "Submitted", "Technical Evaluation",
+        "Financial Evaluation", "Won", "Lost",
+    ],
 }
 
 _SEED_OPTION_LISTS_MIGRATION = "seed_option_lists_v1"

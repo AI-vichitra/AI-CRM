@@ -106,6 +106,39 @@ def test_a_tender_is_not_added_to_another_tab_when_the_tab_is_missing(use_sheet,
     assert sheets.tabs == before
 
 
+def test_a_stage_edit_adds_its_own_column_without_touching_status(use_sheet, load, save):
+    """Unlike other tabs (see test_a_known_field_the_tab_has_no_column_for_is_refused), the "Govt Tender" tab
+    gets a Stage column of its own the first time a stage is saved, purely additively - every other column
+    and cell, including Status, is left exactly as it was."""
+    sheets = use_sheet(sheet_tabs())
+    before = copy.deepcopy(sheets.tabs)
+
+    response = save(tender(load, "Metro Rail Corp"), Stage="Won")
+
+    assert response.status_code == 200, response.text
+    assert others(sheets.tabs) == others(before)
+    assert sheets.tabs[GOVT][0] == [*before[GOVT][0], "Stage"]
+    assert sheets.tabs[GOVT][1] == [*before[GOVT][1], "Won"]
+    assert sheets.tabs[GOVT][2] == before[GOVT][2]
+    # Status is untouched by the Stage edit.
+    assert tender(load, "Metro Rail Corp")["Status"] == "Submitted"
+
+
+def test_once_a_stage_column_exists_stage_and_status_update_independently(use_sheet, load, save):
+    tabs = sheet_tabs()
+    tabs[GOVT][0] = [*tabs[GOVT][0], "Stage"]
+    tabs[GOVT][1] = [*tabs[GOVT][1], "Technical Evaluation"]
+    sheets = use_sheet(tabs)
+
+    assert save(tender(load, "Metro Rail Corp"), Status="Won").status_code == 200
+    metro = tender(load, "Metro Rail Corp")
+    assert (metro["Status"], metro["Stage"]) == ("Won", "Technical Evaluation")
+
+    assert save(metro, Stage="Lost").status_code == 200
+    metro = tender(load, "Metro Rail Corp")
+    assert (metro["Status"], metro["Stage"]) == ("Won", "Lost")
+
+
 def test_rows_read_from_another_tab_after_a_failed_read_keep_that_tab(use_sheet, load):
     from tests.fake_sheets import http_error
 
