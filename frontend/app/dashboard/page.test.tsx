@@ -592,7 +592,6 @@ it("keeps Outbound's leads when a PR lead's save finishes after Outbound opened"
   let finishSave = () => {};
   vi.mocked(api.updateLead).mockImplementation(() => new Promise((resolve) => { finishSave = () => resolve({ ok: true }); }));
   await user.selectOptions(within(rowFor("Herald")).getAllByRole("combobox")[0], "Won");
-  await user.click(screen.getByRole("button", { name: "Save Changes (1)" }));
   await waitFor(() => expect(api.updateLead).toHaveBeenCalled());
 
   await goToScreen("active_leads");

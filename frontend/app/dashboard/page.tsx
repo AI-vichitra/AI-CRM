@@ -204,12 +204,10 @@ function DashboardContent() {
   const [searchTerm, setSearchTerm] = useState("");
   const [showAlertPanel, setShowAlertPanel] = useState(false);
   const [dateFilter, setDateFilter] = useState<DateFilterValue>({ preset: "this_month", startDate: "", endDate: "" });
-  // How many rows the table has unsaved dropdown edits for. A ref, because reloads started by older
-  // renders (after a save or delete) must see the current count.
-  const tableDirtyCount = useRef(0);
-  // A reload that was held back while the table had unsaved edits, to run once it has none.
+  const tableSaving = useRef(false);
+  const tableSaveRevision = useRef(0);
+  // Reload again if an automatic save overlapped the sheet read.
   const reloadWaiting = useRef(false);
-  const [tableDiscardToken, setTableDiscardToken] = useState(0);
   const [includeArchived, setIncludeArchived] = useState(false);
   const [selectedKpiTab, setSelectedKpiTab] = useState<string>("Total Leads");
 
@@ -234,14 +232,12 @@ function DashboardContent() {
   const leadsTabFor = (screen: string) => (screen === "pr_leads" ? "PR Leads" : "Active Leads");
 
   async function loadData(showToast = false, bypassCache = false, force = false) {
-    // Unsaved table edits are keyed by sheet row, and a reload can renumber rows (after a delete, say), which
-    // would show an edit on another lead. So reloads wait until the edits are saved or discarded. Only a
-    // screen change and Sync Now are forced, and those discard the edits first (see confirmDespiteDirtyTable).
-    if (!force && tableDirtyCount.current > 0) {
+    if (!force && tableSaving.current) {
       reloadWaiting.current = true;
       return;
     }
     reloadWaiting.current = false;
+    const saveRevision = tableSaveRevision.current;
     const leadsTab = currentTab.current;
     // Google allows 60 reads a minute, so only the screens that show tenders load them.
     const withTenders = tab === "dashboard" || tab === "tenders";
@@ -257,6 +253,14 @@ function DashboardContent() {
       ]);
       // Opening another screen starts its own load, so this reply must not replace that screen's leads.
       if (leadsTab !== currentTab.current) return;
+      if (!force && tableSaving.current) {
+        reloadWaiting.current = true;
+        return;
+      }
+      if (saveRevision !== tableSaveRevision.current) {
+        void loadData(showToast, true);
+        return;
+      }
       hasLoaded.current = true;
       // The server answers with saved local leads and an error when the sheet can't be read. Those must not
       // replace this tab's leads that are already on screen.
@@ -334,27 +338,21 @@ function DashboardContent() {
     loadData(false, false, true);
   }, [tab]);
 
-  const handleTableDirtyCount = (count: number) => {
-    tableDirtyCount.current = count;
-    if (count === 0 && reloadWaiting.current) loadData(false, true);
+  const handleTableSavingChange = (saving: boolean) => {
+    tableSaving.current = saving;
+    tableSaveRevision.current += 1;
+    if (!saving && reloadWaiting.current) void loadData(false, true);
   };
 
-  // Before Sync Now, a date range change or leaving the screen. With unsaved table edits, it asks first,
-  // and discards them if the user goes ahead. Returns whether to go ahead.
-  const confirmDespiteDirtyTable = (action: string) => {
-    const count = tableDirtyCount.current;
-    if (count === 0) return true;
-    if (!window.confirm(`${action} will discard your unsaved changes to ${count} ${count === 1 ? "lead" : "leads"}. Continue?`)) {
-      return false;
-    }
-    tableDirtyCount.current = 0;
-    setTableDiscardToken((token) => token + 1);
-    return true;
+  const requireTableSavesComplete = () => {
+    if (!tableSaving.current) return true;
+    toast.info("Lead changes are saving. Try again in a moment.");
+    return false;
   };
 
   const handleRefresh = async () => {
     setRefreshing(true);
-    await loadData(true, true, true);
+    await loadData(true, true);
   };
 
   const handleLoadMock = async () => {
@@ -525,6 +523,7 @@ function DashboardContent() {
   };
 
   const handleDeleteLead = async (row: Record<string, any>) => {
+    if (!requireTableSavesComplete()) return;
     const rowNum = row._row_num;
     if (!rowNum) {
       toast.error("Invalid lead row index");
@@ -565,7 +564,7 @@ function DashboardContent() {
       if (targetRowNum) {
         const updated = leadAfterSave(leadDataInput, await api.updateLead(targetRowNum, leadDataInput, targetTabRange));
         shown = updated;
-        // The reload below waits while the table has unsaved edits on other leads, so the table shows this save now.
+        // Show this save immediately, even if the reload waits for another lead's automatic save.
         setSheetData((prev) => prev && {
           ...prev,
           rows: prev.rows.map((r) =>
@@ -637,11 +636,7 @@ function DashboardContent() {
     }
   };
 
-  // Called once per dirty row by CRMTable's Save Changes button - `fields` holds every dropdown field
-  // the user changed on that row (Stage, Status, Category, Requirement, Cog POC, ...), so two edits to
-  // one row before saving are one call, not two. No toast and no reload here: CRMTable shows one
-  // aggregate toast for the whole batch, and reloading mid-batch could overwrite other rows still
-  // pending in the same save - the row's own fresh state from the server response is applied directly.
+  // Apply the server's saved row directly so other dropdown saves can keep running.
   const handleSaveRowChanges = async (row: Record<string, any>, fields: Record<string, string>) => {
     const rowNum = row._row_num;
     if (!rowNum) throw new Error("Invalid lead row index");
@@ -1159,7 +1154,7 @@ function DashboardContent() {
 
   return (
     <DashboardShell
-      onBeforeNavigate={() => confirmDespiteDirtyTable("Leaving this page")}
+      onBeforeNavigate={requireTableSavesComplete}
     >
       {cantLoad ? (
         <div className="flex flex-col items-center justify-center py-24 gap-4">
@@ -1556,10 +1551,7 @@ function DashboardContent() {
               {sheetData && (
                 <DateRangeFilter
                   value={dateFilter}
-                  onChange={(val) => {
-                    if (confirmDespiteDirtyTable("Changing the date range"))
-                      setDateFilter(val);
-                  }}
+                  onChange={setDateFilter}
                 />
               )}
             </div>
@@ -1605,8 +1597,7 @@ function DashboardContent() {
 
                   <button
                     onClick={() => {
-                      if (confirmDespiteDirtyTable("Syncing now"))
-                        handleRefresh();
+                      if (requireTableSavesComplete()) handleRefresh();
                     }}
                     disabled={refreshing}
                     className="p-1.5 bg-white dark:bg-[rgba(255,255,255,0.03)] hover:bg-gray-55 dark:hover:bg-[rgba(255,255,255,0.08)] border border-gray-200 dark:border-[rgba(255,255,255,0.06)] text-gray-700 dark:text-white hover:text-emerald-600 dark:hover:text-emerald-400 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 text-xs font-sans"
@@ -1678,8 +1669,7 @@ function DashboardContent() {
                 onEdit={!sheetData?.is_mock ? handleEditLead : undefined}
                 onDelete={!sheetData?.is_mock ? handleDeleteLead : undefined}
                 onSaveRowChanges={!sheetData?.is_mock ? handleSaveRowChanges : undefined}
-                onDirtyCountChange={handleTableDirtyCount}
-                discardToken={tableDiscardToken}
+                onSavingChange={handleTableSavingChange}
                 isTenderDashboard={isTendersTab}
                 currentTab={tab}
                 activeKpiFilter={selectedKpiTab}
