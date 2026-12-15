@@ -39,15 +39,8 @@ interface CRMTableProps {
   onSearchChange?: (val: string) => void;
   onEdit?: (row: Record<string, any>) => void;
   onDelete?: (row: Record<string, any>) => void;
-  // Saves every dirty field of one row in a single call - the Save Changes button calls this once
-  // per dirty row, not once per field, so editing two fields of one row before saving is one write.
-  // Resolves to the lead as saved, so an edit window opened right after shows the server's values.
   onSaveRowChanges?: (row: Record<string, any>, fields: Record<string, string>) => Promise<Record<string, any> | void>;
-  // Lets the page gate its own actions (tab switch, date filter, Sync Now, beforeunload) on whether
-  // this table currently has unsaved edits - the count is of dirty ROWS, matching the Save button.
-  onDirtyCountChange?: (count: number) => void;
-  // Changing this discards every unsaved edit.
-  discardToken?: number;
+  onSavingChange?: (saving: boolean) => void;
   isTenderDashboard?: boolean;
   currentTab?: string;
   activeKpiFilter?: string;
@@ -242,8 +235,7 @@ export default function CRMTable({
   onEdit,
   onDelete,
   onSaveRowChanges,
-  onDirtyCountChange,
-  discardToken,
+  onSavingChange,
   isTenderDashboard,
   currentTab,
   activeKpiFilter,
@@ -262,210 +254,80 @@ export default function CRMTable({
   const [localSearchTerm, setLocalSearchTerm] = useState("");
   const [isManagerOpen, setIsManagerOpen] = useState(false);
 
-  // Dropdown edits (Stage, Status, Category, Requirement, Cog POC) are local-only until Save Changes
-  // is clicked - nothing is written to the sheet on every click. Keyed by field, not row index, so a
-  // re-sort or filter change can never misapply an edit to the wrong row: every sheet tab numbers its
-  // own rows, so a row number alone can match leads on several tabs - both are needed in the key.
-  const [dirty, setDirty] = useState<Record<string, { row: Record<string, any>; col: string; value: string }>>({});
-  // Keyed by row, not field: a save is one call per row (see onSaveRowChanges), so success/failure is
-  // row-grained too.
-  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
-  const [isSavingAll, setIsSavingAll] = useState(false);
-  // Fields whose save is running. Until it lands, the row still holds the old value, so choosing that
-  // value again is a real change, not a return to what's saved.
-  const savingKeys = useRef(new Set<string>());
+  const [cellEdits, setCellEdits] = useState<Record<string, { value?: string; error?: string }>>({});
+  const [isSaving, setIsSaving] = useState(false);
+  const rowSaves = useRef(new Map<string, Promise<Record<string, any>>>());
 
-  const getFieldKey = (row: Record<string, any>, col: string) => `${row._sheet_tab}_${row._row_num}_${col}`;
   const getRowKey = (row: Record<string, any>) => `${row._sheet_tab}_${row._row_num}`;
+  const getFieldKey = (row: Record<string, any>, col: string) => `${getRowKey(row)}_${col}`;
 
-  const handleDropdownChange = (row: Record<string, any>, col: string, newValue: string) => {
-    const key = getFieldKey(row, col);
-    const original = String(getRowVal(row, col) ?? "");
-    setDirty(prev => {
-      const next = { ...prev };
-      if (newValue === original && !savingKeys.current.has(key)) {
-        // Back to what's actually saved - nothing left to save for this field.
-        delete next[key];
-      } else {
-        next[key] = { row, col, value: newValue };
-      }
-      return next;
-    });
-    // A fresh edit is a fresh attempt - an earlier failed save of this row no longer describes it.
-    setRowErrors(prev => {
-      const rowKey = getRowKey(row);
-      if (!(rowKey in prev)) return prev;
-      const next = { ...prev };
-      delete next[rowKey];
-      return next;
-    });
-  };
-
-  const getEffectiveVal = (row: Record<string, any>, col: string) => {
-    const key = getFieldKey(row, col);
-    if (dirty[key] !== undefined) return dirty[key].value;
-    return String(getRowVal(row, col) ?? "");
-  };
-
-  // Groups dirty fields by row, since Save writes one row (all of its dirty fields together) per call.
-  const dirtyByRow = React.useMemo(() => {
-    const map = new Map<string, { row: Record<string, any>; fields: Record<string, string> }>();
-    Object.values(dirty).forEach(({ row, col, value }) => {
-      const key = getRowKey(row);
-      const entry = map.get(key) || { row, fields: {} as Record<string, string> };
-      entry.fields[col] = value;
-      map.set(key, entry);
-    });
-    return map;
-  }, [dirty]);
-  const dirtyRowCount = dirtyByRow.size;
-
-  useEffect(() => {
-    onDirtyCountChange?.(dirtyRowCount);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dirtyRowCount]);
-
-  // Leaving for a screen without this table drops its edits, and the page must not keep waiting on them.
-  const onDirtyCountChangeRef = useRef(onDirtyCountChange);
-  useEffect(() => {
-    onDirtyCountChangeRef.current = onDirtyCountChange;
-  });
-  useEffect(() => () => onDirtyCountChangeRef.current?.(0), []);
-
-  // The page bumps this after the user confirms an action (Sync Now, date range, leaving) that discards edits.
-  const [seenDiscardToken, setSeenDiscardToken] = useState(discardToken);
-  if (discardToken !== seenDiscardToken) {
-    setSeenDiscardToken(discardToken);
-    setDirty({});
-    setRowErrors({});
-  }
-
-  // Warns on a hard close/reload - the three other guards (tab switch, date filter, Sync Now) are the
-  // page's job, since those actions start outside this table.
-  useEffect(() => {
-    if (dirtyRowCount === 0) return;
-    const handler = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", handler);
-    return () => window.removeEventListener("beforeunload", handler);
-  }, [dirtyRowCount]);
-
-  const handleSaveAll = async () => {
-    if (!onSaveRowChanges || dirtyByRow.size === 0 || isSavingAll) return;
-    setIsSavingAll(true);
-    const entries = Array.from(dirtyByRow.entries());
-    entries.forEach(([, { row, fields }]) =>
-      Object.keys(fields).forEach((col) => savingKeys.current.add(getFieldKey(row, col)))
-    );
-    const results = await Promise.allSettled(
-      entries.map(([, { row, fields }]) => onSaveRowChanges(row, fields))
-    );
-    savingKeys.current.clear();
-
-    setRowErrors(prev => {
-      const next = { ...prev };
-      entries.forEach(([rowKey], i) => {
-        const result = results[i];
-        if (result.status === "fulfilled") delete next[rowKey];
-        else next[rowKey] = (result.reason as Error)?.message || "Couldn't save this row.";
-      });
-      return next;
-    });
-    // Only the rows that saved clear - a failed row keeps its dirty fields and indicator so it can be retried.
-    // A field changed again while the save was running keeps its newer, unsaved value.
-    setDirty(prev => {
-      const next = { ...prev };
-      entries.forEach(([, { row, fields }], i) => {
-        if (results[i].status !== "fulfilled") return;
-        Object.entries(fields).forEach(([col, sent]) => {
-          const key = getFieldKey(row, col);
-          if (next[key]?.value === sent) delete next[key];
-        });
-      });
-      return next;
-    });
-    setIsSavingAll(false);
-
-    const failedCount = results.filter((r) => r.status === "rejected").length;
-    const succeededCount = entries.length - failedCount;
-    if (failedCount === 0) {
-      toast.success(`Saved ${succeededCount} ${succeededCount === 1 ? "lead" : "leads"}`);
-    } else if (succeededCount === 0) {
-      toast.error(`Couldn't save ${failedCount} ${failedCount === 1 ? "lead" : "leads"} - still pending`);
-    } else {
-      toast.error(`Saved ${succeededCount}, but ${failedCount} ${failedCount === 1 ? "lead" : "leads"} failed - still pending`);
-    }
-  };
-
-  const handleDiscardAll = () => {
-    // Leads first, matching the Save Changes count; fields only as detail.
-    const leads = dirtyByRow.size;
-    const fields = Object.keys(dirty).length;
-    const detail = fields === leads ? "" : ` (${fields} fields)`;
-    if (!window.confirm(`Discard changes to ${leads} ${leads === 1 ? "lead" : "leads"}${detail}?`)) return;
-    setDirty({});
-    setRowErrors({});
-  };
-
-  // A lead with pending table edits opens in the edit window only once they're saved or discarded.
-  // Otherwise the window would show the saved values and could save over the pending ones.
-  const [blockedOpen, setBlockedOpen] = useState<{ row: Record<string, any>; open: (row: Record<string, any>) => void } | null>(null);
-  const [blockedSaving, setBlockedSaving] = useState(false);
-  const [blockedError, setBlockedError] = useState<string | null>(null);
-
-  const openEditWindow = (row: Record<string, any>, open: (row: Record<string, any>) => void) => {
-    if (!dirtyByRow.has(getRowKey(row))) {
-      open(row);
-      return;
-    }
-    setBlockedError(null);
-    setBlockedOpen({ row, open });
-  };
-
-  const forgetRowEdits = (rowKey: string, sent?: Record<string, string>) => {
-    setDirty(prev => Object.fromEntries(Object.entries(prev).filter(([, d]) =>
-      getRowKey(d.row) !== rowKey || (sent !== undefined && sent[d.col] !== d.value)
-    )));
-    setRowErrors(prev => {
-      if (!(rowKey in prev)) return prev;
-      const next = { ...prev };
-      delete next[rowKey];
-      return next;
-    });
-  };
-
-  const saveBlockedAndOpen = async () => {
-    if (!blockedOpen || !onSaveRowChanges) return;
-    const { row, open } = blockedOpen;
+  const handleDropdownChange = (row: Record<string, any>, col: string, value: string) => {
     const rowKey = getRowKey(row);
-    const entry = dirtyByRow.get(rowKey);
-    if (entry) {
-      setBlockedSaving(true);
+    const fieldKey = getFieldKey(row, col);
+    const edit = { value };
+    setCellEdits(prev => ({ ...prev, [fieldKey]: edit }));
+    if (!onSaveRowChanges) return;
+
+    const previousSave = rowSaves.current.get(rowKey);
+    // Wait for the preceding save on this lead so the next write uses the latest server values.
+    const save = (previousSave ?? Promise.resolve(row)).then(async (latestRow) => {
+      let savedRow = latestRow;
+      let error: string | undefined;
       try {
-        const saved = await onSaveRowChanges(entry.row, entry.fields);
-        forgetRowEdits(rowKey, entry.fields);
-        setBlockedOpen(null);
-        open(saved || row);
+        savedRow = (await onSaveRowChanges(latestRow, { [col]: value })) ?? { ...latestRow, [col]: value };
       } catch (err) {
-        const message = (err as Error)?.message || "Couldn't save these changes.";
-        setBlockedError(message);
-        setRowErrors(prev => ({ ...prev, [rowKey]: message }));
-      } finally {
-        setBlockedSaving(false);
+        error = (err as Error)?.message || "Couldn't save this change.";
+        toast.error(error);
       }
-      return;
+
+      setCellEdits(prev => {
+        // A newer selection stays visible while its own save is waiting.
+        if (prev[fieldKey] !== edit) return prev;
+        const next = { ...prev };
+        if (error) next[fieldKey] = { error };
+        else delete next[fieldKey];
+        return next;
+      });
+
+      if (rowSaves.current.get(rowKey) === save) {
+        rowSaves.current.delete(rowKey);
+        if (rowSaves.current.size === 0) {
+          setIsSaving(false);
+          onSavingChange?.(false);
+        }
+      }
+      return savedRow;
+    });
+    const wasIdle = rowSaves.current.size === 0;
+    rowSaves.current.set(rowKey, save);
+    if (wasIdle) {
+      setIsSaving(true);
+      onSavingChange?.(true);
     }
-    setBlockedOpen(null);
-    open(row);
   };
 
-  const discardBlockedAndOpen = () => {
-    if (!blockedOpen) return;
-    forgetRowEdits(getRowKey(blockedOpen.row));
-    setBlockedOpen(null);
-    blockedOpen.open(blockedOpen.row);
+  const getEffectiveVal = (row: Record<string, any>, col: string) =>
+    cellEdits[getFieldKey(row, col)]?.value ?? String(getRowVal(row, col) ?? "");
+
+  useEffect(() => {
+    if (!isSaving) return;
+    const warnWhileSaving = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warnWhileSaving);
+    return () => window.removeEventListener("beforeunload", warnWhileSaving);
+  }, [isSaving]);
+
+  const openEditWindow = async (row: Record<string, any>, open: (row: Record<string, any>) => void) => {
+    const rowKey = getRowKey(row);
+    let latestRow = rows.find(candidate => getRowKey(candidate) === rowKey) ?? row;
+    let save = rowSaves.current.get(rowKey);
+    while (save) {
+      latestRow = await save;
+      save = rowSaves.current.get(rowKey);
+    }
+    open(latestRow);
   };
 
   const isNumericColumn = (colName: string) => {
@@ -711,26 +573,8 @@ export default function CRMTable({
 
         {/* Right: Controls & Filters */}
         <div className="flex items-center gap-2.5 flex-wrap shrink-0">
-          {/* Batched save for dropdown edits (Stage/Status/Category/Requirement/Cog POC) */}
-          {dirtyRowCount > 0 && (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={handleSaveAll}
-                disabled={isSavingAll || !onSaveRowChanges}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-sans font-semibold rounded-lg transition-colors cursor-pointer shadow-xs disabled:opacity-60 disabled:cursor-not-allowed"
-              >
-                {isSavingAll ? "Saving..." : `Save Changes (${dirtyRowCount})`}
-              </button>
-              <button
-                type="button"
-                onClick={handleDiscardAll}
-                disabled={isSavingAll}
-                className="px-3 py-1.5 bg-white dark:bg-[#161622] hover:bg-gray-50 dark:hover:bg-[#1C1C2D] border border-gray-200 dark:border-[rgba(255,255,255,0.08)] text-gray-600 dark:text-gray-300 text-xs font-sans font-semibold rounded-lg transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-              >
-                Discard
-              </button>
-            </div>
+          {isSaving && (
+            <span role="status" className="text-xs text-gray-500 dark:text-gray-400">Saving changes...</span>
           )}
 
           {/* Type Filter */}
@@ -936,8 +780,7 @@ export default function CRMTable({
                     }
 
                     const isRight = isNumericColumn(col) && col.toLowerCase() !== "no.";
-                    const isDirtyCell = getFieldKey(row, col) in dirty;
-                    const rowError = rowErrors[getRowKey(row)];
+                    const saveError = cellEdits[getFieldKey(row, col)]?.error;
 
                     const renderCellContent = () => {
                       if (col.toLowerCase().includes("company")) {
@@ -1041,6 +884,7 @@ export default function CRMTable({
                           "Hot",
                           "Warm",
                           "Cold",
+                          "Discovery",
                         ];
                         const matchedOpt = statusOptions.find(o => o.toLowerCase() === effectiveVal.toLowerCase());
                         const selectVal = matchedOpt || effectiveVal;
@@ -1126,18 +970,13 @@ export default function CRMTable({
                           isNo ? "text-gray-400 dark:text-[#555566] font-mono" : "text-gray-800 dark:text-[#dedee5]"
                         } ${
                           isRight ? "text-right" : "text-left"
-                        } ${
-                          isDirtyCell ? "bg-amber-50 dark:bg-amber-500/10 border-l-2 border-amber-400 dark:border-amber-500" : ""
                         }`}
-                        title={isDirtyCell ? "Unsaved change" : undefined}
                       >
-                        {/* The control stays the first child either way: wrapping it only when dirty would remount it,
-                            dropping focus and closing an open multi-select after its first change. */}
                         {renderCellContent()}
-                        {isDirtyCell && rowError && (
+                        {saveError && (
                           <span className="mt-1 flex items-center gap-1 text-[10px] text-rose-600 dark:text-rose-400 font-sans font-normal">
                             <AlertCircle className="w-2.5 h-2.5 shrink-0" />
-                            <span className="truncate" title={rowError}>{rowError}</span>
+                            <span className="truncate" title={saveError}>{saveError}</span>
                           </span>
                         )}
                       </td>
@@ -1282,64 +1121,6 @@ export default function CRMTable({
         />
       )}
 
-      {blockedOpen && createPortal(
-        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/50 p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="pending-edits-title"
-            className="w-full max-w-sm bg-white dark:bg-[#161622] border border-gray-200 dark:border-[rgba(255,255,255,0.08)] rounded-2xl shadow-2xl p-5 font-sans"
-          >
-            {(() => {
-              const count = Object.keys(dirtyByRow.get(getRowKey(blockedOpen.row))?.fields || {}).length;
-              const name = String(getRowVal(blockedOpen.row, "Company") || "This lead");
-              return (
-                <>
-                  <h4 id="pending-edits-title" className="text-sm font-bold text-gray-900 dark:text-white">
-                    {name} has {count} pending {count === 1 ? "change" : "changes"}
-                  </h4>
-                  <p className="mt-1.5 text-xs text-gray-600 dark:text-gray-300">
-                    Save or discard {count === 1 ? "it" : "them"} before opening the edit window, so the window shows what&apos;s saved.
-                  </p>
-                </>
-              );
-            })()}
-            {blockedError && (
-              <p className="mt-2 flex items-center gap-1 text-[11px] text-rose-600 dark:text-rose-400">
-                <AlertCircle className="w-3 h-3 shrink-0" />
-                {blockedError}
-              </p>
-            )}
-            <div className="mt-4 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setBlockedOpen(null)}
-                disabled={blockedSaving}
-                className="px-3 py-1.5 text-xs font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-[#1C1C2D] rounded-lg cursor-pointer disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={discardBlockedAndOpen}
-                disabled={blockedSaving}
-                className="px-3 py-1.5 text-xs font-semibold border border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-[#1C1C2D] rounded-lg cursor-pointer disabled:opacity-50"
-              >
-                Discard and open
-              </button>
-              <button
-                type="button"
-                onClick={saveBlockedAndOpen}
-                disabled={blockedSaving || !onSaveRowChanges}
-                className="px-3 py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg cursor-pointer disabled:opacity-60"
-              >
-                {blockedSaving ? "Saving..." : "Save and open"}
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
     </div>
   );
 }

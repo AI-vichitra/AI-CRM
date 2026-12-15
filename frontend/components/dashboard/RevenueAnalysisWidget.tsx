@@ -162,7 +162,7 @@ export default function RevenueAnalysisWidget({ sheetData }: RevenueAnalysisWidg
 
   return (
     <div className="w-full">
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch">
         {/* Row 1, Col 1: Total Proposal Revenue */}
         <div className="py-2.5 px-3.5 rounded-2xl border border-gray-200/90 dark:border-white/10 bg-white dark:bg-[#111118] flex flex-col justify-between shadow-xs transition-all min-h-[68px]">
           <div className="flex items-center justify-between gap-2">
@@ -254,7 +254,7 @@ export default function RevenueAnalysisWidget({ sheetData }: RevenueAnalysisWidg
         </div>
 
         {/* Row 1, Col 4: Cold Leads */}
-        <div className="py-2.5 px-3.5 rounded-2xl border border-blue-200/70 dark:border-blue-900/30 bg-[#EFF6FF] dark:bg-blue-950/20 flex flex-col justify-between shadow-xs transition-all min-h-[68px]">
+        {/* <div className="py-2.5 px-3.5 rounded-2xl border border-blue-200/70 dark:border-blue-900/30 bg-[#EFF6FF] dark:bg-blue-950/20 flex flex-col justify-between shadow-xs transition-all min-h-[68px]">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 min-w-0">
               <span className="w-2 h-2 rounded-full bg-[#3B82F6] shrink-0" />
@@ -286,7 +286,7 @@ export default function RevenueAnalysisWidget({ sheetData }: RevenueAnalysisWidg
               </span>
             </div>
           </div>
-        </div>
+        </div> */}
 
         {/* Row 2, Col 1: Won Revenue */}
         {/* <div className="py-2.5 px-3.5 rounded-2xl border border-emerald-200/80 dark:border-emerald-900/30 bg-[#F0FDF4] dark:bg-emerald-950/20 flex flex-col justify-between shadow-xs transition-all min-h-[68px]">

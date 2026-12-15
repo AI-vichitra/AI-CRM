@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { toast } from "sonner";
@@ -60,269 +60,91 @@ describe("column settings", () => {
   });
 });
 
-describe("changing a lead's dropdowns in the table", () => {
+describe("automatically saving table dropdowns", () => {
   const rowFor = (company: string) => screen.getByRole("button", { name: company }).closest("tr")!;
   const stageOf = (company: string) => within(rowFor(company)).getAllByRole<HTMLSelectElement>("combobox")[0];
-  const statusOf = (company: string) => within(rowFor(company)).getAllByRole<HTMLSelectElement>("combobox")[1];
-  const saveButton = (count: number) => screen.getByRole("button", { name: `Save Changes (${count})` });
-  const noSaveButton = () => expect(screen.queryByRole("button", { name: /^Save Changes/ })).toBeNull();
 
-  it("is only shown, and marked as unsaved, until Save Changes is clicked", async () => {
-    const onSaveRowChanges = vi.fn(async () => {});
-    render(table({ onSaveRowChanges }));
-    noSaveButton();
+  it("saves the selected option and shows progress until the request finishes", async () => {
+    let finish!: () => void;
+    const onSaveRowChanges = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+    const onSavingChange = vi.fn();
+    render(table({ onSaveRowChanges, onSavingChange }));
 
     await userEvent.selectOptions(stageOf("Acme"), "Won");
 
     expect(stageOf("Acme").value).toBe("Won");
-    expect(screen.getByTitle("Unsaved change")).toBeTruthy();
-    expect(saveButton(1)).toBeTruthy();
-    expect(onSaveRowChanges).not.toHaveBeenCalled();
-  });
+    expect(onSaveRowChanges).toHaveBeenCalledWith(acme, { Stage: "Won" });
+    expect(screen.getByRole("status").textContent).toBe("Saving changes...");
+    expect(screen.queryByRole("button", { name: /Save Changes|Discard/ })).toBeNull();
+    expect(onSavingChange).toHaveBeenLastCalledWith(true);
 
-  it("saves every changed field of a lead in one call, then stops showing it as unsaved", async () => {
-    const onSaveRowChanges = vi.fn(async () => {});
-    render(table({ onSaveRowChanges }));
-    await userEvent.selectOptions(stageOf("Acme"), "Won");
-    await userEvent.selectOptions(statusOf("Acme"), "Hot");
-
-    await userEvent.click(saveButton(1));
-
-    expect(onSaveRowChanges).toHaveBeenCalledTimes(1);
-    expect(onSaveRowChanges).toHaveBeenCalledWith(expect.objectContaining({ Company: "Acme" }), { Stage: "Won", Status: "Hot" });
-    noSaveButton();
-    expect(screen.queryByTitle("Unsaved change")).toBeNull();
-    expect(toast.success).toHaveBeenCalledWith("Saved 1 lead");
-  });
-
-  it("keeps a lead that didn't save as unsaved, with its error, and saves it when clicked again", async () => {
-    let acmeFails = true;
-    const onSaveRowChanges = vi.fn(async (row: Record<string, any>) => {
-      if (row.Company === "Acme" && acmeFails) throw new Error("Sheet is busy");
-    });
-    render(table({ onSaveRowChanges, rows: [acme, globex] }));
-    await userEvent.selectOptions(stageOf("Acme"), "Won");
-    await userEvent.selectOptions(stageOf("Globex"), "Lost");
-
-    await userEvent.click(saveButton(2));
-
-    expect(onSaveRowChanges).toHaveBeenCalledTimes(2);
-    expect(stageOf("Acme").value).toBe("Won");
-    expect(within(rowFor("Acme")).getByText("Sheet is busy")).toBeTruthy();
-    expect(within(rowFor("Globex")).queryByTitle("Unsaved change")).toBeNull();
-    expect(saveButton(1)).toBeTruthy();
-    expect(toast.success).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledWith("Saved 1, but 1 lead failed - still pending");
-
-    acmeFails = false;
-    await userEvent.click(saveButton(1));
-
-    expect(onSaveRowChanges).toHaveBeenLastCalledWith(expect.objectContaining({ Company: "Acme" }), { Stage: "Won" });
-    noSaveButton();
-    expect(screen.queryByText("Sheet is busy")).toBeNull();
-  });
-
-  it("keeps a change made while Save Changes was running", async () => {
-    let finish = () => {};
-    const onSaveRowChanges = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
-    render(table({ onSaveRowChanges }));
-    await userEvent.selectOptions(stageOf("Acme"), "Won");
-    await userEvent.click(saveButton(1));
-
-    await userEvent.selectOptions(stageOf("Acme"), "Lost");
     await act(async () => finish());
-
-    expect(stageOf("Acme").value).toBe("Lost");
-    expect(saveButton(1)).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(onSavingChange.mock.calls).toEqual([[true], [false]]);
   });
 
-  it("keeps the old value as a change when it's chosen again while the new one is saving", async () => {
-    let finish = () => {};
-    const onSaveRowChanges = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+  it("saves a newer selection against the response from the preceding save", async () => {
+    let finish!: (row: Record<string, any>) => void;
+    const onSaveRowChanges = vi.fn(async () => ({})).mockImplementationOnce(
+      () => new Promise(resolve => { finish = resolve; }),
+    );
     render(table({ onSaveRowChanges }));
-    await userEvent.selectOptions(stageOf("Acme"), "Won");
-    await userEvent.click(saveButton(1));
 
+    await userEvent.selectOptions(stageOf("Acme"), "Won");
     await userEvent.selectOptions(stageOf("Acme"), "Contacted");
-    await act(async () => finish());
-
     expect(stageOf("Acme").value).toBe("Contacted");
-    await userEvent.click(saveButton(1));
-    expect(onSaveRowChanges).toHaveBeenLastCalledWith(expect.objectContaining({ Company: "Acme" }), { Stage: "Contacted" });
+    expect(onSaveRowChanges).toHaveBeenCalledTimes(1);
+
+    const saved = { ...acme, Stage: "Won", _row_version: "new" };
+    await act(async () => finish(saved));
+    expect(onSaveRowChanges).toHaveBeenLastCalledWith(saved, { Stage: "Contacted" });
   });
 
-  it("doesn't replace the dropdown when it becomes unsaved, so an open multi-select stays open", async () => {
-    render(table());
-    const stage = stageOf("Acme");
-    await userEvent.selectOptions(stage, "Won");
-    expect(stage.isConnected).toBe(true);
+  it("restores the saved value after an error and lets the user select the option again", async () => {
+    const onSaveRowChanges = vi.fn(async () => {}).mockRejectedValueOnce(new Error("Sheet is busy"));
+    render(table({ onSaveRowChanges }));
+
+    await userEvent.selectOptions(stageOf("Acme"), "Won");
+    expect(await within(rowFor("Acme")).findByText("Sheet is busy")).toBeTruthy();
+    expect(stageOf("Acme").value).toBe("Contacted");
+
+    await userEvent.selectOptions(stageOf("Acme"), "Won");
+    expect(onSaveRowChanges).toHaveBeenCalledTimes(2);
+    expect(within(rowFor("Acme")).queryByText("Sheet is busy")).toBeNull();
+  });
+
+  it("opens the edit window with the saved row when clicked during a save", async () => {
+    let finish!: (row: Record<string, any>) => void;
+    const onSaveRowChanges = vi.fn(() => new Promise<Record<string, any>>(resolve => { finish = resolve; }));
+    const onEdit = vi.fn();
+    render(table({ onSaveRowChanges, onEdit, rows: [acme, globex] }));
+
+    await userEvent.selectOptions(stageOf("Acme"), "Won");
+    await userEvent.click(within(rowFor("Acme")).getByTitle("Edit Lead"));
+    expect(onEdit).not.toHaveBeenCalled();
+
+    const saved = { ...acme, Stage: "Won" };
+    await act(async () => finish(saved));
+    expect(onEdit).toHaveBeenCalledWith(saved);
+  });
+
+  it("keeps the Requirement picker open so selections can continue during a save", async () => {
+    let finish!: (row: Record<string, any>) => void;
+    const onSaveRowChanges = vi.fn(async () => ({})).mockImplementationOnce(
+      () => new Promise(resolve => { finish = resolve; }),
+    );
+    render(table({ onSaveRowChanges }));
 
     await userEvent.click(screen.getByRole("button", { name: "PR" }));
     await userEvent.click(screen.getByRole("button", { name: "Branding" }));
+    await userEvent.click(screen.getByRole("button", { name: "Strategy" }));
+    expect(onSaveRowChanges).toHaveBeenCalledTimes(1);
 
-    expect(screen.getByRole("button", { name: "Strategy" })).toBeTruthy();
-  });
-
-  it("keeps an unsaved change when the rows are reloaded", async () => {
-    const { rerender } = render(table());
-    await userEvent.selectOptions(stageOf("Acme"), "Won");
-
-    rerender(table({ rows: [{ ...acme, Stage: "Lost" }] }));
-
-    expect(stageOf("Acme").value).toBe("Won");
-  });
-
-  it("shows the change on that lead only, not on the same row number of another tab", async () => {
-    const { rerender } = render(table());
-    await userEvent.selectOptions(stageOf("Acme"), "Won");
-
-    rerender(table({ currentTab: "pr_leads", rows: [{ ...acme, Company: "Herald", _sheet_tab: "PR Leads" }] }));
-
-    expect(stageOf("Herald").value).toBe("Contacted");
-  });
-
-  it("isn't a change once it's put back to the saved value", async () => {
-    render(table());
-    await userEvent.selectOptions(stageOf("Acme"), "Won");
-
-    await userEvent.selectOptions(stageOf("Acme"), "Contacted");
-
-    noSaveButton();
-  });
-
-  it("is undone by Discard, after confirming as many leads as Save Changes counts", async () => {
-    render(table({ rows: [acme, globex] }));
-    await userEvent.selectOptions(stageOf("Acme"), "Won");
-    await userEvent.selectOptions(statusOf("Acme"), "Hot");
-    await userEvent.selectOptions(stageOf("Globex"), "Lost");
-    expect(saveButton(2)).toBeTruthy();
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
-
-    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
-
-    expect(confirm).toHaveBeenCalledWith("Discard changes to 2 leads (3 fields)?");
-    expect(stageOf("Acme").value).toBe("Contacted");
-    noSaveButton();
-  });
-
-  it("asks about one lead without field detail when one field changed", async () => {
-    render(table());
-    await userEvent.selectOptions(stageOf("Acme"), "Won");
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-
-    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
-
-    expect(confirm).toHaveBeenCalledWith("Discard changes to 1 lead?");
-  });
-
-  it("is kept when Discard isn't confirmed", async () => {
-    render(table());
-    await userEvent.selectOptions(stageOf("Acme"), "Won");
-    vi.spyOn(window, "confirm").mockReturnValue(false);
-
-    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
-
-    expect(stageOf("Acme").value).toBe("Won");
-    expect(saveButton(1)).toBeTruthy();
-  });
-
-  it("is undone when the page asks, after the user confirmed an action that discards it", async () => {
-    const { rerender } = render(table({ discardToken: 0 }));
-    await userEvent.selectOptions(stageOf("Acme"), "Won");
-
-    rerender(table({ discardToken: 1 }));
-
-    expect(stageOf("Acme").value).toBe("Contacted");
-    noSaveButton();
-  });
-
-  describe("on a lead whose edit window is opened", () => {
-    const editLead = (company: string) => userEvent.click(within(rowFor(company)).getByTitle("Edit Lead"));
-    const dialog = () => screen.queryByRole("dialog");
-
-    it("opens straight away when that lead has no pending changes, even if another has", async () => {
-      const onEdit = vi.fn();
-      render(table({ onEdit, rows: [acme, globex] }));
-      await userEvent.selectOptions(stageOf("Acme"), "Won");
-
-      await editLead("Globex");
-
-      expect(dialog()).toBeNull();
-      expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ Company: "Globex" }));
-    });
-
-    it("doesn't open until the pending changes are saved or discarded, and Cancel keeps them", async () => {
-      const onEdit = vi.fn();
-      render(table({ onEdit }));
-      await userEvent.selectOptions(stageOf("Acme"), "Won");
-
-      await editLead("Acme");
-      expect(screen.getByRole("dialog", { name: "Acme has 1 pending change" })).toBeTruthy();
-      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-
-      expect(dialog()).toBeNull();
-      expect(onEdit).not.toHaveBeenCalled();
-      expect(stageOf("Acme").value).toBe("Won");
-    });
-
-    it("opens with the saved lead after Save and open", async () => {
-      const onEdit = vi.fn();
-      const onSaveRowChanges = vi.fn(async (row: Record<string, any>, fields: Record<string, string>) => ({ ...row, ...fields }));
-      render(table({ onEdit, onSaveRowChanges }));
-      await userEvent.selectOptions(stageOf("Acme"), "Won");
-      await editLead("Acme");
-
-      await userEvent.click(screen.getByRole("button", { name: "Save and open" }));
-
-      expect(onSaveRowChanges).toHaveBeenCalledWith(expect.objectContaining({ Company: "Acme" }), { Stage: "Won" });
-      expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ Company: "Acme", Stage: "Won" }));
-      expect(dialog()).toBeNull();
-      noSaveButton();
-    });
-
-    it("opens with what's saved after Discard and open, and only that lead's changes go", async () => {
-      const onEdit = vi.fn();
-      render(table({ onEdit, rows: [acme, globex] }));
-      await userEvent.selectOptions(stageOf("Acme"), "Won");
-      await userEvent.selectOptions(stageOf("Globex"), "Lost");
-      await editLead("Acme");
-
-      await userEvent.click(screen.getByRole("button", { name: "Discard and open" }));
-
-      expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ Company: "Acme", Stage: "Contacted" }));
-      expect(stageOf("Acme").value).toBe("Contacted");
-      expect(stageOf("Globex").value).toBe("Lost");
-      expect(saveButton(1)).toBeTruthy();
-    });
-
-    it("stays closed, with the error, when Save and open fails", async () => {
-      const onEdit = vi.fn();
-      const onSaveRowChanges = vi.fn(async () => {
-        throw new Error("Sheet is busy");
-      });
-      render(table({ onEdit, onSaveRowChanges }));
-      await userEvent.selectOptions(stageOf("Acme"), "Won");
-      await editLead("Acme");
-
-      await userEvent.click(screen.getByRole("button", { name: "Save and open" }));
-
-      expect(within(screen.getByRole("dialog")).getByText("Sheet is busy")).toBeTruthy();
-      expect(onEdit).not.toHaveBeenCalled();
-      expect(stageOf("Acme").value).toBe("Won");
-    });
-  });
-
-  it("tells the page how many leads have unsaved changes", async () => {
-    const onDirtyCountChange = vi.fn();
-    const { unmount } = render(table({ onDirtyCountChange, rows: [acme, globex] }));
-    await userEvent.selectOptions(stageOf("Acme"), "Won");
-    await userEvent.selectOptions(statusOf("Acme"), "Hot");
-    await userEvent.selectOptions(stageOf("Globex"), "Lost");
-    expect(onDirtyCountChange).toHaveBeenLastCalledWith(2);
-
-    unmount();
-
-    expect(onDirtyCountChange).toHaveBeenLastCalledWith(0);
+    const saved = { ...acme, Requirement: "PR, Branding" };
+    await act(async () => finish(saved));
+    await waitFor(() => expect(onSaveRowChanges).toHaveBeenLastCalledWith(saved, {
+      Requirement: "PR, Branding, Strategy",
+    }));
   });
 });
 
@@ -378,7 +200,6 @@ describe("the Requirement multi-select on each tab", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "ATL" }));
     await userEvent.click(document.querySelector<HTMLElement>(".fixed.inset-0")!);
-    await userEvent.click(screen.getByRole("button", { name: "Save Changes (1)" }));
 
     expect(onSaveRowChanges).toHaveBeenCalledWith(expect.objectContaining({ Company: "Herald" }), {
       Requirement: "PR, Media plan, ATL",

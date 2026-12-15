@@ -127,22 +127,23 @@ it("still shows setup on a new install", async () => {
   expect(screen.queryByText(CANT_LOAD)).toBeNull();
 });
 
-it("keeps a table edit that didn't save as unsaved, with its error, and sends it again from Save Changes", async () => {
+it("restores the previous table value on a failed save and retries when the option is selected again", async () => {
   const user = await openWithReplies(() => {});
-  const stage = () =>
-    within(screen.getByRole("button", { name: "Acme" }).closest("tr")!).getAllByRole("combobox")[0] as HTMLSelectElement;
+  const row = () => within(screen.getByRole("button", { name: "Acme" }).closest("tr")!);
+  const stage = () => row().getAllByRole<HTMLSelectElement>("combobox")[0];
   vi.mocked(api.updateLead).mockRejectedValueOnce(new Error("Save failed"));
+  const initialStage = stage().value;
 
   await user.selectOptions(stage(), "Won");
-  await user.click(screen.getByRole("button", { name: "Save Changes (1)" }));
 
-  expect(await screen.findByText("Save failed")).toBeTruthy();
-  expect(stage().value).toBe("Won");
+  expect(await row().findByText("Save failed")).toBeTruthy();
+  expect(stage().value).toBe(initialStage);
   vi.mocked(api.updateLead).mockResolvedValue({ ok: true });
-  await user.click(screen.getByRole("button", { name: "Save Changes (1)" }));
+  await user.selectOptions(stage(), "Won");
   await waitFor(() => expect(api.updateLead).toHaveBeenCalledTimes(2));
   expect(vi.mocked(api.updateLead).mock.calls[1][1]).toMatchObject({ Stage: "Won" });
-  await waitFor(() => expect(screen.queryByRole("button", { name: /^Save Changes/ })).toBeNull());
+  await waitFor(() => expect(stage().value).toBe("Won"));
+  expect(row().queryByText("Save failed")).toBeNull();
 });
 
 describe("the Retry screen never covers leads of the screen that is open", () => {

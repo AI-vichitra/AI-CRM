@@ -125,24 +125,23 @@ async function open(tab: string, tabs: Record<string, Row[]>, headers = HEADERS)
 }
 
 const rowFor = (company: string) => screen.getByRole("button", { name: company }).closest("tr")!;
-// The table's batched save, not the edit window's "Save Changes"
-const saveTable = (user: UserEvent, count = 1) => user.click(screen.getByRole("button", { name: `Save Changes (${count})` }));
-
-it("saves two changes to the same lead in the table as one save", async () => {
+it("automatically saves each change to the same lead", async () => {
   const { server, saves, user } = await open("active_leads", {
     "Active Leads": [lead({ Company: "Acme", Stage: "Contacted", Status: "Warm" })],
   });
-  const [stage, status] = within(rowFor("Acme")).getAllByRole("combobox");
+  const [stage, status, category] = within(rowFor("Acme")).getAllByRole("combobox");
   await user.selectOptions(stage, "Won");
-  await user.selectOptions(status, "Hot");
-  expect(saves).toEqual([]);
+  await user.selectOptions(status, "Discovery");
+  await user.selectOptions(category, "Retainer");
 
-  await saveTable(user);
-
-  expect(await screen.findByText("Saved 1 lead")).toBeTruthy();
-  expect(saves).toEqual([{ Stage: "Won", "Lead Status": "Won", Status: "Hot", Lead: "Hot" }]);
+  await waitFor(() => expect(saves).toEqual([
+    { Stage: "Won", "Lead Status": "Won" },
+    { Status: "Discovery", Lead: "Discovery" },
+    { "Type of Project": "Retainer" },
+  ]));
+  expect(screen.queryByRole("button", { name: /^Save Changes/ })).toBeNull();
   expect(screen.queryByText(/API error/)).toBeNull();
-  expect(server["Active Leads"]).toMatchObject([{ Stage: "Won", Status: "Hot" }]);
+  expect(server["Active Leads"]).toMatchObject([{ Stage: "Won", Status: "Discovery", "Type of Project": "Retainer" }]);
 });
 
 it("lets the edit window save again after it has saved", async () => {
@@ -319,10 +318,11 @@ describe("only sends what the user changed", () => {
     await user.selectOptions(status, "Hot");
     await user.selectOptions(stage, "Contacted");
 
-    await saveTable(user);
-
-    // The stage went back to what's saved, so only the status is sent.
-    await waitFor(() => expect(saves).toEqual([{ Status: "Hot", Lead: "Hot" }]));
+    await waitFor(() => expect(saves).toEqual([
+      { Stage: "Won", "Lead Status": "Won" },
+      { Status: "Hot", Lead: "Hot" },
+      { Stage: "Contacted", "Lead Status": "Contacted" },
+    ]));
     await waitFor(() => expect(server["Active Leads"]).toMatchObject([{ Stage: "Contacted", Status: "Hot" }]));
   });
 
@@ -357,7 +357,6 @@ describe("only sends what the user changed", () => {
 
     // The table shows the window's save at once, without waiting for the reload.
     await user.selectOptions(within(rowFor("Acme India")).getAllByRole("combobox")[0], "Won");
-    await saveTable(user);
     await waitFor(() => expect(saves).toHaveLength(2));
     releaseLoads();
 
@@ -504,19 +503,17 @@ describe("a change that wasn't saved", () => {
   const stageOf = (company: string) => within(rowFor(company)).getAllByRole("combobox")[0];
   const saveFailed = () => screen.findAllByText("Failed to fetch");
 
-  it("stays unsaved in a lead list, with its error, and is sent again by Save Changes", async () => {
+  it("restores the saved value on a lead row and retries when the option is selected again", async () => {
     const { server, saves, failedSaves, setOnline, user } = await open("active_leads", {
       "Active Leads": [lead({ Company: "Acme", Stage: "Contacted" })],
     });
     setOnline(false);
     await user.selectOptions(stageOf("Acme"), "Won");
-    await saveTable(user);
     expect(await within(rowFor("Acme")).findByText("Failed to fetch")).toBeTruthy();
     expect(failedSaves).toMatchObject([{ Stage: "Won" }]);
-    expect((stageOf("Acme") as HTMLSelectElement).value).toBe("Won");
+    expect((stageOf("Acme") as HTMLSelectElement).value).toBe("Contacted");
     setOnline(true);
-
-    await saveTable(user);
+    await user.selectOptions(stageOf("Acme"), "Won");
 
     await waitFor(() => expect(saves).toEqual([{ Stage: "Won", "Lead Status": "Won" }]));
     await waitFor(() => expect(server["Active Leads"]).toMatchObject([{ Stage: "Won" }]));
@@ -545,17 +542,15 @@ describe("a change that wasn't saved", () => {
   it.each([
     { field: "Stage", dropdown: 0, old: "Contacted", failed: "Won" },
     { field: "Status", dropdown: 1, old: "Warm", failed: "Hot" },
-  ])("in the table isn't in the edit window once discarded, so saving that window doesn't send the failed $field", async (test) => {
+  ])("in the table is rolled back, so saving the edit window does not send the failed $field", async (test) => {
     const { saves, setOnline, user } = await open("active_leads", {
       "Active Leads": [lead({ Company: "Acme", [test.field]: test.old })],
     });
     setOnline(false);
     await user.selectOptions(within(rowFor("Acme")).getAllByRole("combobox")[test.dropdown], test.failed);
-    await saveTable(user);
     await saveFailed();
     setOnline(true);
     await user.click(within(rowFor("Acme")).getByTitle("Edit Lead"));
-    await user.click(screen.getByRole("button", { name: "Discard and open" }));
     await user.click(screen.getByTitle("Edit Lead Details"));
 
     const saveButton = screen.getByRole("button", { name: "Save Changes" });
@@ -602,19 +597,17 @@ describe("a change that wasn't saved", () => {
 });
 
 describe("choosing the old value again while the first change is still being saved", () => {
-  it("is kept as unsaved in a lead list, and saved by the next Save Changes", async () => {
+  it("is saved automatically after the first change in a lead list", async () => {
     const { server, saves, hold, user } = await open("active_leads", {
       "Active Leads": [lead({ Company: "Acme", Status: "Warm" })],
     });
     const status = () => within(rowFor("Acme")).getAllByRole<HTMLSelectElement>("combobox")[1];
     const releaseSaves = hold("saves");
     await user.selectOptions(status(), "Hot");
-    await saveTable(user);
     await waitFor(() => expect(saves).toHaveLength(1));
 
     await user.selectOptions(status(), "Warm");
     releaseSaves();
-    await user.click(await screen.findByRole("button", { name: "Save Changes (1)" }));
 
     await waitFor(() => expect(saves).toEqual([{ Status: "Hot", Lead: "Hot" }, { Status: "Warm", Lead: "Warm" }]));
     await waitFor(() => expect(server["Active Leads"]).toMatchObject([{ Status: "Warm" }]));
@@ -671,8 +664,6 @@ describe("saves to the column the value was shown from", () => {
       "Active Leads": [lead({ Company: "Acme", Stage: "Proposal sent", Status: "Warm", [other]: "Different" })],
     });
     await user.selectOptions(within(rowFor("Acme")).getAllByRole("combobox")[dropdown], chosen);
-
-    await saveTable(user);
 
     await waitFor(() => expect(saves).toEqual([{ [name]: chosen }]));
   });
@@ -1204,98 +1195,54 @@ describe("a lead with several follow-up dates on Follow-Ups", () => {
   });
 });
 
-it("does not bring back a failed table edit that was changed back", async () => {
+it("keeps a failed table edit out of the next automatic save on that lead", async () => {
   const { saves, setOnline, user } = await open("active_leads", {
     "Active Leads": [lead({ Company: "Acme", Stage: "Contacted", Status: "Warm" })],
   });
   const dropdown = (index: number) => within(rowFor("Acme")).getAllByRole<HTMLSelectElement>("combobox")[index];
   setOnline(false);
   await user.selectOptions(dropdown(0), "Won");
-  await saveTable(user);
   expect(await within(rowFor("Acme")).findByText("Failed to fetch")).toBeTruthy();
   setOnline(true);
 
-  await user.selectOptions(dropdown(0), "Contacted");
-  expect(within(rowFor("Acme")).queryByText("Failed to fetch")).toBeNull();
   await user.selectOptions(dropdown(1), "Hot");
-  await saveTable(user);
 
   await waitFor(() => expect(saves).toEqual([{ Status: "Hot", Lead: "Hot" }]));
+  expect(dropdown(0).value).toBe("Contacted");
 });
 
-describe("unsaved changes in the table", () => {
+describe("while a table dropdown is saving", () => {
   const stageOf = (company: string) => within(rowFor(company)).getAllByRole<HTMLSelectElement>("combobox")[0];
 
-  it("hold back reloads until they're saved, while another lead's edit window save still shows at once", async () => {
-    const { user } = await open("active_leads", {
-      "Active Leads": [lead({ Company: "Acme", Stage: "Contacted" }), lead({ Company: "Globex", _row_num: 3 })],
-    });
-    const getSheetData = vi.spyOn(api, "getSheetData");
-    const loads = () => getSheetData.mock.calls.length;
+  it("opens the edit window with the saved value after the request finishes", async () => {
+    const { saves, hold, user } = await open("active_leads", { "Active Leads": [lead({ Company: "Acme", Stage: "Contacted" })] });
+    const releaseSaves = hold("saves");
     await user.selectOptions(stageOf("Acme"), "Won");
-    await user.click(within(rowFor("Globex")).getByTitle("Edit Lead"));
-    await user.click(screen.getByTitle("Edit Lead Details"));
-    const company = screen.getByDisplayValue("Globex");
-    await user.clear(company);
-    await user.type(company, "Globex India");
-    const loadsBefore = loads();
-    await user.click(screen.getByRole("button", { name: "Save Changes" }));
-    expect(await screen.findByText("Lead updated successfully")).toBeTruthy();
-    await user.click(screen.getByTitle("Close"));
-
-    expect(screen.getByRole("button", { name: "Globex India" })).toBeTruthy();
-    expect(stageOf("Acme").value).toBe("Won");
-    expect(loads()).toBe(loadsBefore);
-
-    await saveTable(user);
-
-    await waitFor(() => expect(loads()).toBeGreaterThan(loadsBefore));
-    expect(stageOf("Acme").value).toBe("Won");
-  });
-
-  it("must be saved or discarded before that lead's edit window opens, so the window shows them as saved", async () => {
-    const { saves, user } = await open("active_leads", { "Active Leads": [lead({ Company: "Acme", Stage: "Contacted" })] });
-    await user.selectOptions(stageOf("Acme"), "Won");
-
     await user.click(within(rowFor("Acme")).getByTitle("Edit Lead"));
-    expect(screen.getByRole("dialog", { name: "Acme has 1 pending change" })).toBeTruthy();
     expect(screen.queryByTitle("Edit Lead Details")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Save and open" }));
+
+    releaseSaves();
 
     await waitFor(() => expect(saves).toEqual([{ Stage: "Won", "Lead Status": "Won" }]));
     await user.click(await screen.findByTitle("Edit Lead Details"));
     const form = screen.getByRole("button", { name: "Save Changes" }).closest("form")!;
     expect(within(form).getByText("Stage").parentElement!.querySelector("select")!.value).toBe("Won");
-    expect(screen.queryByRole("button", { name: /^Save Changes \(/ })).toBeNull();
   });
 
   it.each([
-    { action: "Sync Now", asked: "Syncing now", act: (user: UserEvent) => user.click(screen.getByRole("button", { name: "Sync Now" })) },
-    { action: "the Inbound link", asked: "Leaving this page", act: (user: UserEvent) => user.click(screen.getByRole("link", { name: "Inbound" })) },
-  ])("ask before $action, and are kept if the user says no", async ({ asked, act }) => {
-    const { saves, user } = await open("active_leads", { "Active Leads": [lead({ Company: "Acme", Stage: "Contacted" })] });
+    { action: "Sync Now", click: (user: UserEvent) => user.click(screen.getByRole("button", { name: "Sync Now" })) },
+    { action: "the Inbound link", click: (user: UserEvent) => user.click(screen.getByRole("link", { name: "Inbound" })) },
+  ])("waits before allowing $action", async ({ click }) => {
+    const { saves, hold, user } = await open("active_leads", { "Active Leads": [lead({ Company: "Acme", Stage: "Contacted" })] });
+    const releaseSaves = hold("saves");
     await user.selectOptions(stageOf("Acme"), "Won");
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
 
-    await act(user);
+    await click(user);
 
-    expect(confirm).toHaveBeenCalledWith(`${asked} will discard your unsaved changes to 1 lead. Continue?`);
+    expect(screen.getByText("Lead changes are saving. Try again in a moment.")).toBeTruthy();
     expect(stageOf("Acme").value).toBe("Won");
-    expect(screen.getByRole("button", { name: "Save Changes (1)" })).toBeTruthy();
-    expect(saves).toEqual([]);
-  });
-
-  it("are discarded by Sync Now once the user says yes", async () => {
-    const { saves, user } = await open("active_leads", { "Active Leads": [lead({ Company: "Acme", Stage: "Contacted" })] });
-    await user.selectOptions(stageOf("Acme"), "Won");
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
-
-    await user.click(screen.getByRole("button", { name: "Sync Now" }));
-
-    expect(confirm).toHaveBeenCalledWith("Syncing now will discard your unsaved changes to 1 lead. Continue?");
-    expect(await screen.findByText("CRM dashboard synchronized")).toBeTruthy();
-    expect(stageOf("Acme").value).toBe("Contacted");
-    expect(screen.queryByRole("button", { name: /^Save Changes \(/ })).toBeNull();
-    expect(saves).toEqual([]);
+    releaseSaves();
+    await waitFor(() => expect(screen.queryByText("Saving changes...")).toBeNull());
+    expect(saves).toEqual([{ Stage: "Won", "Lead Status": "Won" }]);
   });
 });

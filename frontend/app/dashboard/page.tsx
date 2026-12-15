@@ -204,12 +204,10 @@ function DashboardContent() {
   const [searchTerm, setSearchTerm] = useState("");
   const [showAlertPanel, setShowAlertPanel] = useState(false);
   const [dateFilter, setDateFilter] = useState<DateFilterValue>({ preset: "this_month", startDate: "", endDate: "" });
-  // How many rows the table has unsaved dropdown edits for. A ref, because reloads started by older
-  // renders (after a save or delete) must see the current count.
-  const tableDirtyCount = useRef(0);
-  // A reload that was held back while the table had unsaved edits, to run once it has none.
+  const tableSaving = useRef(false);
+  const tableSaveRevision = useRef(0);
+  // Reload again if an automatic save overlapped the sheet read.
   const reloadWaiting = useRef(false);
-  const [tableDiscardToken, setTableDiscardToken] = useState(0);
   const [includeArchived, setIncludeArchived] = useState(false);
   const [selectedKpiTab, setSelectedKpiTab] = useState<string>("Total Leads");
 
@@ -234,14 +232,12 @@ function DashboardContent() {
   const leadsTabFor = (screen: string) => (screen === "pr_leads" ? "PR Leads" : "Active Leads");
 
   async function loadData(showToast = false, bypassCache = false, force = false) {
-    // Unsaved table edits are keyed by sheet row, and a reload can renumber rows (after a delete, say), which
-    // would show an edit on another lead. So reloads wait until the edits are saved or discarded. Only a
-    // screen change and Sync Now are forced, and those discard the edits first (see confirmDespiteDirtyTable).
-    if (!force && tableDirtyCount.current > 0) {
+    if (!force && tableSaving.current) {
       reloadWaiting.current = true;
       return;
     }
     reloadWaiting.current = false;
+    const saveRevision = tableSaveRevision.current;
     const leadsTab = currentTab.current;
     // Google allows 60 reads a minute, so only the screens that show tenders load them.
     const withTenders = tab === "dashboard" || tab === "tenders";
@@ -257,6 +253,14 @@ function DashboardContent() {
       ]);
       // Opening another screen starts its own load, so this reply must not replace that screen's leads.
       if (leadsTab !== currentTab.current) return;
+      if (!force && tableSaving.current) {
+        reloadWaiting.current = true;
+        return;
+      }
+      if (saveRevision !== tableSaveRevision.current) {
+        void loadData(showToast, true);
+        return;
+      }
       hasLoaded.current = true;
       // The server answers with saved local leads and an error when the sheet can't be read. Those must not
       // replace this tab's leads that are already on screen.
@@ -300,7 +304,7 @@ function DashboardContent() {
       if (showToast && !loadError) {
         toast.success("CRM dashboard synchronized");
       }
-      
+
       if (data && data.rows) {
         const deadlineHeader = data.headers.find(h => {
           const hl = h.toLowerCase();
@@ -334,27 +338,21 @@ function DashboardContent() {
     loadData(false, false, true);
   }, [tab]);
 
-  const handleTableDirtyCount = (count: number) => {
-    tableDirtyCount.current = count;
-    if (count === 0 && reloadWaiting.current) loadData(false, true);
+  const handleTableSavingChange = (saving: boolean) => {
+    tableSaving.current = saving;
+    tableSaveRevision.current += 1;
+    if (!saving && reloadWaiting.current) void loadData(false, true);
   };
 
-  // Before Sync Now, a date range change or leaving the screen. With unsaved table edits, it asks first,
-  // and discards them if the user goes ahead. Returns whether to go ahead.
-  const confirmDespiteDirtyTable = (action: string) => {
-    const count = tableDirtyCount.current;
-    if (count === 0) return true;
-    if (!window.confirm(`${action} will discard your unsaved changes to ${count} ${count === 1 ? "lead" : "leads"}. Continue?`)) {
-      return false;
-    }
-    tableDirtyCount.current = 0;
-    setTableDiscardToken((token) => token + 1);
-    return true;
+  const requireTableSavesComplete = () => {
+    if (!tableSaving.current) return true;
+    toast.info("Lead changes are saving. Try again in a moment.");
+    return false;
   };
 
   const handleRefresh = async () => {
     setRefreshing(true);
-    await loadData(true, true, true);
+    await loadData(true, true);
   };
 
   const handleLoadMock = async () => {
@@ -509,11 +507,11 @@ function DashboardContent() {
   };
 
   const handleAddLead = () => {
-    const defaultSource = tab === "active_leads" 
+    const defaultSource = tab === "active_leads"
       ? (outboundSources[0] ? outboundSources[0].charAt(0).toUpperCase() + outboundSources[0].slice(1) : "LinkedIn")
-      : tab === "tenders" 
-      ? "Tender"
-      : "Website";
+      : tab === "tenders"
+        ? "Tender"
+        : "Website";
     setSelectedLead({ Source: defaultSource });
     setModalTitle("Add New Lead");
     setIsLeadModalOpen(true);
@@ -525,6 +523,7 @@ function DashboardContent() {
   };
 
   const handleDeleteLead = async (row: Record<string, any>) => {
+    if (!requireTableSavesComplete()) return;
     const rowNum = row._row_num;
     if (!rowNum) {
       toast.error("Invalid lead row index");
@@ -565,7 +564,7 @@ function DashboardContent() {
       if (targetRowNum) {
         const updated = leadAfterSave(leadDataInput, await api.updateLead(targetRowNum, leadDataInput, targetTabRange));
         shown = updated;
-        // The reload below waits while the table has unsaved edits on other leads, so the table shows this save now.
+        // Show this save immediately, even if the reload waits for another lead's automatic save.
         setSheetData((prev) => prev && {
           ...prev,
           rows: prev.rows.map((r) =>
@@ -637,11 +636,7 @@ function DashboardContent() {
     }
   };
 
-  // Called once per dirty row by CRMTable's Save Changes button - `fields` holds every dropdown field
-  // the user changed on that row (Stage, Status, Category, Requirement, Cog POC, ...), so two edits to
-  // one row before saving are one call, not two. No toast and no reload here: CRMTable shows one
-  // aggregate toast for the whole batch, and reloading mid-batch could overwrite other rows still
-  // pending in the same save - the row's own fresh state from the server response is applied directly.
+  // Apply the server's saved row directly so other dropdown saves can keep running.
   const handleSaveRowChanges = async (row: Record<string, any>, fields: Record<string, string>) => {
     const rowNum = row._row_num;
     if (!rowNum) throw new Error("Invalid lead row index");
@@ -1089,19 +1084,89 @@ function DashboardContent() {
     }));
   }, [allLeadsRows, prLeadsData, govtTenderData, sheetData?.headers, internalLeadsData?.headers, includeArchived, leadsByChannelMonths, isRowOutbound, isRowInbound]);
 
-  // Calculate display KPIs dynamically based on filtered rows (strictly 4 tabs: Total Leads, Active Leads, Closed Won, Closed Lost)
-  const displayKpis = React.useMemo(() => {
-    if (!sheetData) return [];
-    return totalCards(filteredRows, { splitContacted: tab === "active_leads" });
-  }, [filteredRows, sheetData, tab]);
+  // const inboundColdRows = React.useMemo(() => {
+  //   if (!isInternalLeadsTab) return [];
+  //   return filteredRows.filter(row => {
+  //     const status = String(row.Status ?? "").trim() || String(row.Lead ?? "").trim();
+  //     return status.toLowerCase() === "cold";
+  //   });
+  // }, [filteredRows, isInternalLeadsTab]);
+
+
+  const isColdLead = (row: Record<string, any>): boolean => {
+    const status =
+      String(row.Status ?? "").trim() ||
+      String(row.Lead ?? "").trim();
+
+    return status.toLowerCase() === "cold";
+  };
+
+  // const inboundColdRows = React.useMemo(() => {
+  //   if (!isInternalLeadsTab) return [];
+
+  //   return filteredRows.filter(isColdLead);
+  // }, [filteredRows, isInternalLeadsTab]);
+
+
+  const coldRows = React.useMemo(() => {
+    return filteredRows.filter(isColdLead);
+  }, [filteredRows]);
+
+  // const displayKpis = React.useMemo(() => {
+  //   if (!sheetData) return [];
+  //   const cards = totalCards(filteredRows, { splitContacted: tab === "active_leads" });
+  //   if (isInternalLeadsTab) {
+  //     cards.push({ label: "Cold", value: inboundColdRows.length.toLocaleString("en-IN") });
+  //   }
+  //   return cards;
+  // }, [filteredRows, sheetData, tab, isInternalLeadsTab, inboundColdRows]);
 
   // Dashboard "Lead Overview" KPIs: Total/Active/Won/Lost combined across all 4 channels
   // (Inbound + Outbound + PR + Government), reusing the same combined dataset as the Revenue chart
+  // const dashboardOverviewKpis = React.useMemo(() => {
+  //   if (!dashboardRevenueSheetData) return [];
+  //   return totalCards(dashboardRevenueSheetData.rows);
+  // }, [dashboardRevenueSheetData]);
+
+  const displayKpis = React.useMemo(() => {
+    if (!sheetData) return [];
+
+    const cards = totalCards(filteredRows, {
+      splitContacted: tab === "active_leads",
+    });
+
+    if (isInternalLeadsTab || tab === "active_leads") {
+      cards.push({
+        label: "Cold",
+        value: coldRows.length.toLocaleString("en-IN"),
+      });
+    }
+
+    return cards;
+  }, [
+    filteredRows,
+    sheetData,
+    tab,
+    isInternalLeadsTab,
+    coldRows,
+  ]);
+
   const dashboardOverviewKpis = React.useMemo(() => {
     if (!dashboardRevenueSheetData) return [];
-    return totalCards(dashboardRevenueSheetData.rows);
-  }, [dashboardRevenueSheetData]);
 
+    const rows = dashboardRevenueSheetData.rows;
+
+    const cards = totalCards(rows);
+
+    const coldCount = rows.filter(isColdLead).length;
+
+    cards.push({
+      label: "Cold",
+      value: coldCount.toLocaleString("en-IN"),
+    });
+
+    return cards;
+  }, [dashboardRevenueSheetData]);
   const tableRows = React.useMemo(() => {
     if (selectedKpiTab === "Active Leads") {
       return filteredRows.filter(r => getLeadCategory(r) === "active" && !(tab === "active_leads" && isLeadContactedStage(r)));
@@ -1109,15 +1174,22 @@ function DashboardContent() {
     if (selectedKpiTab === "Contacted") {
       return filteredRows.filter(r => getLeadCategory(r) === "active" && isLeadContactedStage(r));
     }
-    // These must match the card labels in totalCards, because clicking a card selects its label.
+    // Clicking a card selects its label.
     if (selectedKpiTab === "Won") {
       return filteredRows.filter(r => getLeadCategory(r) === "won");
     }
     if (selectedKpiTab === "Lost") {
       return filteredRows.filter(r => getLeadCategory(r) === "lost");
     }
+    // if (selectedKpiTab === "Cold" && isInternalLeadsTab) {
+    //   return inboundColdRows;
+    // }
+
+    if (selectedKpiTab === "Cold") {
+      return coldRows;
+    }
     return filteredRows;
-  }, [filteredRows, selectedKpiTab, tab]);
+  }, [filteredRows, selectedKpiTab, tab, coldRows]);
 
   const userGraphs = summary?.graphs || [];
   const lineGraphs = userGraphs.filter(g => g.type !== "pie");
@@ -1159,7 +1231,7 @@ function DashboardContent() {
 
   return (
     <DashboardShell
-      onBeforeNavigate={() => confirmDespiteDirtyTable("Leaving this page")}
+      onBeforeNavigate={requireTableSavesComplete}
     >
       {cantLoad ? (
         <div className="flex flex-col items-center justify-center py-24 gap-4">
@@ -1175,7 +1247,7 @@ function DashboardContent() {
       ) : !isConfigured ? (
         <EmptyState onLoadMock={handleLoadMock} />
       ) : tab === "data" && sheetData ? (
-        <DataPlatformView sheetData={sheetData} onRefresh={() => loadData(false, true).then(() => {})} />
+        <DataPlatformView sheetData={sheetData} onRefresh={() => loadData(false, true).then(() => { })} />
       ) : tab === "followups" && sheetData ? (
         <>
           <FollowUpDashboardView
@@ -1337,11 +1409,10 @@ function DashboardContent() {
                   {sheetData && (sheetData.hidden_count || 0) > 0 && (
                     <button
                       onClick={() => setIncludeArchived(!includeArchived)}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-sans font-semibold transition-all cursor-pointer border ${
-                        includeArchived
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-sans font-semibold transition-all cursor-pointer border ${includeArchived
                           ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30 shadow-xs"
                           : "bg-white dark:bg-[#111118] hover:bg-gray-50 dark:hover:bg-[#1C1C2D] border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-300"
-                      }`}
+                        }`}
                       title={includeArchived ? "Switch back to viewing only unhidden active leads" : `Include ${sheetData.hidden_count} hidden/archived rows from Google Sheets`}
                     >
                       {includeArchived ? (
@@ -1379,11 +1450,10 @@ function DashboardContent() {
 
                   <button
                     onClick={() => setShowAlertPanel(prev => !prev)}
-                    className={`relative p-1.5 rounded-lg border transition-all cursor-pointer flex items-center justify-center ${
-                      showAlertPanel
+                    className={`relative p-1.5 rounded-lg border transition-all cursor-pointer flex items-center justify-center ${showAlertPanel
                         ? "bg-red-50 border-red-200 text-red-600 dark:bg-red-950/30 dark:border-red-900/40 dark:text-red-400"
                         : "bg-white dark:bg-[rgba(255,255,255,0.03)] hover:bg-gray-50 dark:hover:bg-[rgba(255,255,255,0.08)] border border-gray-200 dark:border-[rgba(255,255,255,0.06)] text-gray-700 dark:text-white"
-                    }`}
+                      }`}
                     title="Toggle Due Today Alerts"
                   >
                     <Bell className="w-3.5 h-3.5" />
@@ -1400,7 +1470,7 @@ function DashboardContent() {
 
           {/* Lead Overview: combined across Inbound + Outbound + PR + Government */}
           <DashboardSection title="Lead Overview">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
               {dashboardOverviewKpis.map((kpi, index) => (
                 <MetricCard
                   key={kpi.label}
@@ -1510,11 +1580,11 @@ function DashboardContent() {
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
-              
+
               <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
                 {dueTodayLeads.map((lead, idx) => (
-                  <div 
-                    key={idx} 
+                  <div
+                    key={idx}
                     className="p-2 bg-gray-50/50 dark:bg-[#161622] rounded-xl border border-black dark:border-black flex items-center justify-between text-[11px] font-sans"
                   >
                     <div className="min-w-0 flex-1">
@@ -1540,26 +1610,23 @@ function DashboardContent() {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-4">
               <h1 className="font-sans text-2xl text-gray-900 dark:text-white font-bold tracking-tight">
-                {tab === "tenders" 
-                  ? "Tender" 
-                  : tab === "internal_leads" 
-                  ? "Internal Leads" 
-                  : tab === "pr_leads"
-                  ? "PR Leads"
-                  : tab === "data" 
-                  ? "Data Platform" 
-                  : tab === "help"
-                  ? "Help"
-                  : "Active Leads"}
+                {tab === "tenders"
+                  ? "Tender"
+                  : tab === "internal_leads"
+                    ? "Internal Leads"
+                    : tab === "pr_leads"
+                      ? "PR Leads"
+                      : tab === "data"
+                        ? "Data Platform"
+                        : tab === "help"
+                          ? "Help"
+                          : "Active Leads"}
               </h1>
 
               {sheetData && (
                 <DateRangeFilter
                   value={dateFilter}
-                  onChange={(val) => {
-                    if (confirmDespiteDirtyTable("Changing the date range"))
-                      setDateFilter(val);
-                  }}
+                  onChange={setDateFilter}
                 />
               )}
             </div>
@@ -1571,11 +1638,10 @@ function DashboardContent() {
                   {sheetData && (sheetData.hidden_count || 0) > 0 && (
                     <button
                       onClick={() => setIncludeArchived(!includeArchived)}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-sans font-semibold transition-all cursor-pointer border ${
-                        includeArchived
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-sans font-semibold transition-all cursor-pointer border ${includeArchived
                           ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30 shadow-xs"
                           : "bg-white dark:bg-[#111118] hover:bg-gray-50 dark:hover:bg-[#1C1C2D] border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-300"
-                      }`}
+                        }`}
                       title={includeArchived ? "Switch back to viewing only unhidden active leads" : `Include ${sheetData.hidden_count} hidden/archived rows from Google Sheets`}
                     >
                       {includeArchived ? (
@@ -1605,8 +1671,7 @@ function DashboardContent() {
 
                   <button
                     onClick={() => {
-                      if (confirmDespiteDirtyTable("Syncing now"))
-                        handleRefresh();
+                      if (requireTableSavesComplete()) handleRefresh();
                     }}
                     disabled={refreshing}
                     className="p-1.5 bg-white dark:bg-[rgba(255,255,255,0.03)] hover:bg-gray-55 dark:hover:bg-[rgba(255,255,255,0.08)] border border-gray-200 dark:border-[rgba(255,255,255,0.06)] text-gray-700 dark:text-white hover:text-emerald-600 dark:hover:text-emerald-400 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 text-xs font-sans"
@@ -1617,11 +1682,10 @@ function DashboardContent() {
 
                   <button
                     onClick={() => setShowAlertPanel(prev => !prev)}
-                    className={`relative p-1.5 rounded-lg border transition-all cursor-pointer flex items-center justify-center ${
-                      showAlertPanel
+                    className={`relative p-1.5 rounded-lg border transition-all cursor-pointer flex items-center justify-center ${showAlertPanel
                         ? "bg-red-50 border-red-200 text-red-600 dark:bg-red-950/30 dark:border-red-900/40 dark:text-red-400"
                         : "bg-white dark:bg-[rgba(255,255,255,0.03)] hover:bg-gray-50 dark:hover:bg-[rgba(255,255,255,0.08)] border border-gray-200 dark:border-[rgba(255,255,255,0.06)] text-gray-700 dark:text-white"
-                    }`}
+                      }`}
                     title="Toggle Due Today Alerts"
                   >
                     <Bell className="w-3.5 h-3.5" />
@@ -1635,9 +1699,16 @@ function DashboardContent() {
               )}
             </div>
           </div>
-          {/* Row 1: Top Metric KPI Cards (Total Leads, Active Leads, Closed Won, Closed Lost;
-              plus Contacted on Outbound, where all 5 sit in one row on wide screens) */}
-          <div className={`grid grid-cols-1 sm:grid-cols-2 ${tab === "active_leads" ? "lg:grid-cols-5" : "lg:grid-cols-4"} gap-3.5`}>
+          {/* Top lead counts and table filters */}
+          {/* <div className={`grid grid-cols-1 sm:grid-cols-2 ${displayKpis.length === 5 ? "lg:grid-cols-5" : "lg:grid-cols-4"} gap-3.5`}> */}
+          <div
+            className={`grid grid-cols-1 sm:grid-cols-2 ${displayKpis.length === 6
+                ? "lg:grid-cols-6"
+                : displayKpis.length === 5
+                  ? "lg:grid-cols-5"
+                  : "lg:grid-cols-4"
+              } gap-3.5`}
+          >
             {displayKpis.map((kpi, index) => {
               const isSelected = selectedKpiTab === kpi.label;
               return (
@@ -1678,8 +1749,7 @@ function DashboardContent() {
                 onEdit={!sheetData?.is_mock ? handleEditLead : undefined}
                 onDelete={!sheetData?.is_mock ? handleDeleteLead : undefined}
                 onSaveRowChanges={!sheetData?.is_mock ? handleSaveRowChanges : undefined}
-                onDirtyCountChange={handleTableDirtyCount}
-                discardToken={tableDiscardToken}
+                onSavingChange={handleTableSavingChange}
                 isTenderDashboard={isTendersTab}
                 currentTab={tab}
                 activeKpiFilter={selectedKpiTab}

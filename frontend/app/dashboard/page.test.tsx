@@ -161,6 +161,33 @@ describe("total cards", () => {
     expect(screen.getAllByTitle("Edit Lead")).toHaveLength(1);
     expect(rowFor(company)).toBeTruthy();
   });
+
+  it("counts and filters Inbound leads with a Cold status in the selected date range", async () => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation(draw =>
+      window.setTimeout(() => draw(performance.now() + 1000), 0)
+    );
+    const user = await openDashboard("internal_leads", {
+      "Active Leads": [
+        lead({ Company: "Cold prospect", Source: "Website", Status: " Cold ", _row_num: 2 }),
+        lead({ Company: "Cold sheet lead", Source: "Website", Status: "", Lead: "cold", _row_num: 3 }),
+        lead({ Company: "Lost prospect", Source: "Website", Stage: "Cold", Status: "Warm", _row_num: 4 }),
+        lead({ Company: "Last month", Source: "Website", Date: "10-10-2026", Status: "Cold", _row_num: 5 }),
+      ],
+    });
+
+    const coldCard = screen.getByTitle("Click to filter table by Cold");
+    expect(await within(coldCard).findByRole("heading", { name: "2" })).toBeTruthy();
+    await user.click(coldCard);
+
+    expect(screen.getAllByTitle("Edit Lead")).toHaveLength(2);
+    expect(rowFor("Cold prospect")).toBeTruthy();
+    expect(rowFor("Cold sheet lead")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Lost prospect" })).toBeNull();
+
+    await user.click(screen.getByTitle("Click to filter table by Active Leads"));
+    expect(rowFor("Cold prospect")).toBeTruthy();
+    expect(rowFor("Cold sheet lead")).toBeTruthy();
+  });
 });
 
 describe("the Outbound Contacted card", () => {
@@ -592,7 +619,6 @@ it("keeps Outbound's leads when a PR lead's save finishes after Outbound opened"
   let finishSave = () => {};
   vi.mocked(api.updateLead).mockImplementation(() => new Promise((resolve) => { finishSave = () => resolve({ ok: true }); }));
   await user.selectOptions(within(rowFor("Herald")).getAllByRole("combobox")[0], "Won");
-  await user.click(screen.getByRole("button", { name: "Save Changes (1)" }));
   await waitFor(() => expect(api.updateLead).toHaveBeenCalled());
 
   await goToScreen("active_leads");
