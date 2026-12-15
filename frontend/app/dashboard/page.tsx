@@ -304,7 +304,7 @@ function DashboardContent() {
       if (showToast && !loadError) {
         toast.success("CRM dashboard synchronized");
       }
-      
+
       if (data && data.rows) {
         const deadlineHeader = data.headers.find(h => {
           const hl = h.toLowerCase();
@@ -507,11 +507,11 @@ function DashboardContent() {
   };
 
   const handleAddLead = () => {
-    const defaultSource = tab === "active_leads" 
+    const defaultSource = tab === "active_leads"
       ? (outboundSources[0] ? outboundSources[0].charAt(0).toUpperCase() + outboundSources[0].slice(1) : "LinkedIn")
-      : tab === "tenders" 
-      ? "Tender"
-      : "Website";
+      : tab === "tenders"
+        ? "Tender"
+        : "Website";
     setSelectedLead({ Source: defaultSource });
     setModalTitle("Add New Lead");
     setIsLeadModalOpen(true);
@@ -1084,19 +1084,89 @@ function DashboardContent() {
     }));
   }, [allLeadsRows, prLeadsData, govtTenderData, sheetData?.headers, internalLeadsData?.headers, includeArchived, leadsByChannelMonths, isRowOutbound, isRowInbound]);
 
-  // Calculate display KPIs dynamically based on filtered rows (strictly 4 tabs: Total Leads, Active Leads, Closed Won, Closed Lost)
-  const displayKpis = React.useMemo(() => {
-    if (!sheetData) return [];
-    return totalCards(filteredRows, { splitContacted: tab === "active_leads" });
-  }, [filteredRows, sheetData, tab]);
+  // const inboundColdRows = React.useMemo(() => {
+  //   if (!isInternalLeadsTab) return [];
+  //   return filteredRows.filter(row => {
+  //     const status = String(row.Status ?? "").trim() || String(row.Lead ?? "").trim();
+  //     return status.toLowerCase() === "cold";
+  //   });
+  // }, [filteredRows, isInternalLeadsTab]);
+
+
+  const isColdLead = (row: Record<string, any>): boolean => {
+    const status =
+      String(row.Status ?? "").trim() ||
+      String(row.Lead ?? "").trim();
+
+    return status.toLowerCase() === "cold";
+  };
+
+  // const inboundColdRows = React.useMemo(() => {
+  //   if (!isInternalLeadsTab) return [];
+
+  //   return filteredRows.filter(isColdLead);
+  // }, [filteredRows, isInternalLeadsTab]);
+
+
+  const coldRows = React.useMemo(() => {
+    return filteredRows.filter(isColdLead);
+  }, [filteredRows]);
+
+  // const displayKpis = React.useMemo(() => {
+  //   if (!sheetData) return [];
+  //   const cards = totalCards(filteredRows, { splitContacted: tab === "active_leads" });
+  //   if (isInternalLeadsTab) {
+  //     cards.push({ label: "Cold", value: inboundColdRows.length.toLocaleString("en-IN") });
+  //   }
+  //   return cards;
+  // }, [filteredRows, sheetData, tab, isInternalLeadsTab, inboundColdRows]);
 
   // Dashboard "Lead Overview" KPIs: Total/Active/Won/Lost combined across all 4 channels
   // (Inbound + Outbound + PR + Government), reusing the same combined dataset as the Revenue chart
+  // const dashboardOverviewKpis = React.useMemo(() => {
+  //   if (!dashboardRevenueSheetData) return [];
+  //   return totalCards(dashboardRevenueSheetData.rows);
+  // }, [dashboardRevenueSheetData]);
+
+  const displayKpis = React.useMemo(() => {
+    if (!sheetData) return [];
+
+    const cards = totalCards(filteredRows, {
+      splitContacted: tab === "active_leads",
+    });
+
+    if (isInternalLeadsTab || tab === "active_leads") {
+      cards.push({
+        label: "Cold",
+        value: coldRows.length.toLocaleString("en-IN"),
+      });
+    }
+
+    return cards;
+  }, [
+    filteredRows,
+    sheetData,
+    tab,
+    isInternalLeadsTab,
+    coldRows,
+  ]);
+
   const dashboardOverviewKpis = React.useMemo(() => {
     if (!dashboardRevenueSheetData) return [];
-    return totalCards(dashboardRevenueSheetData.rows);
-  }, [dashboardRevenueSheetData]);
 
+    const rows = dashboardRevenueSheetData.rows;
+
+    const cards = totalCards(rows);
+
+    const coldCount = rows.filter(isColdLead).length;
+
+    cards.push({
+      label: "Cold",
+      value: coldCount.toLocaleString("en-IN"),
+    });
+
+    return cards;
+  }, [dashboardRevenueSheetData]);
   const tableRows = React.useMemo(() => {
     if (selectedKpiTab === "Active Leads") {
       return filteredRows.filter(r => getLeadCategory(r) === "active" && !(tab === "active_leads" && isLeadContactedStage(r)));
@@ -1104,15 +1174,22 @@ function DashboardContent() {
     if (selectedKpiTab === "Contacted") {
       return filteredRows.filter(r => getLeadCategory(r) === "active" && isLeadContactedStage(r));
     }
-    // These must match the card labels in totalCards, because clicking a card selects its label.
+    // Clicking a card selects its label.
     if (selectedKpiTab === "Won") {
       return filteredRows.filter(r => getLeadCategory(r) === "won");
     }
     if (selectedKpiTab === "Lost") {
       return filteredRows.filter(r => getLeadCategory(r) === "lost");
     }
+    // if (selectedKpiTab === "Cold" && isInternalLeadsTab) {
+    //   return inboundColdRows;
+    // }
+
+    if (selectedKpiTab === "Cold") {
+      return coldRows;
+    }
     return filteredRows;
-  }, [filteredRows, selectedKpiTab, tab]);
+  }, [filteredRows, selectedKpiTab, tab, coldRows]);
 
   const userGraphs = summary?.graphs || [];
   const lineGraphs = userGraphs.filter(g => g.type !== "pie");
@@ -1170,7 +1247,7 @@ function DashboardContent() {
       ) : !isConfigured ? (
         <EmptyState onLoadMock={handleLoadMock} />
       ) : tab === "data" && sheetData ? (
-        <DataPlatformView sheetData={sheetData} onRefresh={() => loadData(false, true).then(() => {})} />
+        <DataPlatformView sheetData={sheetData} onRefresh={() => loadData(false, true).then(() => { })} />
       ) : tab === "followups" && sheetData ? (
         <>
           <FollowUpDashboardView
@@ -1332,11 +1409,10 @@ function DashboardContent() {
                   {sheetData && (sheetData.hidden_count || 0) > 0 && (
                     <button
                       onClick={() => setIncludeArchived(!includeArchived)}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-sans font-semibold transition-all cursor-pointer border ${
-                        includeArchived
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-sans font-semibold transition-all cursor-pointer border ${includeArchived
                           ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30 shadow-xs"
                           : "bg-white dark:bg-[#111118] hover:bg-gray-50 dark:hover:bg-[#1C1C2D] border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-300"
-                      }`}
+                        }`}
                       title={includeArchived ? "Switch back to viewing only unhidden active leads" : `Include ${sheetData.hidden_count} hidden/archived rows from Google Sheets`}
                     >
                       {includeArchived ? (
@@ -1374,11 +1450,10 @@ function DashboardContent() {
 
                   <button
                     onClick={() => setShowAlertPanel(prev => !prev)}
-                    className={`relative p-1.5 rounded-lg border transition-all cursor-pointer flex items-center justify-center ${
-                      showAlertPanel
+                    className={`relative p-1.5 rounded-lg border transition-all cursor-pointer flex items-center justify-center ${showAlertPanel
                         ? "bg-red-50 border-red-200 text-red-600 dark:bg-red-950/30 dark:border-red-900/40 dark:text-red-400"
                         : "bg-white dark:bg-[rgba(255,255,255,0.03)] hover:bg-gray-50 dark:hover:bg-[rgba(255,255,255,0.08)] border border-gray-200 dark:border-[rgba(255,255,255,0.06)] text-gray-700 dark:text-white"
-                    }`}
+                      }`}
                     title="Toggle Due Today Alerts"
                   >
                     <Bell className="w-3.5 h-3.5" />
@@ -1395,7 +1470,7 @@ function DashboardContent() {
 
           {/* Lead Overview: combined across Inbound + Outbound + PR + Government */}
           <DashboardSection title="Lead Overview">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
               {dashboardOverviewKpis.map((kpi, index) => (
                 <MetricCard
                   key={kpi.label}
@@ -1505,11 +1580,11 @@ function DashboardContent() {
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
-              
+
               <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
                 {dueTodayLeads.map((lead, idx) => (
-                  <div 
-                    key={idx} 
+                  <div
+                    key={idx}
                     className="p-2 bg-gray-50/50 dark:bg-[#161622] rounded-xl border border-black dark:border-black flex items-center justify-between text-[11px] font-sans"
                   >
                     <div className="min-w-0 flex-1">
@@ -1535,17 +1610,17 @@ function DashboardContent() {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-4">
               <h1 className="font-sans text-2xl text-gray-900 dark:text-white font-bold tracking-tight">
-                {tab === "tenders" 
-                  ? "Tender" 
-                  : tab === "internal_leads" 
-                  ? "Internal Leads" 
-                  : tab === "pr_leads"
-                  ? "PR Leads"
-                  : tab === "data" 
-                  ? "Data Platform" 
-                  : tab === "help"
-                  ? "Help"
-                  : "Active Leads"}
+                {tab === "tenders"
+                  ? "Tender"
+                  : tab === "internal_leads"
+                    ? "Internal Leads"
+                    : tab === "pr_leads"
+                      ? "PR Leads"
+                      : tab === "data"
+                        ? "Data Platform"
+                        : tab === "help"
+                          ? "Help"
+                          : "Active Leads"}
               </h1>
 
               {sheetData && (
@@ -1563,11 +1638,10 @@ function DashboardContent() {
                   {sheetData && (sheetData.hidden_count || 0) > 0 && (
                     <button
                       onClick={() => setIncludeArchived(!includeArchived)}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-sans font-semibold transition-all cursor-pointer border ${
-                        includeArchived
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-sans font-semibold transition-all cursor-pointer border ${includeArchived
                           ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30 shadow-xs"
                           : "bg-white dark:bg-[#111118] hover:bg-gray-50 dark:hover:bg-[#1C1C2D] border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-300"
-                      }`}
+                        }`}
                       title={includeArchived ? "Switch back to viewing only unhidden active leads" : `Include ${sheetData.hidden_count} hidden/archived rows from Google Sheets`}
                     >
                       {includeArchived ? (
@@ -1608,11 +1682,10 @@ function DashboardContent() {
 
                   <button
                     onClick={() => setShowAlertPanel(prev => !prev)}
-                    className={`relative p-1.5 rounded-lg border transition-all cursor-pointer flex items-center justify-center ${
-                      showAlertPanel
+                    className={`relative p-1.5 rounded-lg border transition-all cursor-pointer flex items-center justify-center ${showAlertPanel
                         ? "bg-red-50 border-red-200 text-red-600 dark:bg-red-950/30 dark:border-red-900/40 dark:text-red-400"
                         : "bg-white dark:bg-[rgba(255,255,255,0.03)] hover:bg-gray-50 dark:hover:bg-[rgba(255,255,255,0.08)] border border-gray-200 dark:border-[rgba(255,255,255,0.06)] text-gray-700 dark:text-white"
-                    }`}
+                      }`}
                     title="Toggle Due Today Alerts"
                   >
                     <Bell className="w-3.5 h-3.5" />
@@ -1626,9 +1699,16 @@ function DashboardContent() {
               )}
             </div>
           </div>
-          {/* Row 1: Top Metric KPI Cards (Total Leads, Active Leads, Closed Won, Closed Lost;
-              plus Contacted on Outbound, where all 5 sit in one row on wide screens) */}
-          <div className={`grid grid-cols-1 sm:grid-cols-2 ${tab === "active_leads" ? "lg:grid-cols-5" : "lg:grid-cols-4"} gap-3.5`}>
+          {/* Top lead counts and table filters */}
+          {/* <div className={`grid grid-cols-1 sm:grid-cols-2 ${displayKpis.length === 5 ? "lg:grid-cols-5" : "lg:grid-cols-4"} gap-3.5`}> */}
+          <div
+            className={`grid grid-cols-1 sm:grid-cols-2 ${displayKpis.length === 6
+                ? "lg:grid-cols-6"
+                : displayKpis.length === 5
+                  ? "lg:grid-cols-5"
+                  : "lg:grid-cols-4"
+              } gap-3.5`}
+          >
             {displayKpis.map((kpi, index) => {
               const isSelected = selectedKpiTab === kpi.label;
               return (
