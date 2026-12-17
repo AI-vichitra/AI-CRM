@@ -608,10 +608,47 @@ export default function TenderDashboardView({
         matchesTab = t._normStage === "Lost";
       }
 
-      return matchesSearch && matchesStage && matchesType && matchesTab;
-    });
-  }, [processedTenders, searchTerm, selectedStageFilter, selectedTypeFilter, activeFilterTab, stageCol, typeCol]);
+  //     return matchesSearch && matchesStage && matchesType && matchesTab;
+  //   });
+  // }, [processedTenders, searchTerm, selectedStageFilter, selectedTypeFilter, activeFilterTab, stageCol, typeCol]);
 
+  return matchesSearch && matchesStage && matchesType && matchesTab;
+    }).sort((a, b) => {
+      const dateA = parseDate(
+        a[dateOfEntryCol] ||
+        a["Date of Entry"] ||
+        a["Publish Date"] ||
+        a["Date"]
+      );
+
+      const dateB = parseDate(
+        b[dateOfEntryCol] ||
+        b["Date of Entry"] ||
+        b["Publish Date"] ||
+        b["Date"]
+      );
+
+      // Latest dates first
+      if (dateA && dateB) {
+        return dateB.getTime() - dateA.getTime();
+      }
+
+      // Missing dates go to the bottom
+      if (dateA && !dateB) return -1;
+      if (!dateA && dateB) return 1;
+
+      return 0;
+    });
+}, [
+  processedTenders,
+  searchTerm,
+  selectedStageFilter,
+  selectedTypeFilter,
+  activeFilterTab,
+  stageCol,
+  typeCol,
+  dateOfEntryCol,
+]);
   const stats = useMemo(() => {
     let identified = 0;
     let eligibleCount = 0;
