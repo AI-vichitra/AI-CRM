@@ -51,6 +51,8 @@ export interface ProcessedLead extends Record<string, any> {
   _isCall: boolean;
 }
 
+const isInNextSevenDays = (lead: ProcessedLead) => lead._isUpcoming && lead._daysDiff <= 7;
+
 // Helper to normalize and parse dates: DD/MM/YYYY, D/M/YYYY, YYYY-MM-DD, DD-MM-YYYY, timestamps
 export const parseFollowUpDate = (dateVal: any): Date | null => {
   if (!dateVal) return null;
@@ -119,7 +121,7 @@ export default function FollowUpDashboardView({
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   });
 
-  const [activeTab, setActiveTab] = useState<"all" | "today" | "overdue" | "upcoming">("all");
+  const [activeTab, setActiveTab] = useState<"all" | "today" | "overdue" | "upcoming" | "next-seven-days">("all");
   const [selectedPOC, setSelectedPOC] = useState<string>("All");
   const [searchTerm, setSearchTerm] = useState<string>("");
   const [updatingId, setUpdatingId] = useState<string | number | null>(null);
@@ -287,6 +289,7 @@ export default function FollowUpDashboardView({
       if (activeTab === "today") matchesTab = lead._isToday;
       else if (activeTab === "overdue") matchesTab = lead._isOverdue;
       else if (activeTab === "upcoming") matchesTab = lead._isUpcoming;
+      else if (activeTab === "next-seven-days") matchesTab = isInNextSevenDays(lead);
 
       return matchesSearch && matchesPOC && matchesTab;
     });
@@ -310,6 +313,7 @@ export default function FollowUpDashboardView({
     let meetingsToday = 0;
     let overdueCount = 0;
     let upcomingCount = 0;
+    let nextSevenDaysCount = 0;
 
     processedLeads.forEach(l => {
       if (selectedPOC !== "All" && String(l[pocCol] || "").trim() !== selectedPOC) return;
@@ -319,8 +323,9 @@ export default function FollowUpDashboardView({
         else callsToday++;
       } else if (l._isOverdue) {
         overdueCount++;
-      } else if (l._isUpcoming && l._daysDiff <= 7) {
+      } else if (l._isUpcoming) {
         upcomingCount++;
+        if (isInNextSevenDays(l)) nextSevenDaysCount++;
       }
     });
 
@@ -329,6 +334,7 @@ export default function FollowUpDashboardView({
       meetingsToday,
       overdueCount,
       upcomingCount,
+      nextSevenDaysCount,
       totalToday: callsToday + meetingsToday,
     };
   }, [processedLeads, selectedPOC, pocCol]);
@@ -623,9 +629,9 @@ export default function FollowUpDashboardView({
 
         {/* KPI 4: Upcoming (Next 7 Days) */}
         <div 
-          onClick={() => setActiveTab("upcoming")}
+          onClick={() => setActiveTab("next-seven-days")}
           className={`p-4 rounded-2xl border transition-all cursor-pointer shadow-sm flex flex-col justify-between ${
-            activeTab === "upcoming" 
+            activeTab === "next-seven-days"
               ? "border-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20" 
               : "border-gray-200 dark:border-white/10 bg-white dark:bg-[#111118] hover:border-gray-300"
           }`}
@@ -640,7 +646,7 @@ export default function FollowUpDashboardView({
           </div>
           <div className="mt-2">
             <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 font-sans">
-              {stats.upcomingCount}
+              {stats.nextSevenDaysCount}
             </div>
             <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
               Scheduled pipeline touches

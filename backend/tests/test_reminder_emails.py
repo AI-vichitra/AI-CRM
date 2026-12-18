@@ -65,6 +65,21 @@ STAGE = "Proposal to be Sent"
 EMAIL_NAMES = ["Email Id", "Email", "Company POC Email ID"]
 
 
+def test_reminders_skip_closed_leads_but_keep_open_cold_leads(use_sheet, emailed):
+    use_sheet({
+        "Active Leads": [
+            ["Company", "Stage", "Status", "Follow up date", "Deadline", "POC email"],
+            ["Won Deal", "Closed Won", "", TOMORROW, "", "won@example.com"],
+            ["Lost Deal", "Lost", "", TOMORROW, "", "lost@example.com"],
+            ["Dropped Deal", STAGE, "Dropped", "", TOMORROW, "dropped@example.com"],
+            ["Open Cold Deal", "Contacted", "Cold", TOMORROW, "", "cold@example.com"],
+            ["Open Proposal", STAGE, "", "", TOMORROW, "proposal@example.com"],
+        ],
+    })
+
+    assert emailed() == ["cold@example.com", "proposal@example.com"]
+
+
 def local_file():
     with open(os.path.join(os.environ["DATA_DIR"], "local_overrides.json"), encoding="utf-8") as file:
         return json.load(file)

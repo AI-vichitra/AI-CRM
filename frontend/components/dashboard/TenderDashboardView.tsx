@@ -47,6 +47,8 @@ export type TenderStage = string;
 // form's field and keeps its own "Active" default - unrelated to this per-row quick edit).
 export const TENDER_STATUSES = ["Won", "Lost", "Not Eligible", "Submitted", "Internal Discussion"] as const;
 
+const SUBMITTED_TENDER_STAGES = ["Submitted", "Technical Evaluation", "Financial Evaluation", "Won"];
+
 export const TENDER_TYPES = ["Open", "Limited", "RFP", "RFQ"] as const;
 
 // Same "+ Add New..." pattern as CategorySelect and the Cog POC/Requirement multi-selects (Inbound
@@ -599,7 +601,7 @@ export default function TenderDashboardView({
       if (activeFilterTab === "eligible") {
         matchesTab = t._isEligible;
       } else if (activeFilterTab === "submitted") {
-        matchesTab = ["Submitted", "Technical Evaluation", "Financial Evaluation"].includes(t._normStage);
+        matchesTab = SUBMITTED_TENDER_STAGES.includes(t._normStage);
       } else if (activeFilterTab === "urgent") {
         matchesTab = t._isDueSoon || t._isOverdue;
       } else if (activeFilterTab === "won") {
@@ -672,7 +674,7 @@ export default function TenderDashboardView({
         eligibleVal += t._valNum;
       }
 
-      if (["Submitted", "Technical Evaluation", "Financial Evaluation", "Won"].includes(stage)) {
+      if (SUBMITTED_TENDER_STAGES.includes(stage)) {
         submitted++;
       }
     });

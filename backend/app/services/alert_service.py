@@ -22,6 +22,7 @@ def _own_values(row: dict, *headings: str) -> list:
     ]
 
 _send_lock = threading.Lock()
+_CLOSED_LEAD_MARKERS = ("won", "lost", "dead", "dropped", "not qualified", "spam", "rejected")
 
 def check_and_send_alerts() -> int:
     """Scan all sheet rows, find approaching deadlines/follow-ups, and send email reminders."""
@@ -55,11 +56,15 @@ def _send_alerts() -> int:
     
     sent_count = 0
     for row in rows:
+        stage_val = str(row.get(stage_header, "") or "").strip().lower()
+        lead_stage = stage_val or str(row.get("Lead Status") or "").strip().lower()
+        lead_status = str(row.get("Status") or row.get("Lead") or "").strip().lower()
+        if any(marker in lead_stage or marker in lead_status for marker in _CLOSED_LEAD_MARKERS):
+            continue
+
         company = row.get(company_header, "Unnamed Lead")
         poc_name = next((name for name in _own_values(row, "cog poc", "cog poc name") if name), "Lead Owner")
         poc_email = next((value for value in _own_values(row, "poc email", "cog poc email") if "@" in value), "")
-        
-        stage_val = str(row.get(stage_header, "")).lower().strip()
         
         is_deadline_stage = stage_val in ["proposal to be sent", "portfolio to be sent"]
         
