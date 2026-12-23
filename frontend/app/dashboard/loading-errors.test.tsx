@@ -85,16 +85,25 @@ it("keeps the leads on screen when a later refresh fails", async () => {
 
 it("keeps the real leads when a later refresh finds the sheet down, with or without saved local leads", async () => {
   const user = await openWithReplies(() => {});
+  expect(await screen.findByRole("button", { name: "Acme" })).toBeTruthy();
+  const sync = await screen.findByRole<HTMLButtonElement>("button", { name: "Sync Now" });
   const localco = lead({ Company: "Localco", _row_num: 9, _sheet_tab: undefined });
 
   vi.mocked(api.getSheetData).mockResolvedValue(sheet([], { error: "Sheets is down", configured: true }));
-  await user.click(screen.getByRole("button", { name: "Sync Now" }));
+  await user.click(sync);
   expect(await screen.findByText(/couldn't be refreshed.*Sheets is down/)).toBeTruthy();
 
-  vi.mocked(api.getSheetData).mockResolvedValue(sheet([localco], { error: "Sheets is down", configured: true }));
-  await user.click(screen.getByRole("button", { name: "Sync Now" }));
-
-  await act(() => new Promise((resolve) => setTimeout(resolve, 200))); // Let the refresh finish
+  // Hold the second response so the assertions cannot pass on the previous refresh's UI.
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => { finish = resolve; });
+  vi.mocked(api.getSheetData).mockImplementation(async () => {
+    await pending;
+    return sheet([localco], { error: "Sheets is down", configured: true });
+  });
+  await user.click(sync);
+  expect(sync.disabled).toBe(true);
+  await act(async () => finish());
+  await waitFor(() => expect(sync.disabled).toBe(false));
   expect(screen.getByRole("button", { name: "Acme" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Localco" })).toBeNull();
   expect(screen.queryByText("CRM dashboard synchronized")).toBeNull();

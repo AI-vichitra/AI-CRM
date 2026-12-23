@@ -360,7 +360,7 @@ describe("choosing a stage", () => {
     await editLead(user, "Acme");
     await user.click(screen.getByTitle("Edit Lead Details"));
 
-    const stages = ["Lead", "Contacted", "Proposal to be Sent", "Proposal sent", "Negotiation", "Won", "Lost"];
+    const stages = ["Contacted", "Proposal to be Sent", "Proposal sent", "Negotiation", "Won", "Lost"];
     expect(choices(tableStage("Acme"))).toEqual(stages);
     expect(choices(windowStage())).toEqual(stages);
     expect([tableStage("Acme").value, windowStage().value]).toEqual([shown, shown]);
