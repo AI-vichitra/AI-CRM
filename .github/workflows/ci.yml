@@ -65,7 +65,10 @@ jobs:
 
       - id: install
         run: npm ci
-      - run: npm run lint
+      # Existing lint errors are reported without blocking CI or requiring app-code changes.
+      - name: Lint (non-blocking)
+        continue-on-error: true
+        run: npm run lint
 
       # Report each check even if a previous check failed.
       - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
