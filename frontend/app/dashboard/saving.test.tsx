@@ -923,12 +923,47 @@ describe("a pre-filled value the user chose", () => {
     const form = screen.getByRole("button", { name: "Save Changes" }).closest("form")!;
     const set = (from: string, to: string) =>
       fireEvent.change(within(form).getByDisplayValue(from), { target: { value: to } });
-    return { ...opened, set };
+    const stage = within(form).getByText("Stage", { selector: "label" }).parentElement!.querySelector("select")!;
+    return { ...opened, set, stage };
   }
+
+  it.each(["", "Lead"])("displays Lead without overwriting the stored Stage %j on save", async (stored) => {
+    const { user, stage, saves, server } = await openBlankLead({ Stage: stored });
+    expect(stage.value).toBe("Lead");
+
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() => expect(saves).toEqual([{}]));
+    expect(server["Active Leads"][0]).toMatchObject({ Stage: stored, "Lead Status": stored });
+  });
+
+  it("saves the chosen stage and its alias when replacing the blank lead's default", async () => {
+    const { user, stage, saves } = await openBlankLead();
+    expect(stage.value).toBe("Lead");
+    await user.selectOptions(stage, "Won");
+    expect(stage.value).toBe("Won");
+    expect(within(stage).queryByRole("option", { name: "Lead" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() => expect(saves).toEqual([{ Stage: "Won", "Lead Status": "Won" }]));
+  });
+
+  it("leaves both Stage columns untouched after choosing Won and returning to Contacted", async () => {
+    const { user, stage, saves } = await openBlankLead({ Stage: "Contacted" });
+    expect(stage.value).toBe("Contacted");
+    await user.selectOptions(stage, "Won");
+    expect(stage.value).toBe("Won");
+    await user.selectOptions(stage, "Contacted");
+    expect(stage.value).toBe("Contacted");
+
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() => expect(saves).toEqual([{}]));
+  });
 
   it.each([
     { shown: "Hot", other: "Warm", saved: { Status: "Hot", Lead: "Hot" } },
-    { shown: "Lead", other: "Won", saved: { Stage: "Lead", "Lead Status": "Lead" } },
     { shown: "Project", other: "Retainer", saved: { "Type of Project": "Project" } },
     { shown: "Asha", other: "Kiran", saved: { "Cog POC": "Asha" } },
     { shown: "2026-11-15", other: "2026-11-10", saved: { Date: "2026-11-15" } },
