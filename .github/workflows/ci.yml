@@ -12,7 +12,8 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Keep main runs sequential so a new push never cancels an in-progress deploy.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   backend:
@@ -75,3 +76,131 @@ jobs:
         run: npm test
       - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run build
+
+  build-and-push:
+    name: Build & Push Images
+    needs: [backend, frontend]
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      sha: ${{ steps.meta.outputs.sha }}
+      backend_image: ${{ steps.meta.outputs.backend_image }}
+      frontend_image: ${{ steps.meta.outputs.frontend_image }}
+
+    steps:
+      - name: Resolve image metadata
+        id: meta
+        env:
+          EVENT_SHA: ${{ github.sha }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          if ! [[ "$EVENT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Invalid commit SHA: $EVENT_SHA" >&2
+            exit 1
+          fi
+          OWNER_LOWER="$(echo "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')"
+          REPO_LOWER="$(echo "$REPO_NAME" | tr '[:upper:]' '[:lower:]')"
+          echo "sha=$EVENT_SHA" >> "$GITHUB_OUTPUT"
+          echo "backend_image=ghcr.io/${OWNER_LOWER}/${REPO_LOWER}-backend" >> "$GITHUB_OUTPUT"
+          echo "frontend_image=ghcr.io/${OWNER_LOWER}/${REPO_LOWER}-frontend" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push backend image
+        uses: docker/build-push-action@v7
+        with:
+          context: ./backend
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.backend_image }}:${{ steps.meta.outputs.sha }}
+            ${{ steps.meta.outputs.backend_image }}:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build and push frontend image
+        uses: docker/build-push-action@v7
+        with:
+          context: ./frontend
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.frontend_image }}:${{ steps.meta.outputs.sha }}
+            ${{ steps.meta.outputs.frontend_image }}:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+  deploy:
+    name: Deploy to crm-dashboard
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    env:
+      GCP_PROJECT: zeta-flare-488312-q6
+      GCP_ZONE: us-central1-c
+      GCP_VM: crm-dashboard
+      APP_DIR: /home/geo/AI-CRM
+      COMPOSE_PROJECT: ai-crm
+      IMAGE_TAG: ${{ needs.build-and-push.outputs.sha }}
+      BACKEND_IMAGE: ${{ needs.build-and-push.outputs.backend_image }}
+      FRONTEND_IMAGE: ${{ needs.build-and-push.outputs.frontend_image }}
+
+    steps:
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud CLI
+        uses: google-github-actions/setup-gcloud@v3
+
+      # Images are built on GitHub Actions because the VM has limited free RAM (~794 MiB, 0B swap).
+      # Only pre-built images are pulled and restarted; docker-compose.yml, backend/.env,
+      # backend_data, and /etc/letsencrypt stay untouched.
+      - name: Pull images and restart services on VM
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          REMOTE_SCRIPT="set -euo pipefail
+          TMP_COMPOSE=\$(mktemp /tmp/ai-crm-cd.XXXXXX.yml)
+          trap 'sudo docker logout ghcr.io >/dev/null 2>&1 || true; rm -f \"\$TMP_COMPOSE\"' EXIT
+          sudo docker login ghcr.io -u x-access-token --password-stdin
+          printf 'services:\n  backend:\n    image: %s:%s\n  frontend:\n    image: %s:%s\n' '${BACKEND_IMAGE}' '${IMAGE_TAG}' '${FRONTEND_IMAGE}' '${IMAGE_TAG}' > \"\$TMP_COMPOSE\"
+          sudo docker compose --project-directory '${APP_DIR}' -p '${COMPOSE_PROJECT}' -f '${APP_DIR}/docker-compose.yml' -f \"\$TMP_COMPOSE\" pull backend frontend
+          sudo docker compose --project-directory '${APP_DIR}' -p '${COMPOSE_PROJECT}' -f '${APP_DIR}/docker-compose.yml' -f \"\$TMP_COMPOSE\" up -d --no-build --wait --wait-timeout 180 backend frontend
+          # Reload nginx so it picks up the recreated container IPs without downtime.
+          sudo docker compose --project-directory '${APP_DIR}' -p '${COMPOSE_PROJECT}' -f '${APP_DIR}/docker-compose.yml' -f \"\$TMP_COMPOSE\" exec -T nginx nginx -s reload </dev/null
+          sudo docker image prune -f --filter 'until=168h' || true"
+
+          printf '%s\n' "$GHCR_TOKEN" | gcloud compute ssh "$GCP_VM" \
+            --project="$GCP_PROJECT" \
+            --zone="$GCP_ZONE" \
+            --tunnel-through-iap \
+            --quiet \
+            --command="$REMOTE_SCRIPT"
