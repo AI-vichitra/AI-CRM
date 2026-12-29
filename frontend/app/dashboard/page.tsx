@@ -1188,8 +1188,14 @@ function DashboardContent() {
     if (selectedKpiTab === "Cold") {
       return coldRows;
     }
+    if (isInternalLeadsTab) {
+      return filteredRows.filter(row => {
+        const stage = String(row.Stage ?? "").trim() || String(row["Lead Status"] ?? "").trim();
+        return stage.toLowerCase() !== "lost";
+      });
+    }
     return filteredRows;
-  }, [filteredRows, selectedKpiTab, tab, coldRows]);
+  }, [filteredRows, selectedKpiTab, tab, coldRows, isInternalLeadsTab]);
 
   const userGraphs = summary?.graphs || [];
   const lineGraphs = userGraphs.filter(g => g.type !== "pie");

@@ -162,6 +162,37 @@ describe("total cards", () => {
     expect(rowFor(company)).toBeTruthy();
   });
 
+  it("counts Lost stages on Inbound and shows them only when the Lost card is selected", async () => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation(draw =>
+      window.setTimeout(() => draw(performance.now() + 1000), 0)
+    );
+    const user = await openDashboard("internal_leads", {
+      "Active Leads": [
+        lead({ Company: "Lost lead", Source: "Website", Stage: "Lost", Status: "Cold", _row_num: 2 }),
+        lead({ Company: "Legacy lead", Source: "Website", Stage: "", "Lead Status": " LOST ", _row_num: 3 }),
+        lead({ Company: "Open lead", Source: "Website", Stage: "Contacted", Status: "Cold", _row_num: 4 }),
+      ],
+    });
+
+    expect(rowFor("Open lead")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Lost lead" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Legacy lead" })).toBeNull();
+
+    const lostCard = screen.getByTitle("Click to filter table by Lost");
+    const totalCard = screen.getByTitle("Click to clear filter and show all leads");
+    expect(await within(lostCard).findByRole("heading", { name: "2" })).toBeTruthy();
+    expect(await within(totalCard).findByRole("heading", { name: "3" })).toBeTruthy();
+
+    await user.click(lostCard);
+    expect(rowFor("Lost lead")).toBeTruthy();
+    expect(rowFor("Legacy lead")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Open lead" })).toBeNull();
+
+    await user.click(totalCard);
+    expect(rowFor("Open lead")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Lost lead" })).toBeNull();
+  });
+
   it("counts and filters Inbound leads with a Cold status in the selected date range", async () => {
     vi.spyOn(window, "requestAnimationFrame").mockImplementation(draw =>
       window.setTimeout(() => draw(performance.now() + 1000), 0)
