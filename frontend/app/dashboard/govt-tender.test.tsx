@@ -198,7 +198,8 @@ describe("the Stage dropdown's options", () => {
       });
     });
 
-    const stageSelect = within(tenderRow("Signage design")).getAllByRole("combobox")[0] as HTMLSelectElement;
+    const row = await waitFor(() => tenderRow("Signage design"));
+    const stageSelect = within(row).getAllByRole("combobox")[0] as HTMLSelectElement;
     const optionLabels = Array.from(stageSelect.options).map((o) => o.textContent);
     expect(optionLabels).toContain("Pre-Qualification");
   });

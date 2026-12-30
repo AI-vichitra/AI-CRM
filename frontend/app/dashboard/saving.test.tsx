@@ -945,9 +945,23 @@ describe("a pre-filled value the user chose", () => {
     return { ...opened, set };
   }
 
+  it("saves both stage columns after choosing Contacted, switching to Won and back on a blank lead", async () => {
+    const { saves, user } = await openBlankLead();
+    const form = screen.getByRole("button", { name: "Save Changes" }).closest("form")!;
+    const stage = within(form).getByText("Stage").parentElement!.querySelector("select")!;
+
+    await user.selectOptions(stage, "Contacted");
+    expect(within(stage).queryByRole("option", { name: "Lead" })).toBeNull();
+    await user.selectOptions(stage, "Won");
+    expect(stage.value).toBe("Won");
+    await user.selectOptions(stage, "Contacted");
+    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() => expect(saves).toEqual([{ Stage: "Contacted", "Lead Status": "Contacted" }]));
+  });
+
   it.each([
     { shown: "Hot", other: "Warm", saved: { Status: "Hot", Lead: "Hot" } },
-    { shown: "Lead", other: "Won", saved: { Stage: "Lead", "Lead Status": "Lead" } },
     { shown: "Project", other: "Retainer", saved: { "Type of Project": "Project" } },
     { shown: "Asha", other: "Kiran", saved: { "Cog POC": "Asha" } },
     { shown: "2026-11-15", other: "2026-11-10", saved: { Date: "2026-11-15" } },
