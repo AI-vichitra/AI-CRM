@@ -80,7 +80,7 @@ jobs:
         run: npm run build
 
   deploy:
-    name: Production Connectivity Test
+    name: Deploy to crm-dashboard
     needs: [backend, frontend]
 
     if: >
@@ -89,7 +89,7 @@ jobs:
        github.event_name == 'workflow_dispatch')
 
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 45
     environment: production
 
     permissions:
@@ -118,8 +118,12 @@ jobs:
             --project="${{ vars.GCP_PROJECT_ID }}" \
             --format="value(status)"
 
-      - name: Verify IAP connectivity
+      - name: Verify IAP connectivity and deploy the tested commit
+        env:
+          SSH_HOST_KEY: ${{ vars.GCP_SSH_HOST_KEY }}
+          SSH_PRIVATE_KEY: ${{ secrets.GCP_SSH_PRIVATE_KEY }}
         run: |
+          set -euo pipefail
           gcloud compute start-iap-tunnel "${{ vars.GCP_VM_NAME }}" 22 \
             --zone="${{ vars.GCP_ZONE }}" \
             --project="${{ vars.GCP_PROJECT_ID }}" \
@@ -127,7 +131,12 @@ jobs:
             --quiet > /tmp/iap.log 2>&1 &
 
           tunnel_pid=$!
-          trap 'kill "$tunnel_pid" 2>/dev/null || true; wait "$tunnel_pid" 2>/dev/null || true' EXIT
+          cleanup() {
+            rm -f "$RUNNER_TEMP/crm_key" "$RUNNER_TEMP/crm_known_hosts"
+            kill "$tunnel_pid" 2>/dev/null || true
+            wait "$tunnel_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
 
           # Read the server identification without sending any SSH client data.
           if ! timeout 30s python3 - "$tunnel_pid" <<'PY'
@@ -163,3 +172,159 @@ jobs:
             cat /tmp/iap.log
             exit 1
           fi
+
+          # The banner checks reachability. OpenSSH checks the pinned VM identity.
+          : "${SSH_HOST_KEY:?Set production variable GCP_SSH_HOST_KEY}"
+          : "${SSH_PRIVATE_KEY:?Set production secret GCP_SSH_PRIVATE_KEY}"
+          [[ $GITHUB_SHA =~ ^[0-9a-f]{40}$ ]]
+          umask 077
+          printf '[127.0.0.1]:2222 %s\n' "$SSH_HOST_KEY" > "$RUNNER_TEMP/crm_known_hosts"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$RUNNER_TEMP/crm_key"
+          unset SSH_PRIVATE_KEY
+          kill -0 "$tunnel_pid"
+
+          ssh -F /dev/null -p 2222 -i "$RUNNER_TEMP/crm_key" \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$RUNNER_TEMP/crm_known_hosts" \
+            -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
+            geo@127.0.0.1 "bash -se -- $GITHUB_SHA" <<'REMOTE'
+          set -euo pipefail
+          cd /home/geo/AI-CRM
+          [[ $(id -un) == geo && $(hostname -s) == crm-dashboard ]]
+          target=$1
+          state=$(git rev-parse --absolute-git-dir)
+          exec 9>"$state/deploy.lock"
+          flock -n 9 || { echo "Deployment already running"; exit 1; }
+          [[ ! -e $state/deploy.pending ]] || { echo "Review previous incomplete deployment first"; exit 1; }
+
+          previous=$(git rev-parse HEAD)
+          check_checkout() {
+            local changes
+            changes=$(git status --porcelain --untracked-files=all)
+            [[ -z $changes && $(git branch --show-current) == main && $(git rev-parse HEAD) == "$previous" ]] ||
+              { echo "Expected a clean, unchanged main checkout"; exit 1; }
+          }
+
+          check_checkout
+          export GIT_TERMINAL_PROMPT=0
+          git fetch --no-tags origin refs/heads/main </dev/null
+          [[ $(git rev-parse FETCH_HEAD) == "$target" ]] || { echo "CI commit is no longer main"; exit 1; }
+          git merge-base --is-ancestor "$previous" "$target"
+          git diff --quiet "$previous" "$target" -- docker-compose.yml nginx.conf .env backend/.env frontend/.env ||
+            { echo "Production configuration changed; review manually"; exit 1; }
+
+          # Build the tested sources separately. Compose still reads the VM's configuration.
+          docker=(sudo -n docker)
+          compose=("${docker[@]}" compose -p ai-crm -f docker-compose.yml)
+          "${compose[@]}" config --quiet
+          "${docker[@]}" volume inspect ai-crm_backend_data >/dev/null
+          docker_root=$("${docker[@]}" info --format '{{.DockerRootDir}}')
+          check_docker_space() {
+            local free_kib
+            free_kib=$(sudo -n df -Pk -- "$docker_root" | awk 'END {print $4}')
+            [[ $free_kib =~ ^[0-9]+$ ]] && (( free_kib >= $1 * 1024 * 1024 )) ||
+              { echo "Need at least $1 GiB free on the Docker filesystem ($docker_root)"; exit 1; }
+          }
+          check_docker_space 5
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          git archive "$target" backend frontend | tar -x -C "$work"
+          "${compose[@]}" -f - build backend frontend <<BUILD
+          services:
+            backend:
+              image: ai-crm-backend:candidate
+              build:
+                context: "$work/backend"
+            frontend:
+              image: ai-crm-frontend:candidate
+              build:
+                context: "$work/frontend"
+          BUILD
+
+          check_checkout
+          tip=$(git ls-remote --exit-code origin refs/heads/main </dev/null)
+          [[ ${tip%%[[:space:]]*} == "$target" ]] || { echo "main advanced during build"; exit 1; }
+
+          check_docker_space 1
+
+          # Validate both live services before replacing either rollback tag.
+          healthy_image() {
+            local container details
+            container=$("${compose[@]}" ps -q "$1") || return 1
+            [[ -n $container && $container != *$'\n'* ]] || { echo "Expected one running $1" >&2; return 1; }
+            details=$("${docker[@]}" inspect --format '{{.State.Status}} {{.State.Health.Status}} {{.Image}}' "$container") || return 1
+            [[ $details == "running healthy "* ]] || { echo "$1 is not healthy" >&2; return 1; }
+            echo "${details##* }"
+          }
+          backend=$(healthy_image backend)
+          frontend=$(healthy_image frontend)
+          "${docker[@]}" tag "$backend" ai-crm-backend:rollback
+          "${docker[@]}" tag "$frontend" ai-crm-frontend:rollback
+          printf 'previous %s\ntarget %s\nbackend %s\nfrontend %s\n' \
+            "$previous" "$target" "$backend" "$frontend" > "$state/deploy.tmp"
+          mv "$state/deploy.tmp" "$state/deploy.pending"
+
+          # Keep the default Compose tags compatible with manual build and up.
+          for service in backend frontend; do
+            "${docker[@]}" tag "ai-crm-$service:candidate" "ai-crm-$service:latest"
+          done
+          "${compose[@]}" up -d --no-build --pull never --no-deps --wait --wait-timeout 180 backend frontend </dev/null
+          "${compose[@]}" exec -T nginx nginx -t </dev/null
+          "${compose[@]}" exec -T nginx nginx -s reload </dev/null
+          status=$(curl -fsS --connect-timeout 5 --max-time 15 --retry 2 --retry-max-time 40 \
+            -H 'Cache-Control: no-cache' -o "$work/login.html" -w '%{http_code}' \
+            https://crm.cogculture.agency/login)
+          [[ $status == 200 ]] && grep -Fq '<title>Obsidian CRM' "$work/login.html" ||
+            { echo "CRM login check failed (HTTP $status)"; exit 1; }
+
+          check_checkout
+          git merge --ff-only --no-overwrite-ignore "$target" </dev/null
+          mv -f "$state/deploy.pending" "$state/deploy.previous"
+          echo "Deployed $target"
+          REMOTE
+
+# Manual recovery on crm-dashboard as geo. Inspect first, never just delete deploy.pending.
+# cd /home/geo/AI-CRM
+# cat .git/deploy.pending
+# git status -sb
+# sudo -n docker compose ps -a
+#
+# Copy the block below without the leading comment markers. Choose one mode:
+# rollback only if HEAD is still previous and the old backend can read the current data.
+# finish only if Git already advanced to target and the candidate images are still live.
+# If neither applies, stop and investigate. Do not revert volumes or force Git.
+#
+# (
+#   set -euo pipefail
+#   cd /home/geo/AI-CRM
+#   exec 9>.git/deploy.lock
+#   flock -n 9
+#   mode=review  # Replace with rollback or finish after inspecting the release.
+#   p=.git/deploy.pending
+#   changes=$(git status --porcelain)
+#   [[ -s $p && $(git branch --show-current) == main && -z $changes ]]
+#   head=$(git rev-parse HEAD)
+#   dc=(sudo -n docker compose -p ai-crm -f docker-compose.yml)
+#   if [[ $mode == rollback && $head == "$(awk '$1=="previous" {print $2}' "$p")" ]]; then
+#     back=$(awk '$1=="backend" {print $2}' "$p")
+#     front=$(awk '$1=="frontend" {print $2}' "$p")
+#     [[ $(sudo -n docker image inspect -f '{{.Id}}' ai-crm-backend:rollback) == "$back" ]]
+#     [[ $(sudo -n docker image inspect -f '{{.Id}}' ai-crm-frontend:rollback) == "$front" ]]
+#     sudo -n docker tag "$back" ai-crm-backend:latest
+#     sudo -n docker tag "$front" ai-crm-frontend:latest
+#     "${dc[@]}" up -d --no-build --pull never --no-deps --wait --wait-timeout 180 backend frontend
+#   elif [[ $mode == finish && $head == "$(awk '$1=="target" {print $2}' "$p")" ]]; then
+#     back=$(sudo -n docker image inspect -f '{{.Id}}' ai-crm-backend:candidate)
+#     front=$(sudo -n docker image inspect -f '{{.Id}}' ai-crm-frontend:candidate)
+#   else
+#     echo "Check recovery mode and Git revision"; exit 1
+#   fi
+#   fmt='{{.Image}} {{.State.Health.Status}}'
+#   [[ $(sudo -n docker inspect -f "$fmt" "$("${dc[@]}" ps -q backend)") == "$back healthy" ]]
+#   [[ $(sudo -n docker inspect -f "$fmt" "$("${dc[@]}" ps -q frontend)") == "$front healthy" ]]
+#   "${dc[@]}" exec -T nginx nginx -t
+#   "${dc[@]}" exec -T nginx nginx -s reload
+#   page=$(curl -fsS --max-time 15 -H 'Cache-Control: no-cache' -w '%{http_code}' https://crm.cogculture.agency/login)
+#   [[ $page == *'<title>Obsidian CRM'*200 ]]
+#   mv -f "$p" .git/deploy.previous
+# )
