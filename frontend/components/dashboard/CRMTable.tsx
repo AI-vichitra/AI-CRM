@@ -24,7 +24,7 @@ import ColumnManager from "./ColumnManager";
 import { api } from "../../lib/api";
 import { OWNER_EMAIL_COLUMNS } from "../../lib/owner-email";
 import { notesKey } from "../../lib/notes-key";
-import { STAGE_OPTIONS, REQUIREMENT_OPTIONS, PR_REQUIREMENT_OPTIONS, COG_POC_OPTIONS, CATEGORY_BASE_OPTIONS } from "../../lib/lead-options";
+import { STAGE_OPTIONS, TABLE_STATUS_OPTIONS, INBOUND_STATUS_OPTIONS, REQUIREMENT_OPTIONS, PR_REQUIREMENT_OPTIONS, COG_POC_OPTIONS, CATEGORY_BASE_OPTIONS } from "../../lib/lead-options";
 import { Conversation } from "../../lib/types";
 import { formatDate } from "../../lib/formatDate";
 import { useAddNewOption, useFloatingPanel } from "./useAddNewOption";
@@ -430,6 +430,7 @@ export default function CRMTable({
   // Check if we are on Active Leads tab (default tab in dashboard), Internal Leads tab, or PR Leads tab
   const isActiveLeadsTab = !isTenderDashboard && (currentTab === "active_leads" || currentTab === "dashboard" || !currentTab);
   const isInternalLeadsTab = currentTab === "internal_leads";
+  const statusOptions = isInternalLeadsTab ? INBOUND_STATUS_OPTIONS : TABLE_STATUS_OPTIONS;
   const isPrLeadsTab = currentTab === "pr_leads";
 
   if (isActiveLeadsTab || isInternalLeadsTab || isPrLeadsTab) {
@@ -880,12 +881,6 @@ export default function CRMTable({
 
                       if (isStatus) {
                         const effectiveVal = getEffectiveVal(row, col).trim();
-                        const statusOptions = [
-                          "Hot",
-                          "Warm",
-                          "Cold",
-                          "Discovery",
-                        ];
                         const matchedOpt = statusOptions.find(o => o.toLowerCase() === effectiveVal.toLowerCase());
                         const selectVal = matchedOpt || effectiveVal;
                         const hasCustom = effectiveVal !== "" && !matchedOpt;

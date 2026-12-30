@@ -125,6 +125,25 @@ async function open(tab: string, tabs: Record<string, Row[]>, headers = HEADERS)
 }
 
 const rowFor = (company: string) => screen.getByRole("button", { name: company }).closest("tr")!;
+it("saves Won as an Inbound status independently of the stage in both editors", async () => {
+  const { server, user } = await open("internal_leads", {
+    "Active Leads": [lead({ Company: "Acme", Source: "Website", Stage: "Contacted", Status: "Warm" })],
+  });
+  const status = () => within(rowFor("Acme")).getAllByRole("combobox")[1];
+  await user.selectOptions(status(), "Won");
+  await waitFor(() => expect(server["Active Leads"][0]).toMatchObject({ Stage: "Contacted", Status: "Won" }));
+
+  await user.selectOptions(status(), "Warm");
+  await waitFor(() => expect(server["Active Leads"][0].Status).toBe("Warm"));
+  await user.click(within(rowFor("Acme")).getByTitle("Edit Lead"));
+  await user.click(screen.getByTitle("Edit Lead Details"));
+  const form = screen.getByRole("button", { name: "Save Changes" }).closest("form")!;
+  const editStatus = within(form).getByText("Status").parentElement!.querySelector("select")!;
+  await user.selectOptions(editStatus, "Won");
+  await user.click(within(form).getByRole("button", { name: "Save Changes" }));
+  await waitFor(() => expect(server["Active Leads"][0]).toMatchObject({ Stage: "Contacted", Status: "Won" }));
+});
+
 it("automatically saves each change to the same lead", async () => {
   const { server, saves, user } = await open("active_leads", {
     "Active Leads": [lead({ Company: "Acme", Stage: "Contacted", Status: "Warm" })],

@@ -10,6 +10,10 @@ export const STAGE_OPTIONS = [
   "Lost",
 ];
 
+export const STATUS_OPTIONS = ["Hot", "Warm", "Cold"];
+export const TABLE_STATUS_OPTIONS = [...STATUS_OPTIONS, "Discovery"];
+export const INBOUND_STATUS_OPTIONS = [...TABLE_STATUS_OPTIONS, "Won"];
+
 export const SOURCE_OPTIONS = [
   "Referral",
   "LinkedIn",
