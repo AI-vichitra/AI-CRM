@@ -1823,6 +1823,7 @@ function DashboardContent() {
       {/* Leads can be edited from several screens, so this window can't belong to any one of them.
           Otherwise, Edit does nothing on the others, and the window opens on the next screen that has it. */}
       <ActionConversationModal
+        isInbound={isInternalLeadsTab}
         isOpen={isActionModalOpen}
         onClose={() => setIsActionModalOpen(false)}
         lead={selectedActionLead}

@@ -28,12 +28,13 @@ import { api } from "../../lib/api";
 import { changeShown, withChanges } from "../../lib/shown-lead";
 import { notesKey } from "../../lib/notes-key";
 import { useTouchedFields } from "../../lib/use-touched-fields";
-import { STAGE_OPTIONS, SOURCE_OPTIONS, REQUIREMENT_OPTIONS } from "../../lib/lead-options";
+import { STAGE_OPTIONS, STATUS_OPTIONS, INBOUND_STATUS_OPTIONS, SOURCE_OPTIONS, REQUIREMENT_OPTIONS } from "../../lib/lead-options";
 import { Conversation } from "../../lib/types";
 import { formatDate } from "../../lib/formatDate";
 import { toast } from "sonner";
 
 interface ActionConversationModalProps {
+  isInbound?: boolean;
   isOpen: boolean;
   onClose: () => void;
   lead: Record<string, any> | null;
@@ -56,8 +57,6 @@ const MONTH_NAMES = [
 ];
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
-const STATUS_OPTIONS = ["Hot", "Warm", "Cold"];
 
 const REVENUE = "Revenue Estimation (In INR) (Oct 26 - Mar 27)";
 
@@ -220,12 +219,14 @@ const formatDisplayDate = (val: any): string => {
 };
 
 export default function ActionConversationModal({
+  isInbound,
   isOpen,
   onClose,
   lead,
   onSaveLead,
   currentUser,
 }: ActionConversationModalProps) {
+  const statusOptions = isInbound ? INBOUND_STATUS_OPTIONS : STATUS_OPTIONS;
   const [activeTab, setActiveTab] = useState<"new" | "history" | "edit">("new");
   const [selectedType, setSelectedType] = useState<ConversationTypeId>("Call");
   const [message, setMessage] = useState("");
@@ -921,13 +922,13 @@ export default function ActionConversationModal({
                       onChange={(e) => setEditStatus(e.target.value)}
                       className="w-full px-3 py-2 text-xs bg-white dark:bg-[#161622] border border-gray-200 dark:border-white/10 rounded-lg text-gray-900 dark:text-white outline-none focus:border-purple-500 font-semibold cursor-pointer"
                     >
-                      {STATUS_OPTIONS.map((st) => (
+                      {statusOptions.map((st) => (
                         <option key={st} value={st}>
                           {st}
                         </option>
                       ))}
                       {/* Otherwise, it would look like the first choice, and the user would replace a value they can't see. */}
-                      {!STATUS_OPTIONS.includes(editStatus) && <option value={editStatus}>{editStatus}</option>}
+                      {!statusOptions.includes(editStatus) && <option value={editStatus}>{editStatus}</option>}
                     </select>
                   </div>
 
