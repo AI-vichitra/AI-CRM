@@ -157,8 +157,8 @@ export function renderDashboard(tab: string, tabs: Record<string, Row[] | SheetD
 /** Opens a screen and waits for it to load. */
 export async function openDashboard(tab: string, tabs: Record<string, Row[] | SheetData>, replies?: () => void) {
   const user = renderDashboard(tab, tabs, replies);
-  // Setup and error screens have no heading, so wait for the loading placeholder to go.
-  if (replies) await waitFor(() => expect(document.querySelector(".animate-pulse")).toBeNull());
+  // Setup and error screens have no heading. The main region appears only after authentication.
+  if (replies) await waitFor(() => expect(screen.getByRole("main").querySelector(".animate-pulse")).toBeNull());
   else await screen.findAllByRole("heading", { level: 1 });
   return user;
 }
