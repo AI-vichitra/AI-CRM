@@ -33,11 +33,16 @@ beforeEach(() => {
 
 const section = (title: string) => screen.getByText(title).closest("div.space-y-3") as HTMLElement;
 
+async function openOptionLists() {
+  render(<OptionListManager />);
+  // Rename stays disabled until the config and all sheets have rendered together.
+  await waitFor(() => expect(screen.getAllByTitle<HTMLButtonElement>(/^Rename "/)[0].disabled).toBe(false));
+  expect(api.getConfig).toHaveBeenCalled();
+}
+
 describe("fresh install (no option-list config keys at all)", () => {
   it("shows the full preset list for every section", async () => {
-    render(<OptionListManager />);
-
-    await waitFor(() => expect(api.getConfig).toHaveBeenCalled());
+    await openOptionLists();
 
     const cogPoc = within(section("Cog POC"));
     for (const preset of ["Prachi", "Anoop", "Kanika", "Daksh", "Shaurya", "Deepakshi"]) {
@@ -61,9 +66,7 @@ describe("fresh install (no option-list config keys at all)", () => {
 describe("a config key that's present but empty", () => {
   it("is authoritative - no presets are shown", async () => {
     vi.mocked(api.getConfig).mockResolvedValue({ ...baseConfig, category_options: [] });
-    render(<OptionListManager />);
-
-    await waitFor(() => expect(api.getConfig).toHaveBeenCalled());
+    await openOptionLists();
 
     const category = within(section("Category (Type of Project)"));
     expect(category.queryByText("Project")).toBeNull();
@@ -84,8 +87,7 @@ describe("usage counts", () => {
       if (tab === "PR Leads") return sheet([row("PR Leads", 2, { "Cog POC": "Anoop" })]);
       return sheet([]);
     });
-    render(<OptionListManager />);
-    await waitFor(() => expect(api.getConfig).toHaveBeenCalled());
+    await openOptionLists();
 
     const cogPoc = within(section("Cog POC"));
     expect(cogPoc.getByText("used in 3 leads")).toBeTruthy(); // Anoop: 2 Active Leads + 1 PR Leads
@@ -97,13 +99,12 @@ describe("usage counts", () => {
       if (tab === "PR Leads") return sheet([row("PR Leads", 2, { Requirement: "PR" })]);
       return sheet([]);
     });
-    render(<OptionListManager />);
-    await waitFor(() => expect(api.getConfig).toHaveBeenCalled());
+    await openOptionLists();
 
     const mainRequirement = within(section("Requirement — Active & Internal Leads"));
     const prRequirement = within(section("Requirement — PR Leads"));
+    expect(await prRequirement.findByText("used in 1 lead")).toBeTruthy();
     expect(mainRequirement.getAllByText("used in 0 leads").length).toBeGreaterThan(0);
-    expect(prRequirement.getByText("used in 1 lead")).toBeTruthy();
   });
 
   it("counts Stage only on the Govt Tender tab, ignoring the same text in another tab's Stage column", async () => {
@@ -113,19 +114,17 @@ describe("usage counts", () => {
       if (tab === "Active Leads") return sheet([row("Active Leads", 2, { Stage: "Won" }), row("Active Leads", 3, { Stage: "Won" })]);
       return sheet([]);
     });
-    render(<OptionListManager />);
-    await waitFor(() => expect(api.getConfig).toHaveBeenCalled());
+    await openOptionLists();
 
     const stage = within(section("Stage — Government/Tender"));
-    expect(stage.getByText("used in 1 lead")).toBeTruthy();
+    expect(await stage.findByText("used in 1 lead")).toBeTruthy();
   });
 });
 
 describe("Add", () => {
   it("rejects an empty value and a case-insensitive duplicate, and trims whitespace", async () => {
     const user = await (async () => {
-      render(<OptionListManager />);
-      await waitFor(() => expect(api.getConfig).toHaveBeenCalled());
+      await openOptionLists();
       return userEvent.setup();
     })();
 
@@ -143,8 +142,7 @@ describe("Add", () => {
   });
 
   it("adds a new Stage option to the Govt Tender list, rejecting a case-insensitive duplicate", async () => {
-    render(<OptionListManager />);
-    await waitFor(() => expect(api.getConfig).toHaveBeenCalled());
+    await openOptionLists();
     const user = userEvent.setup();
 
     const stage = within(section("Stage — Government/Tender"));
@@ -175,8 +173,7 @@ describe("Delete", () => {
       tab === "Active Leads" ? sheet([row("Active Leads", 2, { "Type of Project": "Retainer" })]) : sheet([])
     );
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
-    render(<OptionListManager />);
-    await waitFor(() => expect(api.getConfig).toHaveBeenCalled());
+    await openOptionLists();
 
     const category = within(section("Category (Type of Project)"));
     await userEvent.click(category.getByTitle('Remove "Retainer" from the picker'));
@@ -190,8 +187,7 @@ describe("Delete", () => {
 
   it("does nothing when the confirm is cancelled", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(false);
-    render(<OptionListManager />);
-    await waitFor(() => expect(api.getConfig).toHaveBeenCalled());
+    await openOptionLists();
 
     const category = within(section("Category (Type of Project)"));
     await userEvent.click(category.getByTitle('Remove "Project" from the picker'));
@@ -204,8 +200,7 @@ describe("Delete", () => {
       tab === "Govt Tender" ? sheet([row("Govt Tender", 2, { Stage: "Won" })]) : sheet([])
     );
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
-    render(<OptionListManager />);
-    await waitFor(() => expect(api.getConfig).toHaveBeenCalled());
+    await openOptionLists();
 
     const stage = within(section("Stage — Government/Tender"));
     await userEvent.click(stage.getByTitle('Remove "Won" from the picker'));
@@ -229,8 +224,7 @@ describe("Rename", () => {
     vi.mocked(api.getSheetData).mockImplementation(async (_bypass, tab) =>
       tab === "Active Leads" ? sheet([row("Active Leads", 2, { "Type of Project": "Retainer" })]) : sheet([])
     );
-    render(<OptionListManager />);
-    await waitFor(() => expect(api.getConfig).toHaveBeenCalled());
+    await openOptionLists();
 
     const category = within(section("Category (Type of Project)"));
     await userEvent.click(category.getByTitle('Rename "Retainer"'));
@@ -254,8 +248,7 @@ describe("Rename", () => {
       if (tab === "PR Leads") return sheet([row("PR Leads", 5, { "Type of Project": "Retainer" })]);
       return sheet([]);
     });
-    render(<OptionListManager />);
-    await waitFor(() => expect(api.getConfig).toHaveBeenCalled());
+    await openOptionLists();
 
     const category = within(section("Category (Type of Project)"));
     await userEvent.click(category.getByTitle('Rename "Retainer"'));
@@ -288,8 +281,7 @@ describe("Rename", () => {
       if (rowNum === 3) throw new Error("conflict");
       return { ok: true } as any;
     });
-    render(<OptionListManager />);
-    await waitFor(() => expect(api.getConfig).toHaveBeenCalled());
+    await openOptionLists();
 
     const category = within(section("Category (Type of Project)"));
     await userEvent.click(category.getByTitle('Rename "Retainer"'));
@@ -304,8 +296,7 @@ describe("Rename", () => {
   });
 
   it("rejects renaming to a name already in the list", async () => {
-    render(<OptionListManager />);
-    await waitFor(() => expect(api.getConfig).toHaveBeenCalled());
+    await openOptionLists();
 
     const category = within(section("Category (Type of Project)"));
     await userEvent.click(category.getByTitle('Rename "Retainer"'));
@@ -321,8 +312,7 @@ describe("Rename", () => {
     vi.mocked(api.getSheetData).mockImplementation(async (_bypass, tab) =>
       tab === "Govt Tender" ? sheet([row("Govt Tender", 2, { Stage: "Won" })]) : sheet([])
     );
-    render(<OptionListManager />);
-    await waitFor(() => expect(api.getConfig).toHaveBeenCalled());
+    await openOptionLists();
 
     const stage = within(section("Stage — Government/Tender"));
     await userEvent.click(stage.getByTitle('Rename "Won"'));
@@ -356,8 +346,7 @@ describe("Rename", () => {
       if (tab === "Active Leads") return sheet([row("Active Leads", 9, { Stage: "Won" })]);
       return sheet([]);
     });
-    render(<OptionListManager />);
-    await waitFor(() => expect(api.getConfig).toHaveBeenCalled());
+    await openOptionLists();
 
     const stage = within(section("Stage — Government/Tender"));
     await userEvent.click(stage.getByTitle('Rename "Won"'));
