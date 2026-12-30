@@ -123,13 +123,43 @@ jobs:
           gcloud compute start-iap-tunnel "${{ vars.GCP_VM_NAME }}" 22 \
             --zone="${{ vars.GCP_ZONE }}" \
             --project="${{ vars.GCP_PROJECT_ID }}" \
-            --local-host-port=localhost:2222 \
+            --local-host-port=127.0.0.1:2222 \
             --quiet > /tmp/iap.log 2>&1 &
 
           tunnel_pid=$!
-          trap 'kill "$tunnel_pid" 2>/dev/null || true' EXIT
+          trap 'kill "$tunnel_pid" 2>/dev/null || true; wait "$tunnel_pid" 2>/dev/null || true' EXIT
 
-          if ! timeout 30 bash -c 'until nc -z localhost 2222; do sleep 1; done'; then
+          # Read the server identification without sending any SSH client data.
+          if ! timeout 30s python3 - "$tunnel_pid" <<'PY'
+          import os
+          import re
+          import socket
+          import sys
+          import time
+
+          while True:
+              os.kill(int(sys.argv[1]), 0)
+              try:
+                  sock = socket.create_connection(("127.0.0.1", 2222), timeout=5)
+                  break
+              except ConnectionRefusedError:
+                  time.sleep(0.5)
+
+          with sock, sock.makefile("rb") as stream:
+              # SSH servers may send informational lines before the banner.
+              while line := stream.readline(256):
+                  if len(line) > 255 or not line.endswith(b"\n"):
+                      sys.exit("Invalid or incomplete SSH identification line")
+                  if line.startswith(b"SSH-"):
+                      if not re.fullmatch(rb"SSH-(?:2\.0|1\.99)-[\x21-\x2c\x2e-\x7e]+(?: [^\x00\r\n]*)?\r?\n", line):
+                          sys.exit("Invalid SSH banner")
+                      print("Received a valid SSH banner through IAP")
+                      break
+              else:
+                  sys.exit("Tunnel closed before an SSH banner was received")
+          PY
+          then
+            echo "::error::IAP tunnel did not return a valid SSH banner within 30 seconds"
             cat /tmp/iap.log
             exit 1
           fi
