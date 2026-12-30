@@ -102,8 +102,8 @@ describe("usage counts", () => {
 
     const mainRequirement = within(section("Requirement — Active & Internal Leads"));
     const prRequirement = within(section("Requirement — PR Leads"));
+    expect(await prRequirement.findByText("used in 1 lead")).toBeTruthy();
     expect(mainRequirement.getAllByText("used in 0 leads").length).toBeGreaterThan(0);
-    expect(prRequirement.getByText("used in 1 lead")).toBeTruthy();
   });
 
   it("counts Stage only on the Govt Tender tab, ignoring the same text in another tab's Stage column", async () => {
@@ -117,7 +117,7 @@ describe("usage counts", () => {
     await waitFor(() => expect(api.getConfig).toHaveBeenCalled());
 
     const stage = within(section("Stage — Government/Tender"));
-    expect(stage.getByText("used in 1 lead")).toBeTruthy();
+    expect(await stage.findByText("used in 1 lead")).toBeTruthy();
   });
 });
 

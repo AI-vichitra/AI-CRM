@@ -341,7 +341,7 @@ describe("loading the Govt Tender tab", () => {
         return sheet(tab === "Active Leads" ? [lead({ Company: "Acme" })] : []);
       })
     );
-    expect(screen.getByText("No tenders match the selected filters.")).toBeTruthy();
+    expect(await screen.findByText("No tenders match the selected filters.")).toBeTruthy();
 
     await goToScreen("active_leads");
     expect(await screen.findByRole("button", { name: "Acme" })).toBeTruthy();
